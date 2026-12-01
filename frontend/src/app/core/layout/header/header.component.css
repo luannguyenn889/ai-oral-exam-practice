@@ -90,6 +90,38 @@
   color: #c2410c;
 }
 
+.app-header__rag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.app-header__rag-pill:hover {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+}
+
+.app-header__rag-pill--uploading {
+  border-color: #ddd6fe;
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.app-header__rag-pill--uploading:hover {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+}
+
 @media (max-width: 800px) {
   .app-header {
     padding: var(--space-3) var(--space-4);

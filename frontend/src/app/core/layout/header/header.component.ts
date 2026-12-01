@@ -1,7 +1,9 @@
 import { CommonModule } from '@angular/common';
 import { Component, Input, inject } from '@angular/core';
-import { RouterModule } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../auth/auth.service';
+import { RagTaskManagerService } from '../../services/rag-task-manager.service';
+import { ToastService } from '../../services/toast.service';
 import { UserRole } from '../../../shared/models';
 
 @Component({
@@ -18,4 +20,28 @@ export class HeaderComponent {
   @Input() role: UserRole = 'student';
 
   readonly authService = inject(AuthService);
+  readonly ragTaskManager = inject(RagTaskManagerService);
+  private readonly router = inject(Router);
+  private readonly toast = inject(ToastService);
+
+  onLogoutClick(): void {
+    if (this.ragTaskManager.isUploading) {
+      const remaining = Math.max(1, this.ragTaskManager.remainingUploadCount);
+      const confirmed = window.confirm(
+        `Đang tải tài liệu lên máy chủ (còn ${remaining} tệp chưa xong). Nếu đăng xuất ngay, các tệp chưa tải lên sẽ bị hủy. Bạn có chắc muốn đăng xuất?`,
+      );
+      if (!confirmed) {
+        return;
+      }
+      this.ragTaskManager.cleanupForLogout();
+    } else if (this.ragTaskManager.isSyncing) {
+      this.ragTaskManager.cleanupForLogout();
+      this.toast.info(
+        'Quá trình lập chỉ mục RAG vẫn tiếp tục chạy nền trên máy chủ và sẽ tự hoàn tất.',
+      );
+    }
+
+    this.authService.logout();
+    void this.router.navigate(['/login']);
+  }
 }

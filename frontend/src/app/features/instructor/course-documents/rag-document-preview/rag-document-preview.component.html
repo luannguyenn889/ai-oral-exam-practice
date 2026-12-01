@@ -1,0 +1,42 @@
+<div class="card file-preview-card" style="margin-top: 1.5rem;">
+  <div class="file-preview-card__header">
+    <div class="file-preview-card__info">
+      <span class="material-symbols-outlined file-preview-card__icon">article</span>
+      <div>
+        <h3 class="file-preview-card__title">
+          Đọc trực tiếp từ Server: {{ fileName }}
+        </h3>
+        @if (!loading) {
+          <span class="file-preview-card__sub">{{ totalChars | number }} ký tự đã trích xuất</span>
+        }
+      </div>
+    </div>
+    <div class="file-preview-card__actions">
+      <a
+        [href]="serverFileUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn--secondary btn--sm"
+      >
+        <span class="material-symbols-outlined">open_in_new</span>
+        Mở file gốc Server
+      </a>
+      <button type="button" class="btn btn--ghost btn--sm" (click)="closed.emit()">
+        <span class="material-symbols-outlined">close</span>
+        Đóng
+      </button>
+    </div>
+  </div>
+
+  @if (loading) {
+    <div class="file-preview-card__empty">
+      <p>Đang đọc nội dung văn bản trực tiếp từ Server...</p>
+    </div>
+  } @else if (content) {
+    <pre class="file-preview-content">{{ content }}</pre>
+  } @else {
+    <div class="file-preview-card__empty">
+      <p>Tệp này không có nội dung văn bản đọc được.</p>
+    </div>
+  }
+</div>

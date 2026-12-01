@@ -23,6 +23,7 @@ from app.services.extractor.common import (
     _generate_tailored_sample_answer,
 )
 from app.services.gemini_client import has_gemini_api_key, run_with_gemini_client
+from app.services.rag.chroma_client import get_chroma_collection
 from app.services.rag.course_config import (
     resolve_course_embedding_provider,
     resolve_course_reranker_provider,
@@ -32,6 +33,7 @@ from app.services.rag.embeddings import (
     get_active_reranker_name,
     normalize_course_id,
 )
+from app.services.rag.retriever import _attach_neighbor_context
 from app.services.rag.store import format_rag_context, query_relevant_chunks
 
 HITL_NOTICE = (
@@ -128,31 +130,86 @@ def suggest_reference_answer(
     )
 
     warnings: list[str] = []
-    # 1. Truy xuất các đoạn giáo trình liên quan bằng Hybrid RAG theo đúng embedding & reranker của học phần
-    try:
-        retrieved_chunks = query_relevant_chunks(
-            query_text=search_query,
-            course_id=normalized_course,
-            top_k=top_k,
-            search_mode=search_mode,
-            use_rerank=True,
-            embedding_provider=effective_provider,
-            reranker_provider=effective_reranker,
-            secondary_query=secondary_ref_query,
-            expand_neighbors=True,
-        )
-    except Exception as exc:
-        retrieved_chunks = []
-        warn_msg = f"Không truy xuất được giáo trình RAG ({exc}); AI chuyển sang biên soạn không có ngữ cảnh giáo trình."
-        warnings.append(warn_msg)
-        print(f"[AI-SERVICE] {warn_msg}", flush=True)
+    # 1 & 2. Nếu giảng viên đã chọn tường minh `selected_chunk_ids` (HITL), lấy trực tiếp từ ChromaDB
+    # để tiết kiệm thời gian và đảm bảo không rơi mất đoạn giảng viên đã tick
+    retrieved_chunks: list[dict[str, Any]] = []
+    active_chunks: list[dict[str, Any]] = []
 
-    # 2. Lọc theo lựa chọn của giảng viên (Human-in-the-loop: bỏ các đoạn RAG nhiễu)
     if selected_chunk_ids is not None:
-        allowed_ids = {cid.strip() for cid in selected_chunk_ids if cid and cid.strip()}
-        active_chunks = [c for c in retrieved_chunks if str(c.get("id", "")) in allowed_ids]
+        requested_ids = [cid.strip() for cid in selected_chunk_ids if cid and cid.strip()]
+        if requested_ids:
+            try:
+                collection = get_chroma_collection(effective_provider)
+                fetched = collection.get(ids=requested_ids, include=["documents", "metadatas"])
+                fetched_map: dict[str, dict[str, Any]] = {}
+                for cid, doc, meta in zip(
+                    fetched.get("ids") or [],
+                    fetched.get("documents") or [],
+                    fetched.get("metadatas") or [],
+                ):
+                    meta = meta or {}
+                    fetched_map[str(cid)] = {
+                        "id": str(cid),
+                        "text": str(doc or ""),
+                        "source": str(meta.get("source", "Không rõ")),
+                        "course_id": str(meta.get("course_id", normalized_course)),
+                        "index": int(meta.get("index", 0) or 0),
+                        "section_title": str(meta.get("section_title", "")),
+                        "page_start": meta.get("page_start"),
+                        "page_end": meta.get("page_end"),
+                        "retrieved_by": "HITL selected",
+                        "rrf_score": 0.0,
+                        "method": "Human-in-the-loop Selected",
+                    }
+                active_chunks = [fetched_map[cid] for cid in requested_ids if cid in fetched_map]
+                if active_chunks:
+                    _attach_neighbor_context(active_chunks, normalized_course, effective_provider)
+                    retrieved_chunks = list(active_chunks)
+            except Exception:
+                active_chunks = []
+
+        # Fallback về truy vấn chuẩn nếu không tìm thấy trực tiếp trong ChromaDB (hoặc trong mock test)
+        if requested_ids and not active_chunks:
+            try:
+                retrieved_chunks = query_relevant_chunks(
+                    query_text=search_query,
+                    course_id=normalized_course,
+                    top_k=max(top_k, len(requested_ids)),
+                    search_mode=search_mode,
+                    use_rerank=True,
+                    embedding_provider=effective_provider,
+                    reranker_provider=effective_reranker,
+                    secondary_query=secondary_ref_query,
+                    expand_neighbors=True,
+                )
+                allowed_ids = set(requested_ids)
+                active_chunks = [c for c in retrieved_chunks if str(c.get("id", "")) in allowed_ids]
+            except Exception as exc:
+                retrieved_chunks = []
+                active_chunks = []
+                warn_msg = f"Không truy xuất được giáo trình RAG ({exc}); AI chuyển sang biên soạn không có ngữ cảnh giáo trình."
+                warnings.append(warn_msg)
+                print(f"[AI-SERVICE] {warn_msg}", flush=True)
     else:
-        active_chunks = list(retrieved_chunks)
+        try:
+            retrieved_chunks = query_relevant_chunks(
+                query_text=search_query,
+                course_id=normalized_course,
+                top_k=top_k,
+                search_mode=search_mode,
+                use_rerank=True,
+                embedding_provider=effective_provider,
+                reranker_provider=effective_reranker,
+                secondary_query=secondary_ref_query,
+                expand_neighbors=True,
+            )
+            active_chunks = list(retrieved_chunks)
+        except Exception as exc:
+            retrieved_chunks = []
+            active_chunks = []
+            warn_msg = f"Không truy xuất được giáo trình RAG ({exc}); AI chuyển sang biên soạn không có ngữ cảnh giáo trình."
+            warnings.append(warn_msg)
+            print(f"[AI-SERVICE] {warn_msg}", flush=True)
 
     used_chunk_ids = [str(c.get("id", "")) for c in active_chunks if c.get("id")]
     rag_context_str = format_rag_context(active_chunks)

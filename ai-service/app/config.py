@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     embedding_batch_size: int = 64
     embedding_model_name: str = "paraphrase-multilingual-MiniLM-L12-v2"
     e5_embedding_model_name: str = "intfloat/multilingual-e5-small"
-    gemini_embedding_model_name: str = "gemini-embedding-2"
+    gemini_embedding_model_name: str = "gemini-embedding-001"
     gemini_embedding_dimensions: int = 768
     gemini_embedding_batch_size: int = 50
     gemini_embedding_max_workers: int = 2
@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     warmup_reranker: bool = True
     max_upload_size_mb: int = 50
     rag_min_relevance_enabled: bool = True
+    rag_bilingual_expansion_enabled: bool = True
+    rag_llm_query_expansion_enabled: bool = True
     rag_min_rerank_score: float = 0.03
     rag_min_minilm_rerank_score: float = -4.5
     rag_min_dense_sim_local: float = 0.35

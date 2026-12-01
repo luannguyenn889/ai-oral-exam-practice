@@ -286,9 +286,18 @@ def chunk_text_semantic(
                     _cosine_similarity(sent_embeddings[i], sent_embeddings[i + 1])
                     for i in range(len(units) - 1)
                 ]
-                sorted_sims = sorted(sims)
-                p25_idx = max(0, int(len(sorted_sims) * 0.25) - 1)
-                threshold = min(0.62, sorted_sims[p25_idx]) if sorted_sims else 0.55
+                if sims:
+                    sorted_sims = sorted(sims)
+                    p25_idx = max(0, int(len(sorted_sims) * 0.25) - 1)
+                    p25_val = sorted_sims[p25_idx]
+                    mean_sim = sum(sims) / len(sims)
+                    variance = sum((s - mean_sim) ** 2 for s in sims) / len(sims)
+                    std_sim = math.sqrt(variance)
+                    # Ngưỡng thích nghi theo phân bố embedding thực tế (hỗ trợ cả E5 có baseline 0.75-0.90 lẫn MiniLM)
+                    adaptive_thr = mean_sim - max(0.03, 0.8 * std_sim)
+                    threshold = min(0.95, p25_val, adaptive_thr)
+                else:
+                    threshold = 0.55
 
                 groups: list[str] = []
                 buf_sents: list[str] = [units[0]]

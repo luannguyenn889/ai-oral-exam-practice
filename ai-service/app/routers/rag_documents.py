@@ -49,14 +49,8 @@ def _resolve_course_document(course_id: str, filename: str) -> tuple[Path, str]:
     return target_path, raw_rel
 
 
-@router.post("/upload", response_model=RagIndexResponse)
-async def upload_and_index_document(
-    course_id: str = Form(default="default"),
-    force_reindex: bool = Form(default=False),
-    embedding_provider: Optional[str] = Form(default=None),
-    chunking_strategy: Optional[str] = Form(default=None),
-    file: UploadFile = File(...),
-) -> RagIndexResponse:
+async def _save_uploaded_document(course_id: str, file: UploadFile) -> tuple[Path, str, int]:
+    """Kiểm tra định dạng/dung lượng và lưu tệp giáo trình xuống thư mục học phần."""
     if not file.filename:
         raise HTTPException(status_code=400, detail="Tên file không hợp lệ.")
     ext = os.path.splitext(file.filename)[1].lower()
@@ -71,15 +65,53 @@ async def upload_and_index_document(
     target_path = course_dir / safe_name
     max_bytes = max(1, int(getattr(settings, "max_upload_size_mb", 50) or 50)) * 1024 * 1024
 
+    content = await file.read()
+    if len(content) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Kích thước file vượt quá giới hạn cho phép ({settings.max_upload_size_mb} MB).",
+        )
+    with open(target_path, "wb") as out_file:
+        out_file.write(content)
+    return target_path, safe_name, len(content)
+
+
+@router.post("/upload/file")
+async def upload_document_only(
+    course_id: str = Form(default="default"),
+    file: UploadFile = File(...),
+) -> dict[str, object]:
+    """Chỉ lưu tệp giáo trình lên máy chủ (không chạy lập chỉ mục đồng bộ).
+
+    UI có thể tải nhiều tệp lần lượt rồi kích hoạt 1 tác vụ chạy nền `/ai/rag/index/start`
+    để tách biệt hoàn toàn pha truyền tệp (HTTP) với pha xử lý RAG (chạy nền chịu được chuyển tab/đăng xuất).
+    """
     try:
-        content = await file.read()
-        if len(content) > max_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail=f"Kích thước file vượt quá giới hạn cho phép ({settings.max_upload_size_mb} MB).",
-            )
-        with open(target_path, "wb") as out_file:
-            out_file.write(content)
+        _, safe_name, size_bytes = await _save_uploaded_document(course_id, file)
+        return {
+            "course_id": rag_service.normalize_course_id(course_id),
+            "filename": safe_name,
+            "size_bytes": size_bytes,
+            "status": "uploaded",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Lỗi khi lưu tài liệu lên máy chủ: {exc}"
+        ) from exc
+
+
+@router.post("/upload", response_model=RagIndexResponse)
+async def upload_and_index_document(
+    course_id: str = Form(default="default"),
+    force_reindex: bool = Form(default=False),
+    embedding_provider: Optional[str] = Form(default=None),
+    chunking_strategy: Optional[str] = Form(default=None),
+    file: UploadFile = File(...),
+) -> RagIndexResponse:
+    try:
+        await _save_uploaded_document(course_id, file)
         resolved_provider = embedding_provider if isinstance(embedding_provider, str) else None
         resolved_strategy = chunking_strategy if isinstance(chunking_strategy, str) else None
         result = rag_service.index_documents(

@@ -6,145 +6,45 @@ import {
   AiHealthStatus,
   Evaluation,
   Question,
-  RagChunkResult,
   RagSearchResponse,
   RagStatus,
   RagSuggestAnswerResponse,
 } from '../../shared/models';
+import {
+  ChunkingStrategyOption,
+  EmbeddingProviderOption,
+  RagFileUploadOnlyEvent,
+  RagIndexJobStatus,
+  RagUploadProgressEvent,
+  RawAiHealth,
+  RawCourseRagConfigResponse,
+  RawEvaluationResponse,
+  RawRagIndexJob,
+  RawRagIndexResponse,
+  RawRagSearchResponse,
+  RawRagStatus,
+  RawSuggestAnswerResponse,
+  RerankerProviderOption,
+  SttPipelineResult,
+} from './ai-rag.models';
+import {
+  mapAiHealth,
+  mapEvaluationResponse,
+  mapIndexJob,
+  mapRagSearchResponse,
+  mapRagStatus,
+  mapSuggestAnswerResponse,
+} from './ai-rag.mappers';
 
-export interface RagUploadProgressEvent {
-  phase: 'uploading' | 'processing' | 'done';
-  uploadPercent: number;
-  result?: {
-    courseId: string;
-    status: string;
-    totalFiles: number;
-    addedOrUpdatedChunks: number;
-    totalChunks: number;
-  };
-}
-
-interface RawAiHealth {
-  status: string;
-  service: string;
-  version: string;
-  default_stt_provider: string;
-  default_llm_model: string;
-  embedding_provider: string;
-  embedding_model: string;
-  gemini_key_configured: boolean;
-  groq_key_configured: boolean;
-}
-
-interface RawRagStatus {
-  course_id: string;
-  status: string;
-  total_chunks: number;
-  total_files: number;
-  files: string[];
-  embedding_provider?: 'local' | 'e5-small' | 'gemini';
-  embedding_model: string;
-  reranker_provider?: 'minilm' | 'bge-m3';
-  reranker_model: string;
-  chunking_strategy?: string;
-  hybrid_bm25_active: boolean;
-  search_modes_available: string[];
-  features: string[];
-  error?: string | null;
-}
-
-interface RawRagIndexResponse {
-  course_id: string;
-  status: string;
-  total_files: number;
-  added_or_updated_chunks: number;
-  removed_chunks: number;
-  total_chunks: number;
-  embedding_model: string;
-  chunking_strategy?: string;
-}
-
-interface RawRagSearchResponse {
-  course_id: string;
-  query_text: string;
-  cleaned_query: string;
-  search_mode: string;
-  top_k: number;
-  results: {
-    chunk_id: string;
-    source: string;
-    course_id: string;
-    index: number;
-    text: string;
-    retrieved_by: string;
-    dense_sim?: number | null;
-    bm25_score?: number | null;
-    rrf_score: number;
-    rerank_score?: number | null;
-    method: string;
-  }[];
-  formatted_context: string;
-}
-
-export interface SttPipelineResult {
-  rawTranscript: string;
-  correctedTranscript: string;
-  durationSeconds: number;
-  sttModel: string;
-  correctionModel: string;
-  processingTimeMs: number;
-}
-
-export type EmbeddingProviderOption = 'local' | 'e5-small' | 'gemini';
-export type ChunkingStrategyOption = 'recursive' | 'semantic' | 'legacy';
-export type RerankerProviderOption = 'minilm' | 'bge-m3';
-
-export interface RagIndexJobStatus {
-  jobId: string;
-  courseId: string;
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
-  phase: string;
-  percent: number;
-  message: string;
-  currentFile?: string | null;
-  processedFiles: number;
-  totalFiles: number;
-  processedChunks: number;
-  totalChunks: number;
-  embeddingProvider: string;
-  chunkingStrategy: string;
-  elapsedSeconds: number;
-  result?: {
-    courseId: string;
-    status: string;
-    totalFiles: number;
-    addedOrUpdatedChunks: number;
-    removedChunks: number;
-    totalChunks: number;
-    embeddingModel: string;
-    chunkingStrategy?: string;
-  } | null;
-  error?: string | null;
-}
-
-interface RawRagIndexJob {
-  job_id: string;
-  course_id: string;
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
-  phase: string;
-  percent: number;
-  message: string;
-  current_file?: string | null;
-  processed_files: number;
-  total_files: number;
-  processed_chunks: number;
-  total_chunks: number;
-  embedding_provider: string;
-  chunking_strategy: string;
-  elapsed_seconds: number;
-  result?: RawRagIndexResponse | null;
-  error?: string | null;
-}
+export type {
+  ChunkingStrategyOption,
+  EmbeddingProviderOption,
+  RagFileUploadOnlyEvent,
+  RagIndexJobStatus,
+  RagUploadProgressEvent,
+  RerankerProviderOption,
+  SttPipelineResult,
+};
 
 @Injectable({
   providedIn: 'root',
@@ -154,19 +54,7 @@ export class AiRagService {
   private readonly aiUrl = environment.aiServiceUrl || 'http://localhost:8000';
 
   getHealth(): Observable<AiHealthStatus> {
-    return this.http.get<RawAiHealth>(`${this.aiUrl}/ai/health`).pipe(
-      map((res) => ({
-        status: res.status,
-        service: res.service,
-        version: res.version,
-        defaultSttProvider: res.default_stt_provider,
-        defaultLlmModel: res.default_llm_model,
-        embeddingProvider: res.embedding_provider,
-        embeddingModel: res.embedding_model,
-        geminiKeyConfigured: res.gemini_key_configured,
-        groqKeyConfigured: res.groq_key_configured,
-      })),
-    );
+    return this.http.get<RawAiHealth>(`${this.aiUrl}/ai/health`).pipe(map(mapAiHealth));
   }
 
   getRagStatus(
@@ -179,24 +67,7 @@ export class AiRagService {
     }
     return this.http
       .get<RawRagStatus>(`${this.aiUrl}/ai/rag/status`, { params })
-      .pipe(
-        map((res) => ({
-          courseId: res.course_id,
-          status: res.status,
-          totalChunks: res.total_chunks,
-          totalFiles: res.total_files,
-          files: res.files || [],
-          embeddingProvider: res.embedding_provider,
-          embeddingModel: res.embedding_model,
-          rerankerProvider: res.reranker_provider,
-          rerankerModel: res.reranker_model,
-          chunkingStrategy: res.chunking_strategy,
-          hybridBm25Active: res.hybrid_bm25_active,
-          searchModesAvailable: res.search_modes_available || [],
-          features: res.features || [],
-          error: res.error,
-        })),
-      );
+      .pipe(map(mapRagStatus));
   }
 
   updateCourseRagConfig(
@@ -215,18 +86,14 @@ export class AiRagService {
     rerankerModel: string;
   }> {
     return this.http
-      .put<{
-        course_id: string;
-        embedding_provider: EmbeddingProviderOption;
-        chunking_strategy: ChunkingStrategyOption;
-        embedding_model: string;
-        reranker_provider: RerankerProviderOption;
-        reranker_model: string;
-      }>(`${this.aiUrl}/ai/rag/courses/${encodeURIComponent(courseId)}/config`, {
-        ...(config.embeddingProvider ? { embedding_provider: config.embeddingProvider } : {}),
-        ...(config.chunkingStrategy ? { chunking_strategy: config.chunkingStrategy } : {}),
-        ...(config.rerankerProvider ? { reranker_provider: config.rerankerProvider } : {}),
-      })
+      .put<RawCourseRagConfigResponse>(
+        `${this.aiUrl}/ai/rag/courses/${encodeURIComponent(courseId)}/config`,
+        {
+          ...(config.embeddingProvider ? { embedding_provider: config.embeddingProvider } : {}),
+          ...(config.chunkingStrategy ? { chunking_strategy: config.chunkingStrategy } : {}),
+          ...(config.rerankerProvider ? { reranker_provider: config.rerankerProvider } : {}),
+        },
+      )
       .pipe(
         map((res) => ({
           courseId: res.course_id,
@@ -273,38 +140,6 @@ export class AiRagService {
       );
   }
 
-  private mapIndexJob(res: RawRagIndexJob): RagIndexJobStatus {
-    return {
-      jobId: res.job_id,
-      courseId: res.course_id,
-      status: res.status,
-      phase: res.phase,
-      percent: Number(res.percent) || 0,
-      message: res.message || '',
-      currentFile: res.current_file ?? null,
-      processedFiles: Number(res.processed_files) || 0,
-      totalFiles: Number(res.total_files) || 0,
-      processedChunks: Number(res.processed_chunks) || 0,
-      totalChunks: Number(res.total_chunks) || 0,
-      embeddingProvider: res.embedding_provider,
-      chunkingStrategy: res.chunking_strategy,
-      elapsedSeconds: Number(res.elapsed_seconds) || 0,
-      result: res.result
-        ? {
-            courseId: res.result.course_id,
-            status: res.result.status,
-            totalFiles: res.result.total_files,
-            addedOrUpdatedChunks: res.result.added_or_updated_chunks,
-            removedChunks: res.result.removed_chunks,
-            totalChunks: res.result.total_chunks,
-            embeddingModel: res.result.embedding_model,
-            chunkingStrategy: res.result.chunking_strategy,
-          }
-        : null,
-      error: res.error ?? null,
-    };
-  }
-
   startIndexCourseDocumentsJob(
     courseId = 'IT2030',
     forceReindex = false,
@@ -318,13 +153,13 @@ export class AiRagService {
         ...(embeddingProvider ? { embedding_provider: embeddingProvider } : {}),
         ...(chunkingStrategy ? { chunking_strategy: chunkingStrategy } : {}),
       })
-      .pipe(map((res) => this.mapIndexJob(res)));
+      .pipe(map(mapIndexJob));
   }
 
   getIndexJobStatus(jobId: string): Observable<RagIndexJobStatus> {
     return this.http
       .get<RawRagIndexJob>(`${this.aiUrl}/ai/rag/index/jobs/${encodeURIComponent(jobId)}`)
-      .pipe(map((res) => this.mapIndexJob(res)));
+      .pipe(map(mapIndexJob));
   }
 
   cancelIndexJob(jobId: string): Observable<RagIndexJobStatus> {
@@ -333,7 +168,7 @@ export class AiRagService {
         `${this.aiUrl}/ai/rag/index/jobs/${encodeURIComponent(jobId)}/cancel`,
         {},
       )
-      .pipe(map((res) => this.mapIndexJob(res)));
+      .pipe(map(mapIndexJob));
   }
 
   getActiveIndexJob(
@@ -346,7 +181,7 @@ export class AiRagService {
     }
     return this.http
       .get<RawRagIndexJob | null>(`${this.aiUrl}/ai/rag/index/active`, { params })
-      .pipe(map((res) => (res ? this.mapIndexJob(res) : null)));
+      .pipe(map((res) => (res ? mapIndexJob(res) : null)));
   }
 
   uploadCourseDocument(
@@ -362,16 +197,13 @@ export class AiRagService {
     addedOrUpdatedChunks: number;
     totalChunks: number;
   }> {
-    const formData = new FormData();
-    formData.append('course_id', courseId);
-    formData.append('force_reindex', String(forceReindex));
-    if (embeddingProvider) {
-      formData.append('embedding_provider', embeddingProvider);
-    }
-    if (chunkingStrategy) {
-      formData.append('chunking_strategy', chunkingStrategy);
-    }
-    formData.append('file', file, file.name);
+    const formData = this.buildUploadFormData(
+      courseId,
+      file,
+      forceReindex,
+      embeddingProvider,
+      chunkingStrategy,
+    );
     return this.http.post<RawRagIndexResponse>(`${this.aiUrl}/ai/rag/upload`, formData).pipe(
       map((res) => ({
         courseId: res.course_id,
@@ -390,16 +222,13 @@ export class AiRagService {
     embeddingProvider?: EmbeddingProviderOption,
     chunkingStrategy?: ChunkingStrategyOption,
   ): Observable<RagUploadProgressEvent> {
-    const formData = new FormData();
-    formData.append('course_id', courseId);
-    formData.append('force_reindex', String(forceReindex));
-    if (embeddingProvider) {
-      formData.append('embedding_provider', embeddingProvider);
-    }
-    if (chunkingStrategy) {
-      formData.append('chunking_strategy', chunkingStrategy);
-    }
-    formData.append('file', file, file.name);
+    const formData = this.buildUploadFormData(
+      courseId,
+      file,
+      forceReindex,
+      embeddingProvider,
+      chunkingStrategy,
+    );
 
     return this.http
       .post<RawRagIndexResponse>(`${this.aiUrl}/ai/rag/upload`, formData, {
@@ -438,6 +267,83 @@ export class AiRagService {
         }),
         filter((ev): ev is RagUploadProgressEvent => ev !== null),
       );
+  }
+
+  uploadCourseFileOnlyWithProgress(
+    courseId: string,
+    file: File,
+  ): Observable<RagFileUploadOnlyEvent> {
+    const formData = new FormData();
+    formData.append('course_id', courseId);
+    formData.append('file', file, file.name);
+
+    return this.http
+      .post<{
+        course_id: string;
+        filename: string;
+        size_bytes: number;
+        status: string;
+      }>(`${this.aiUrl}/ai/rag/upload/file`, formData, {
+        reportProgress: true,
+        observe: 'events',
+      })
+      .pipe(
+        map(
+          (
+            event: HttpEvent<{
+              course_id: string;
+              filename: string;
+              size_bytes: number;
+              status: string;
+            }>,
+          ): RagFileUploadOnlyEvent | null => {
+            if (event.type === HttpEventType.Sent) {
+              return { phase: 'uploading', uploadPercent: 0 };
+            }
+            if (event.type === HttpEventType.UploadProgress) {
+              const pct = event.total
+                ? Math.min(100, Math.round((100 * event.loaded) / event.total))
+                : 0;
+              return { phase: 'uploading', uploadPercent: pct };
+            }
+            if (event.type === HttpEventType.Response && event.body) {
+              const res = event.body;
+              return {
+                phase: 'uploaded',
+                uploadPercent: 100,
+                result: {
+                  courseId: res.course_id,
+                  filename: res.filename,
+                  sizeBytes: res.size_bytes,
+                  status: res.status,
+                },
+              };
+            }
+            return null;
+          },
+        ),
+        filter((ev): ev is RagFileUploadOnlyEvent => ev !== null),
+      );
+  }
+
+  private buildUploadFormData(
+    courseId: string,
+    file: File,
+    forceReindex: boolean,
+    embeddingProvider?: EmbeddingProviderOption,
+    chunkingStrategy?: ChunkingStrategyOption,
+  ): FormData {
+    const formData = new FormData();
+    formData.append('course_id', courseId);
+    formData.append('force_reindex', String(forceReindex));
+    if (embeddingProvider) {
+      formData.append('embedding_provider', embeddingProvider);
+    }
+    if (chunkingStrategy) {
+      formData.append('chunking_strategy', chunkingStrategy);
+    }
+    formData.append('file', file, file.name);
+    return formData;
   }
 
   getServerDocumentUrl(courseId: string, filename: string): string {
@@ -555,34 +461,10 @@ export class AiRagService {
         query_text: params.queryText,
         top_k: params.topK ?? 3,
         search_mode: params.searchMode ?? 'hybrid',
-        use_rerank: params.useRerank ?? false,
+        use_rerank: params.useRerank ?? true,
         ...(params.embeddingProvider ? { embedding_provider: params.embeddingProvider } : {}),
       })
-      .pipe(
-        map((res) => ({
-          courseId: res.course_id,
-          queryText: res.query_text,
-          cleanedQuery: res.cleaned_query,
-          searchMode: res.search_mode,
-          topK: res.top_k,
-          results: (res.results || []).map(
-            (r): RagChunkResult => ({
-              chunkId: r.chunk_id,
-              source: r.source,
-              courseId: r.course_id,
-              index: r.index,
-              text: r.text,
-              retrievedBy: r.retrieved_by,
-              denseSim: r.dense_sim,
-              bm25Score: r.bm25_score,
-              rrfScore: r.rrf_score,
-              rerankScore: r.rerank_score,
-              method: r.method,
-            }),
-          ),
-          formattedContext: res.formatted_context,
-        })),
-      );
+      .pipe(map(mapRagSearchResponse));
   }
 
   suggestReferenceAnswer(params: {
@@ -598,24 +480,7 @@ export class AiRagService {
     rerankerProvider?: RerankerProviderOption;
   }): Observable<RagSuggestAnswerResponse> {
     return this.http
-      .post<{
-        course_id: string;
-        sample_answer: string;
-        suggested_criteria: {
-          name: string;
-          description: string;
-          max_score: number;
-        }[];
-        rag_references: RawRagSearchResponse['results'];
-        used_chunk_ids: string[];
-        embedding_provider?: string;
-        embedding_model?: string;
-        reranker_provider?: string;
-        reranker_model?: string;
-        llm_model: string;
-        status: 'ai_draft';
-        notice: string;
-      }>(`${this.aiUrl}/ai/rag/suggest-answer`, {
+      .post<RawSuggestAnswerResponse>(`${this.aiUrl}/ai/rag/suggest-answer`, {
         course_id: params.courseId,
         question: params.question,
         topic: params.topic || null,
@@ -629,40 +494,7 @@ export class AiRagService {
         ...(params.embeddingProvider ? { embedding_provider: params.embeddingProvider } : {}),
         ...(params.rerankerProvider ? { reranker_provider: params.rerankerProvider } : {}),
       })
-      .pipe(
-        map((res) => ({
-          courseId: res.course_id,
-          sampleAnswer: res.sample_answer || '',
-          suggestedCriteria: (res.suggested_criteria || []).map((c) => ({
-            name: c.name,
-            description: c.description || '',
-            maxScore: Number(c.max_score) || 0,
-          })),
-          ragReferences: (res.rag_references || []).map(
-            (r): RagChunkResult => ({
-              chunkId: r.chunk_id,
-              source: r.source,
-              courseId: r.course_id,
-              index: r.index,
-              text: r.text,
-              retrievedBy: r.retrieved_by,
-              denseSim: r.dense_sim,
-              bm25Score: r.bm25_score,
-              rrfScore: r.rrf_score,
-              rerankScore: r.rerank_score,
-              method: r.method,
-            }),
-          ),
-          usedChunkIds: res.used_chunk_ids || [],
-          embeddingProvider: res.embedding_provider,
-          embeddingModel: res.embedding_model,
-          rerankerProvider: res.reranker_provider,
-          rerankerModel: res.reranker_model,
-          llmModel: res.llm_model,
-          status: res.status || 'ai_draft',
-          notice: res.notice || '',
-        })),
-      );
+      .pipe(map(mapSuggestAnswerResponse));
   }
 
   transcribeUploadedAudio(
@@ -738,6 +570,7 @@ export class AiRagService {
     enableRag?: boolean;
     searchMode?: 'hybrid' | 'dense' | 'bm25';
     topK?: number;
+    useRerank?: boolean;
     embeddingProvider?: EmbeddingProviderOption;
   }): Observable<Evaluation> {
     const rubricItems = (params.question.rubric?.criteria || []).map((c) => ({
@@ -748,37 +581,7 @@ export class AiRagService {
     }));
 
     return this.http
-      .post<{
-        total_score: number;
-        max_score: number;
-        summary: string;
-        criteria: {
-          criterion_id: string;
-          score: number;
-          max_score: number;
-          evidence: string;
-          missing_or_incorrect: string[];
-          feedback: string;
-        }[];
-        strengths: string[];
-        weaknesses: string[];
-        improvements: string[];
-        uncertainty_notes: string[];
-        needs_human_review: boolean;
-        rag_references: {
-          chunk_id: string;
-          source: string;
-          retrieved_by: string;
-          dense_sim?: number | null;
-          rrf_score: number;
-          text_preview: string;
-        }[];
-        metadata: {
-          llm_model: string;
-          embedding_model: string;
-          processing_time_ms: number;
-        };
-      }>(`${this.aiUrl}/ai/evaluations`, {
+      .post<RawEvaluationResponse>(`${this.aiUrl}/ai/evaluations`, {
         session_id: params.sessionId,
         course_id: params.courseId || 'IT2030',
         question: params.question.content,
@@ -789,41 +592,11 @@ export class AiRagService {
           enabled: params.enableRag ?? true,
           search_mode: params.searchMode ?? 'hybrid',
           top_k: params.topK ?? 3,
+          use_rerank: params.useRerank ?? true,
           ...(params.embeddingProvider ? { embedding_provider: params.embeddingProvider } : {}),
         },
         llm_model: 'gemini-2.5-flash',
       })
-      .pipe(
-        map((res) => ({
-          totalScore: res.total_score,
-          maxScore: res.max_score,
-          summary: res.summary,
-          criteria: (res.criteria || []).map((c) => ({
-            criterionId: c.criterion_id,
-            score: c.score,
-            maxScore: c.max_score,
-            evidence: c.evidence,
-            missingOrIncorrect: c.missing_or_incorrect || [],
-            feedback: c.feedback,
-          })),
-          strengths: res.strengths || [],
-          weaknesses: res.weaknesses || [],
-          improvements: res.improvements || [],
-          uncertaintyNotes: res.uncertainty_notes || [],
-          needsHumanReview: res.needs_human_review,
-          ragReferences: (res.rag_references || []).map((r) => ({
-            chunkId: r.chunk_id,
-            source: r.source,
-            retrievedBy: r.retrieved_by,
-            denseSim: r.dense_sim,
-            rrfScore: r.rrf_score,
-            textPreview: r.text_preview,
-          })),
-          llmModel: res.metadata?.llm_model,
-          embeddingModel: res.metadata?.embedding_model,
-          processingTimeMs: res.metadata?.processing_time_ms,
-        })),
-      );
+      .pipe(map(mapEvaluationResponse));
   }
 }
-

@@ -7,6 +7,18 @@
 
   @if (authService.currentUser$ | async; as user) {
     <div class="app-header__account">
+      @if ((role === 'instructor' || role === 'admin') && ragTaskManager.hasActiveTask) {
+        <a
+          [routerLink]="['/instructor/courses', ragTaskManager.activeCourseCode, 'documents']"
+          class="app-header__rag-pill"
+          [class.app-header__rag-pill--uploading]="ragTaskManager.isUploading"
+          title="Bấm để quay lại trang Quản lý Giáo trình & xem tiến trình chi tiết"
+        >
+          <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
+          <span>{{ ragTaskManager.headerBadgeText }}</span>
+        </a>
+      }
+
       @if (role === 'student') {
         <a
           routerLink="/student/profile"
@@ -22,9 +34,15 @@
           <span class="app-header__email">{{ user.email }}</span>
         </div>
       }
-      <a routerLink="/login" (click)="authService.logout()" class="btn btn--ghost btn--sm" title="Đăng xuất" aria-label="Đăng xuất">
+      <button
+        type="button"
+        (click)="onLogoutClick()"
+        class="btn btn--ghost btn--sm"
+        title="Đăng xuất"
+        aria-label="Đăng xuất"
+      >
         <span class="material-symbols-outlined">logout</span>
-      </a>
+      </button>
     </div>
   }
 </header>
