@@ -25,7 +25,10 @@ class RagConfig(BaseModel):
     search_mode: Literal["hybrid", "dense", "bm25"] = Field(default="hybrid")
     top_k: int = Field(default=3, ge=1, le=10)
     score_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
-    use_rerank: bool = Field(default=False)
+    use_rerank: bool = Field(
+        default=True,
+        description="Bật tầng Cross-Encoder Reranker mặc định để tăng độ chính xác đối chiếu giáo trình",
+    )
     embedding_provider: Optional[Literal["local", "e5-small", "gemini"]] = Field(
         default=None,
         description="Ghi đè embedding provider; nếu để trống sẽ tự dùng cấu hình RAG đã lưu của học phần",

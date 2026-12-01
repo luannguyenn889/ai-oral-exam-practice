@@ -1,0 +1,118 @@
+<section class="card rag-search-card" style="margin-top: 1.5rem;">
+  <h2 class="section-title">
+    <span class="material-symbols-outlined">manage_search</span>
+    Kiểm tra thử Truy xuất Giáo trình (Test Hybrid RAG)
+  </h2>
+  <p class="section-desc">
+    Nhập thử câu hỏi hoặc câu trả lời của sinh viên để kiểm tra xem thuật toán
+    <strong>Hybrid Search (ChromaDB Cosine + BM25 + RRF k=60)</strong> trích xuất đoạn giáo
+    trình nào.
+  </p>
+
+  <div class="rag-search-controls">
+    <div class="rag-search-input-wrap">
+      <input
+        type="text"
+        class="rag-search-input"
+        [(ngModel)]="searchQuery"
+        placeholder="Nhập câu hỏi hoặc câu trả lời giả định của sinh viên..."
+        (keyup.enter)="runTestSearch()"
+      />
+    </div>
+
+    <div class="rag-search-options">
+      <label class="rag-option-label">
+        Embedding:
+        <select
+          [ngModel]="embeddingProvider"
+          (ngModelChange)="onProviderSelected($event)"
+          class="rag-select"
+          aria-label="Chọn mô hình Embedding"
+        >
+          <option value="local">MiniLM-L12-v2 (Mặc định · Local)</option>
+          <option value="e5-small">multilingual-e5-small (512 tokens · Local)</option>
+          <option value="gemini">Gemini Embedding 2 (Cloud API)</option>
+        </select>
+      </label>
+
+      <label class="rag-option-label">
+        Chế độ:
+        <select [(ngModel)]="searchMode" class="rag-select">
+          <option value="hybrid">Hybrid (Dense + BM25 + RRF)</option>
+          <option value="dense">Dense Vector (Ngữ nghĩa)</option>
+          <option value="bm25">Sparse BM25 (Từ khóa)</option>
+        </select>
+      </label>
+
+      <label class="rag-option-label">
+        Top-K:
+        <select [(ngModel)]="topK" class="rag-select">
+          <option [ngValue]="2">2 đoạn</option>
+          <option [ngValue]="3">3 đoạn</option>
+          <option [ngValue]="5">5 đoạn</option>
+        </select>
+      </label>
+
+      <button
+        type="button"
+        class="btn btn--primary"
+        [disabled]="searching || !searchQuery.trim()"
+        (click)="runTestSearch()"
+      >
+        <span class="material-symbols-outlined">search</span>
+        {{ searching ? 'Đang tìm...' : 'Tìm thử trong giáo trình' }}
+      </button>
+    </div>
+  </div>
+
+  @if (cleanedQuery) {
+    <div
+      class="cleaned-query-banner"
+      style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;"
+    >
+      <div>
+        <strong>Câu truy vấn sau khi lọc từ đệm vấn đáp (clean_oral_query):</strong>
+        <code>{{ cleanedQuery }}</code>
+      </div>
+      @if (searchResults.length > 0) {
+        <button type="button" class="btn btn--secondary btn--sm" (click)="toggleShowResults()">
+          <span class="material-symbols-outlined">
+            {{ showResults ? 'visibility_off' : 'visibility' }}
+          </span>
+          {{
+            showResults
+              ? 'Ẩn kết quả (' + searchResults.length + ' đoạn)'
+              : 'Xem kết quả (' + searchResults.length + ' đoạn)'
+          }}
+        </button>
+      }
+    </div>
+  }
+
+  @if (!searching && searchResults.length > 0 && showResults) {
+    <div class="rag-results-list" style="margin-top: 1rem;">
+      @for (chunk of searchResults; track chunk.chunkId; let idx = $index) {
+        <div class="rag-chunk-card">
+          <div class="rag-chunk-card__header">
+            <span class="rag-chunk-card__rank">#{{ idx + 1 }} · {{ chunk.source }}</span>
+            <div class="rag-chunk-card__badges">
+              <span class="rag-badge rag-badge--source">Nguồn tìm: {{ chunk.retrievedBy }}</span>
+              @if (chunk.denseSim !== null && chunk.denseSim !== undefined) {
+                <span class="rag-badge">Cosine: {{ chunk.denseSim }}</span>
+              }
+              @if (chunk.bm25Score !== null && chunk.bm25Score !== undefined) {
+                <span class="rag-badge">BM25: {{ chunk.bm25Score }}</span>
+              }
+              <span class="rag-badge rag-badge--rrf">RRF: {{ chunk.rrfScore }}</span>
+            </div>
+          </div>
+          <p class="rag-chunk-card__text">{{ chunk.text }}</p>
+        </div>
+      }
+    </div>
+  } @else if (!searching && cleanedQuery && searchResults.length === 0) {
+    <div class="empty-files" style="margin-top: 1rem;">
+      <p>Không tìm thấy đoạn văn bản nào khớp trong môn {{ courseCode }}.</p>
+    </div>
+  }
+</section>

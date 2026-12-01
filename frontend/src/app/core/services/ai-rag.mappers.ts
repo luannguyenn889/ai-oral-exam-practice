@@ -1,0 +1,164 @@
+import {
+  AiHealthStatus,
+  Evaluation,
+  RagChunkResult,
+  RagSearchResponse,
+  RagStatus,
+  RagSuggestAnswerResponse,
+} from '../../shared/models';
+import {
+  RagIndexJobStatus,
+  RawAiHealth,
+  RawEvaluationResponse,
+  RawRagChunkItem,
+  RawRagIndexJob,
+  RawRagSearchResponse,
+  RawRagStatus,
+  RawSuggestAnswerResponse,
+} from './ai-rag.models';
+
+export function mapAiHealth(res: RawAiHealth): AiHealthStatus {
+  return {
+    status: res.status,
+    service: res.service,
+    version: res.version,
+    defaultSttProvider: res.default_stt_provider,
+    defaultLlmModel: res.default_llm_model,
+    embeddingProvider: res.embedding_provider,
+    embeddingModel: res.embedding_model,
+    geminiKeyConfigured: res.gemini_key_configured,
+    groqKeyConfigured: res.groq_key_configured,
+  };
+}
+
+export function mapRagStatus(res: RawRagStatus): RagStatus {
+  return {
+    courseId: res.course_id,
+    status: res.status,
+    totalChunks: res.total_chunks,
+    totalFiles: res.total_files,
+    files: res.files || [],
+    embeddingProvider: res.embedding_provider,
+    embeddingModel: res.embedding_model,
+    rerankerProvider: res.reranker_provider,
+    rerankerModel: res.reranker_model,
+    chunkingStrategy: res.chunking_strategy,
+    hybridBm25Active: res.hybrid_bm25_active,
+    searchModesAvailable: res.search_modes_available || [],
+    features: res.features || [],
+    error: res.error,
+  };
+}
+
+export function mapRagChunkResult(r: RawRagChunkItem): RagChunkResult {
+  return {
+    chunkId: r.chunk_id,
+    source: r.source,
+    courseId: r.course_id,
+    index: r.index,
+    text: r.text,
+    retrievedBy: r.retrieved_by,
+    denseSim: r.dense_sim,
+    bm25Score: r.bm25_score,
+    rrfScore: r.rrf_score,
+    rerankScore: r.rerank_score,
+    method: r.method,
+  };
+}
+
+export function mapIndexJob(res: RawRagIndexJob): RagIndexJobStatus {
+  return {
+    jobId: res.job_id,
+    courseId: res.course_id,
+    status: res.status,
+    phase: res.phase,
+    percent: Number(res.percent) || 0,
+    message: res.message || '',
+    currentFile: res.current_file ?? null,
+    processedFiles: Number(res.processed_files) || 0,
+    totalFiles: Number(res.total_files) || 0,
+    processedChunks: Number(res.processed_chunks) || 0,
+    totalChunks: Number(res.total_chunks) || 0,
+    embeddingProvider: res.embedding_provider,
+    chunkingStrategy: res.chunking_strategy,
+    elapsedSeconds: Number(res.elapsed_seconds) || 0,
+    result: res.result
+      ? {
+          courseId: res.result.course_id,
+          status: res.result.status,
+          totalFiles: res.result.total_files,
+          addedOrUpdatedChunks: res.result.added_or_updated_chunks,
+          removedChunks: res.result.removed_chunks,
+          totalChunks: res.result.total_chunks,
+          embeddingModel: res.result.embedding_model,
+          chunkingStrategy: res.result.chunking_strategy,
+        }
+      : null,
+    error: res.error ?? null,
+  };
+}
+
+export function mapRagSearchResponse(res: RawRagSearchResponse): RagSearchResponse {
+  return {
+    courseId: res.course_id,
+    queryText: res.query_text,
+    cleanedQuery: res.cleaned_query,
+    searchMode: res.search_mode,
+    topK: res.top_k,
+    results: (res.results || []).map(mapRagChunkResult),
+    formattedContext: res.formatted_context,
+  };
+}
+
+export function mapSuggestAnswerResponse(res: RawSuggestAnswerResponse): RagSuggestAnswerResponse {
+  return {
+    courseId: res.course_id,
+    sampleAnswer: res.sample_answer || '',
+    suggestedCriteria: (res.suggested_criteria || []).map((c) => ({
+      name: c.name,
+      description: c.description || '',
+      maxScore: Number(c.max_score) || 0,
+    })),
+    ragReferences: (res.rag_references || []).map(mapRagChunkResult),
+    usedChunkIds: res.used_chunk_ids || [],
+    embeddingProvider: res.embedding_provider,
+    embeddingModel: res.embedding_model,
+    rerankerProvider: res.reranker_provider,
+    rerankerModel: res.reranker_model,
+    llmModel: res.llm_model,
+    status: res.status || 'ai_draft',
+    notice: res.notice || '',
+  };
+}
+
+export function mapEvaluationResponse(res: RawEvaluationResponse): Evaluation {
+  return {
+    totalScore: res.total_score,
+    maxScore: res.max_score,
+    summary: res.summary,
+    criteria: (res.criteria || []).map((c) => ({
+      criterionId: c.criterion_id,
+      score: c.score,
+      maxScore: c.max_score,
+      evidence: c.evidence,
+      missingOrIncorrect: c.missing_or_incorrect || [],
+      feedback: c.feedback,
+    })),
+    strengths: res.strengths || [],
+    weaknesses: res.weaknesses || [],
+    improvements: res.improvements || [],
+    uncertaintyNotes: res.uncertainty_notes || [],
+    needsHumanReview: res.needs_human_review,
+    ragReferences: (res.rag_references || []).map((r) => ({
+      chunkId: r.chunk_id,
+      source: r.source,
+      retrievedBy: r.retrieved_by,
+      denseSim: r.dense_sim,
+      rrfScore: r.rrf_score,
+      textPreview: r.text_preview,
+    })),
+    llmModel: res.metadata?.llm_model,
+    embeddingModel: res.metadata?.embedding_model,
+    processingTimeMs: res.metadata?.processing_time_ms,
+  };
+}

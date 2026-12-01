@@ -219,6 +219,8 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
     rag_refs: list[RagReference] = []
 
     if request.rag_config.enabled:
+        cleaned_transcript_query = rag_service.clean_oral_query(request.transcript or "")
+        compact_secondary_query = cleaned_transcript_query[:320].strip() if cleaned_transcript_query else None
         rag_chunks = rag_service.query_relevant_chunks(
             query_text=request.question,
             course_id=request.course_id,
@@ -228,7 +230,7 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
             use_rerank=request.rag_config.use_rerank,
             embedding_provider=effective_provider,
             reranker_provider=effective_reranker,
-            secondary_query=request.transcript,
+            secondary_query=compact_secondary_query,
             expand_neighbors=request.rag_config.expand_neighbors,
         )
         rag_context_str = rag_service.format_rag_context(rag_chunks)

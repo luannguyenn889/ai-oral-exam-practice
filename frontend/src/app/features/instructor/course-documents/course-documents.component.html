@@ -304,7 +304,7 @@
             <div class="upload-notice-banner">
               <span class="material-symbols-outlined">info</span>
               <span>
-                Giáo trình dung lượng lớn hoặc lần đầu khởi tạo model local/e5-small (~470 MB) có thể mất 1–3 phút để tách văn bản và tính vector. Vui lòng giữ tab này mở.
+                Đang truyền tệp lên máy chủ — vui lòng không đóng trình duyệt lúc này (bạn vẫn có thể chuyển sang tab khác trong web). Sau khi tải xong, bước lập chỉ mục RAG sẽ tự chạy nền trên máy chủ.
               </span>
             </div>
           }
@@ -358,6 +358,12 @@
                     Đang tải {{ item.uploadPercent }}%
                   </span>
                 }
+                @case ('uploaded') {
+                  <span class="staged-file-badge staged-file-badge--running">
+                    <span class="material-symbols-outlined">cloud_done</span>
+                    Đã lên Server
+                  </span>
+                }
                 @case ('processing') {
                   <span class="staged-file-badge staged-file-badge--running">
                     <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
@@ -367,7 +373,7 @@
                 @case ('done') {
                   <span class="staged-file-badge staged-file-badge--done">
                     <span class="material-symbols-outlined">check_circle</span>
-                    Hoàn tất (+{{ item.addedChunks || 0 }} đoạn)
+                    Hoàn tất{{ item.addedChunks ? ' (+' + item.addedChunks + ' đoạn)' : '' }}
                   </span>
                 }
                 @case ('error') {
@@ -520,161 +526,21 @@
 
   <!-- KHUNG XEM NỘI DUNG FILE TRỰC TIẾP TỪ SERVER -->
   @if (previewingFile) {
-  <div class="card file-preview-card" style="margin-top: 1.5rem;">
-    <div class="file-preview-card__header">
-      <div class="file-item__info">
-        <span class="material-symbols-outlined file-item__icon">article</span>
-        <div>
-          <h3 class="section-title" style="margin-bottom: 0; font-size: 1rem;">
-            Đọc trực tiếp từ Server: {{ previewingFile }}
-          </h3>
-          @if (!previewLoading) {
-          <span class="stat-card__sub">{{ previewTotalChars | number }} ký tự đã trích xuất</span>
-          }
-        </div>
-      </div>
-      <div class="file-item__actions">
-        <a
-          [href]="getServerFileUrl(previewingFile)"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn btn--secondary btn--sm"
-        >
-          <span class="material-symbols-outlined">open_in_new</span>
-          Mở file gốc Server
-        </a>
-        <button type="button" class="btn btn--ghost btn--sm" (click)="closeFilePreview()">
-          <span class="material-symbols-outlined">close</span>
-          Đóng
-        </button>
-      </div>
-    </div>
-
-    @if (previewLoading) {
-    <div class="empty-files">
-      <p>Đang đọc nội dung văn bản trực tiếp từ Server...</p>
-    </div>
-    } @else if (previewContent) {
-    <pre class="file-preview-content">{{ previewContent }}</pre>
-    } @else {
-    <div class="empty-files">
-      <p>Tệp này không có nội dung văn bản đọc được.</p>
-    </div>
-    }
-  </div>
+    <app-rag-document-preview
+      [fileName]="previewingFile"
+      [loading]="previewLoading"
+      [content]="previewContent"
+      [totalChars]="previewTotalChars"
+      [serverFileUrl]="getServerFileUrl(previewingFile)"
+      (closed)="closeFilePreview()"
+    />
   }
 
   <!-- Khu vực 3: Khung Tìm thử trong Giáo trình -->
-  <section class="card rag-search-card" style="margin-top: 1.5rem;">
-    <h2 class="section-title">
-      <span class="material-symbols-outlined">manage_search</span>
-      Kiểm tra thử Truy xuất Giáo trình (Test Hybrid RAG)
-    </h2>
-    <p class="section-desc">
-      Nhập thử câu hỏi hoặc câu trả lời của sinh viên để kiểm tra xem thuật toán
-      <strong>Hybrid Search (ChromaDB Cosine + BM25 + RRF k=60)</strong> trích xuất đoạn giáo
-      trình nào.
-    </p>
-
-    <div class="rag-search-controls">
-      <div class="rag-search-input-wrap">
-        <input
-          type="text"
-          class="rag-search-input"
-          [(ngModel)]="searchQuery"
-          placeholder="Nhập câu hỏi hoặc câu trả lời giả định của sinh viên..."
-          (keyup.enter)="runTestSearch()"
-        />
-      </div>
-
-      <div class="rag-search-options">
-        <label class="rag-option-label">
-          Embedding:
-          <select
-            [(ngModel)]="embeddingProvider"
-            (ngModelChange)="onEmbeddingProviderChange()"
-            class="rag-select"
-            aria-label="Chọn mô hình Embedding"
-          >
-            <option value="local">MiniLM-L12-v2 (Mặc định · Local)</option>
-            <option value="e5-small">multilingual-e5-small (512 tokens · Local)</option>
-            <option value="gemini">Gemini Embedding 2 (Cloud API)</option>
-          </select>
-        </label>
-
-        <label class="rag-option-label">
-          Chế độ:
-          <select [(ngModel)]="searchMode" class="rag-select">
-            <option value="hybrid">Hybrid (Dense + BM25 + RRF)</option>
-            <option value="dense">Dense Vector (Ngữ nghĩa)</option>
-            <option value="bm25">Sparse BM25 (Từ khóa)</option>
-          </select>
-        </label>
-
-        <label class="rag-option-label">
-          Top-K:
-          <select [(ngModel)]="topK" class="rag-select">
-            <option [ngValue]="2">2 đoạn</option>
-            <option [ngValue]="3">3 đoạn</option>
-            <option [ngValue]="5">5 đoạn</option>
-          </select>
-        </label>
-
-        <button
-          type="button"
-          class="btn btn--primary"
-          [disabled]="searching || !searchQuery.trim()"
-          (click)="runTestSearch()"
-        >
-          <span class="material-symbols-outlined">search</span>
-          {{ searching ? 'Đang tìm...' : 'Tìm thử trong giáo trình' }}
-        </button>
-      </div>
-    </div>
-
-    @if (cleanedQuery) {
-    <div class="cleaned-query-banner" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
-      <div>
-        <strong>Câu truy vấn sau khi lọc từ đệm vấn đáp (clean_oral_query):</strong>
-        <code>{{ cleanedQuery }}</code>
-      </div>
-      @if (searchResults.length > 0) {
-      <button type="button" class="btn btn--secondary btn--sm" (click)="toggleShowResults()">
-        <span class="material-symbols-outlined">{{ showResults ? 'visibility_off' : 'visibility' }}</span>
-        {{ showResults ? 'Ẩn kết quả (' + searchResults.length + ' đoạn)' : 'Xem kết quả (' + searchResults.length + ' đoạn)' }}
-      </button>
-      }
-    </div>
-    }
-
-    @if (!searching && searchResults.length > 0 && showResults) {
-    <div class="rag-results-list" style="margin-top: 1rem;">
-      @for (chunk of searchResults; track chunk.chunkId; let idx = $index) {
-      <div class="rag-chunk-card">
-        <div class="rag-chunk-card__header">
-          <span class="rag-chunk-card__rank">#{{ idx + 1 }} · {{ chunk.source }}</span>
-          <div class="rag-chunk-card__badges">
-            <span class="rag-badge rag-badge--source">
-              Nguồn tìm: {{ chunk.retrievedBy }}
-            </span>
-            @if (chunk.denseSim !== null && chunk.denseSim !== undefined) {
-            <span class="rag-badge">Cosine: {{ chunk.denseSim }}</span>
-            }
-            @if (chunk.bm25Score !== null && chunk.bm25Score !== undefined) {
-            <span class="rag-badge">BM25: {{ chunk.bm25Score }}</span>
-            }
-            <span class="rag-badge rag-badge--rrf">RRF: {{ chunk.rrfScore }}</span>
-          </div>
-        </div>
-        <p class="rag-chunk-card__text">{{ chunk.text }}</p>
-      </div>
-      }
-    </div>
-    } @else if (!searching && cleanedQuery && searchResults.length === 0) {
-    <div class="empty-files" style="margin-top: 1rem;">
-      <p>Không tìm thấy đoạn văn bản nào khớp trong môn {{ ragCourseCode }}.</p>
-    </div>
-    }
-  </section>
+  <app-rag-search-tester
+    [courseCode]="ragCourseCode"
+    [embeddingProvider]="embeddingProvider"
+    (embeddingProviderChange)="onEmbeddingProviderChange($event)"
+  />
   }
 </div>

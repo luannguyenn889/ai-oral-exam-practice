@@ -297,14 +297,10 @@ def index_documents(
             except IndexingCancelledError:
                 raise
             except Exception as exc:
-                old_ids = previous["ids"] if previous else []
-                if old_ids:
-                    try:
-                        _batched_collection_delete(collection, old_ids)
-                        removed += len(old_ids)
-                    except Exception:
-                        pass
-                warn_msg = f"Lỗi xử lý file '{source}' (đã bỏ qua để tiếp tục các file khác): {exc}"
+                # Giữ nguyên chỉ mục cũ (old_ids) nếu file gặp lỗi tạm thời khi đọc/embed để tránh mất dữ liệu đã lập chỉ mục
+                warn_msg = (
+                    f"Lỗi xử lý file '{source}' (giữ nguyên chỉ mục cũ nếu có để tiếp tục các file khác): {exc}"
+                )
                 warnings.append(warn_msg)
                 print(f"[AI-SERVICE] {warn_msg}", flush=True)
 

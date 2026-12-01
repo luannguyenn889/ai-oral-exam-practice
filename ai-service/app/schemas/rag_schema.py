@@ -69,7 +69,7 @@ class RagSearchRequest(BaseModel):
     score_threshold: Optional[float] = Field(
         default=None, ge=0.0, le=1.0, description="Ngưỡng Cosine Similarity tối thiểu (0..1)"
     )
-    use_rerank: bool = Field(default=False, description="Bật tầng Cross-Encoder Reranker")
+    use_rerank: bool = Field(default=True, description="Bật tầng Cross-Encoder Reranker")
     embedding_provider: Optional[Literal["local", "e5-small", "gemini"]] = Field(
         default=None, description="Ghi đè embedding provider ('local', 'e5-small', hoặc 'gemini')"
     )
@@ -119,7 +119,7 @@ class RagStatusResponse(BaseModel):
     reranker_model: str
     chunking_strategy: str = "recursive"
     hybrid_bm25_active: bool
-    reranker_enabled_by_default: bool = False
+    reranker_enabled_by_default: bool = True
     needs_reindex: bool = False
     outdated_chunks: int = 0
     warnings: list[str] = Field(default_factory=list)

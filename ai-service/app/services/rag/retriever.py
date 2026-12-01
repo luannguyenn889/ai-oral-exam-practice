@@ -27,6 +27,7 @@ from app.services.rag.embeddings import (
 )
 from app.services.rag.indexer import index_documents
 from app.services.rag.noise_filter import compute_noise_profile
+from app.services.rag.query_expansion import build_bilingual_query, detect_corpus_languages
 
 
 def _search_candidates_for_query(
@@ -37,13 +38,18 @@ def _search_candidates_for_query(
     pool_size: int,
     search_mode: str,
     candidates: dict[str, dict[str, Any]],
-    is_secondary: bool = False,
+    channel: str = "primary",
 ) -> None:
-    """Thực hiện Dense + BM25 cho một truy vấn và điền thứ hạng chính hoặc phụ vào candidates."""
+    """Thực hiện Dense + BM25 cho một truy vấn và điền thứ hạng theo kênh ('primary', 'bilingual', 'secondary')."""
     if not query_str or not query_str.strip():
         return
-    dense_rank_key = "sec_dense_rank" if is_secondary else "dense_rank"
-    bm25_rank_key = "sec_bm25_rank" if is_secondary else "bm25_rank"
+    if channel == "bilingual":
+        dense_rank_key, bm25_rank_key = "bi_dense_rank", "bi_bm25_rank"
+    elif channel == "secondary":
+        dense_rank_key, bm25_rank_key = "sec_dense_rank", "sec_bm25_rank"
+    else:
+        dense_rank_key, bm25_rank_key = "dense_rank", "bm25_rank"
+    record_primary_metrics = channel in ("primary", "bilingual")
 
     def _ensure_entry(
         chunk_id: str,
@@ -74,6 +80,8 @@ def _search_candidates_for_query(
                 "dense_rank": 999,
                 "bm25_score": None,
                 "bm25_rank": 999,
+                "bi_dense_rank": 999,
+                "bi_bm25_rank": 999,
                 "sec_dense_rank": 999,
                 "sec_bm25_rank": 999,
                 "rrf_score": 0.0,
@@ -109,10 +117,12 @@ def _search_candidates_for_query(
                     meta.get("page_start"),
                     meta.get("page_end"),
                 )
-                entry[dense_rank_key] = rank
-                if not is_secondary:
-                    entry["dense_sim"] = sim
-                    entry["dense_distance"] = round(float(dist), 4)
+                entry[dense_rank_key] = min(entry[dense_rank_key], rank)
+                if record_primary_metrics:
+                    prev_sim = entry.get("dense_sim")
+                    if prev_sim is None or sim > float(prev_sim):
+                        entry["dense_sim"] = sim
+                        entry["dense_distance"] = round(float(dist), 4)
 
     if search_mode in ("hybrid", "bm25"):
         bm25_fn = _resolve_store_dep("get_bm25_index", get_bm25_index)
@@ -143,9 +153,12 @@ def _search_candidates_for_query(
                         b_doc.get("page_start"),
                         b_doc.get("page_end"),
                     )
-                    entry[bm25_rank_key] = rank
-                    if not is_secondary:
-                        entry["bm25_score"] = round(score, 2)
+                    entry[bm25_rank_key] = min(entry[bm25_rank_key], rank)
+                    if record_primary_metrics:
+                        prev_bm25 = entry.get("bm25_score")
+                        rounded_score = round(score, 2)
+                        if prev_bm25 is None or rounded_score > float(prev_bm25):
+                            entry["bm25_score"] = rounded_score
 
 
 def _strip_section_prefix(text: str) -> str:
@@ -157,12 +170,37 @@ def _strip_section_prefix(text: str) -> str:
     return s
 
 
+def _extract_tail_excerpt(text: str, max_chars: int = 380) -> str:
+    """Lấy phần cuối của chunk liền trước theo ranh giới từ/câu để không cắt ngang chữ."""
+    cleaned = text.strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    tail = cleaned[-max_chars:].strip()
+    first_space = tail.find(" ")
+    if first_space != -1 and first_space < len(tail) - 1:
+        tail = tail[first_space + 1 :].strip().lstrip(".,:;|-)]} ")
+    return tail
+
+
+def _extract_head_excerpt(text: str, max_chars: int = 380) -> str:
+    """Lấy phần đầu của chunk liền sau theo ranh giới từ/câu để không cắt ngang chữ."""
+    cleaned = text.strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    head = cleaned[:max_chars].strip()
+    last_space = head.rfind(" ")
+    if last_space > max_chars // 2:
+        head = head[:last_space].strip().rstrip(",:;-([ ")
+    return head
+
+
 def _attach_neighbor_context(
     chunks: list[dict[str, Any]],
     norm_course: str,
     effective_provider: str,
+    neighbor_max_chars: int = 380,
 ) -> None:
-    """Mở rộng ngữ cảnh với chunk liền kề cùng tài liệu & cùng mục."""
+    """Mở rộng ngữ cảnh với chunk liền kề cùng tài liệu & cùng mục, tránh trùng lặp giữa các chunk đã chọn."""
     if not chunks:
         return
     bm25_fn = _resolve_store_dep("get_bm25_index", get_bm25_index)
@@ -176,6 +214,15 @@ def _attach_neighbor_context(
         except (TypeError, ValueError):
             continue
 
+    selected_keys: set[tuple[str, int]] = set()
+    for c in chunks:
+        try:
+            selected_keys.add((str(c.get("source", "")), int(c.get("index", 0))))
+        except (TypeError, ValueError):
+            continue
+
+    claimed_neighbors: set[tuple[str, int]] = set()
+
     for c in chunks:
         src = str(c.get("source", ""))
         sec = str(c.get("section_title", ""))
@@ -183,19 +230,67 @@ def _attach_neighbor_context(
             idx = int(c.get("index", 0))
         except (TypeError, ValueError):
             continue
-        parts: list[str] = [str(c.get("text", "")).strip()]
-        prev_doc = by_src_idx.get((src, idx - 1))
-        if prev_doc and str(prev_doc.get("section_title", "")) == sec:
-            prev_body = _strip_section_prefix(str(prev_doc.get("text", "")))
-            if prev_body and len(prev_body) <= 450 and prev_body not in parts[0]:
-                parts.insert(0, f"...{prev_body}")
-        next_doc = by_src_idx.get((src, idx + 1))
-        if next_doc and str(next_doc.get("section_title", "")) == sec:
-            next_body = _strip_section_prefix(str(next_doc.get("text", "")))
-            if next_body and len(next_body) <= 450 and next_body not in parts[-1]:
-                parts.append(next_body)
+
+        base_text = str(c.get("text", "")).strip()
+        parts: list[str] = [base_text]
+
+        prev_key = (src, idx - 1)
+        if prev_key not in selected_keys and prev_key not in claimed_neighbors:
+            prev_doc = by_src_idx.get(prev_key)
+            if prev_doc and str(prev_doc.get("section_title", "")) == sec:
+                prev_body = _strip_section_prefix(str(prev_doc.get("text", "")))
+                prev_excerpt = _extract_tail_excerpt(prev_body, max_chars=neighbor_max_chars)
+                if prev_excerpt and prev_excerpt not in parts[0]:
+                    prefix_dots = "..." if len(prev_excerpt) < len(prev_body) else ""
+                    parts.insert(0, f"{prefix_dots}{prev_excerpt}")
+                    claimed_neighbors.add(prev_key)
+
+        next_key = (src, idx + 1)
+        if next_key not in selected_keys and next_key not in claimed_neighbors:
+            next_doc = by_src_idx.get(next_key)
+            if next_doc and str(next_doc.get("section_title", "")) == sec:
+                next_body = _strip_section_prefix(str(next_doc.get("text", "")))
+                next_excerpt = _extract_head_excerpt(next_body, max_chars=neighbor_max_chars)
+                if next_excerpt and next_excerpt not in parts[-1]:
+                    suffix_dots = "..." if len(next_excerpt) < len(next_body) else ""
+                    parts.append(f"{next_excerpt}{suffix_dots}")
+                    claimed_neighbors.add(next_key)
+
         if len(parts) > 1:
             c["expanded_text"] = "\n".join(parts)
+
+
+def _select_diverse_top_k(
+    candidate_list: list[dict[str, Any]],
+    top_k: int,
+    max_per_section: int = 2,
+) -> list[dict[str, Any]]:
+    """Chọn Top-K ưu tiên thứ hạng nhưng tránh dồn toàn bộ kết quả vào duy nhất 1 mục trùng lặp."""
+    if len(candidate_list) <= top_k:
+        return candidate_list[:top_k]
+
+    selected: list[dict[str, Any]] = []
+    deferred: list[dict[str, Any]] = []
+    section_counts: dict[tuple[str, str], int] = {}
+
+    for c in candidate_list:
+        sec = str(c.get("section_title", "") or "").strip()
+        src = str(c.get("source", "") or "").strip()
+        if sec:
+            key = (src, sec)
+            if section_counts.get(key, 0) >= max_per_section:
+                deferred.append(c)
+                continue
+            section_counts[key] = section_counts.get(key, 0) + 1
+        selected.append(c)
+        if len(selected) >= top_k:
+            return selected
+
+    for c in deferred:
+        if len(selected) >= top_k:
+            break
+        selected.append(c)
+    return selected
 
 
 def query_relevant_chunks(
@@ -210,8 +305,9 @@ def query_relevant_chunks(
     secondary_query: Optional[str] = None,
     secondary_weight: float = 0.35,
     expand_neighbors: bool = False,
+    expand_bilingual: bool = True,
 ) -> list[dict[str, Any]]:
-    """Truy vấn nâng cao các đoạn giáo trình liên quan nhất (Hybrid Dense + BM25 + RRF + Rerank + Lọc liên quan)."""
+    """Truy vấn nâng cao các đoạn giáo trình liên quan nhất (Hybrid Dense + BM25 + Song ngữ Việt-Anh + RRF + Rerank + Lọc liên quan)."""
     if not query_text or not query_text.strip():
         return []
     if search_mode not in {"dense", "bm25", "hybrid"}:
@@ -252,8 +348,26 @@ def query_relevant_chunks(
         pool_size=candidate_pool_size,
         search_mode=search_mode,
         candidates=candidates,
-        is_secondary=False,
+        channel="primary",
     )
+
+    bilingual_query = ""
+    if expand_bilingual:
+        bm25_fn = _resolve_store_dep("get_bm25_index", get_bm25_index)
+        _, corpus_docs = bm25_fn(norm_course, provider=effective_provider)
+        corpus_langs = detect_corpus_languages(corpus_docs) if corpus_docs else None
+        bilingual_query = build_bilingual_query(cleaned_query, corpus_languages=corpus_langs)
+    if bilingual_query and bilingual_query.lower() != cleaned_query.lower():
+        _search_candidates_for_query(
+            query_str=bilingual_query,
+            norm_course=norm_course,
+            effective_provider=effective_provider,
+            collection=collection,
+            pool_size=candidate_pool_size,
+            search_mode=search_mode,
+            candidates=candidates,
+            channel="bilingual",
+        )
 
     if secondary_query and secondary_query.strip():
         cleaned_secondary = clean_oral_query(secondary_query)
@@ -271,7 +385,7 @@ def query_relevant_chunks(
                 pool_size=sec_pool,
                 search_mode=search_mode,
                 candidates=candidates,
-                is_secondary=True,
+                channel="secondary",
             )
 
     if not candidates:
@@ -300,11 +414,20 @@ def query_relevant_chunks(
 
     candidate_list = filtered_candidates if filtered_candidates else raw_candidates
     k_constant = 60.0
+    bilingual_weight = 0.85
     for c in candidate_list:
         retrieval_sources = []
-        if c.get("dense_rank", 999) != 999 or c.get("sec_dense_rank", 999) != 999:
+        if (
+            c.get("dense_rank", 999) != 999
+            or c.get("bi_dense_rank", 999) != 999
+            or c.get("sec_dense_rank", 999) != 999
+        ):
             retrieval_sources.append("dense")
-        if c.get("bm25_rank", 999) != 999 or c.get("sec_bm25_rank", 999) != 999:
+        if (
+            c.get("bm25_rank", 999) != 999
+            or c.get("bi_bm25_rank", 999) != 999
+            or c.get("sec_bm25_rank", 999) != 999
+        ):
             retrieval_sources.append("BM25")
         c["retrieved_by"] = " + ".join(retrieval_sources) or "unknown"
 
@@ -313,6 +436,16 @@ def query_relevant_chunks(
         )
         score_bm25 = (
             1.0 / (k_constant + c["bm25_rank"]) if c.get("bm25_rank", 999) < 999 else 0.0
+        )
+        bi_dense = (
+            bilingual_weight / (k_constant + c["bi_dense_rank"])
+            if c.get("bi_dense_rank", 999) < 999
+            else 0.0
+        )
+        bi_bm25 = (
+            bilingual_weight / (k_constant + c["bi_bm25_rank"])
+            if c.get("bi_bm25_rank", 999) < 999
+            else 0.0
         )
         sec_dense = (
             secondary_weight / (k_constant + c["sec_dense_rank"])
@@ -324,11 +457,13 @@ def query_relevant_chunks(
             if c.get("sec_bm25_rank", 999) < 999
             else 0.0
         )
-        base_rrf = score_dense + score_bm25 + sec_dense + sec_bm25
+        base_rrf = score_dense + score_bm25 + bi_dense + bi_bm25 + sec_dense + sec_bm25
         n_score = float(c.get("noise_score", 0.0))
         if penalty_thr <= n_score < drop_thr:
             base_rrf *= max(0.3, 1.0 - 0.5 * n_score)
         c["rrf_score"] = round(base_rrf, 5)
+        c.pop("bi_dense_rank", None)
+        c.pop("bi_bm25_rank", None)
         c.pop("sec_dense_rank", None)
         c.pop("sec_bm25_rank", None)
 
@@ -343,7 +478,12 @@ def query_relevant_chunks(
             rerank_limit = min(len(candidate_list), max(top_k * 4, 12))
             rerank_head = candidate_list[:rerank_limit]
             rerank_tail = candidate_list[rerank_limit:]
-            pairs = [[cleaned_query, c["text"]] for c in rerank_head]
+            rerank_query = (
+                f"{cleaned_query} | {bilingual_query}"
+                if bilingual_query
+                else cleaned_query
+            )
+            pairs = [[rerank_query, c["text"]] for c in rerank_head]
             try:
                 rerank_scores = reranker.predict(pairs)
                 for c, r_score in zip(rerank_head, rerank_scores):
@@ -368,48 +508,98 @@ def query_relevant_chunks(
         candidate_list = [
             c
             for c in candidate_list
-            if c.get("dense_rank", 999) == 999
-            or (c.get("dense_sim") is not None and c["dense_sim"] >= score_threshold)
+            if c.get("dense_sim") is None or c["dense_sim"] >= score_threshold
         ]
     elif getattr(settings, "rag_min_relevance_enabled", True) and search_mode != "bm25":
         min_dense = get_min_dense_similarity(effective_provider)
         relevant: list[dict[str, Any]] = []
+        backfill_candidates: list[dict[str, Any]] = []
         for c in candidate_list:
+            dense_val = c.get("dense_sim")
+            bm25_val = float(c.get("bm25_score") or 0.0)
+            passes_lexical_or_dense = (
+                (dense_val is not None and float(dense_val) >= min_dense)
+                or bm25_val >= (8.0 if dense_val is None else 6.0)
+            )
             if rerank_applied:
                 r_score = c.get("rerank_score")
                 if r_score is not None and is_rerank_score_relevant(float(r_score), effective_reranker):
                     relevant.append(c)
+                elif passes_lexical_or_dense:
+                    # Giữ lại các đoạn có độ tương đồng ngữ nghĩa/từ khóa cao để bổ sung nếu reranker lọc quá gắt
+                    backfill_candidates.append(c)
             else:
-                dense_val = c.get("dense_sim")
-                bm25_val = float(c.get("bm25_score") or 0.0)
-                if dense_val is None:
-                    if bm25_val >= 8.0:
-                        relevant.append(c)
-                elif float(dense_val) >= min_dense or bm25_val >= 6.0:
+                if passes_lexical_or_dense:
                     relevant.append(c)
+        # Chỉ bổ sung khi truy vấn đã có ít nhất 1 đoạn vượt ngưỡng reranker (tránh lọt truy vấn ngoài chủ đề)
+        if rerank_applied and 0 < len(relevant) < top_k and backfill_candidates:
+            seen_ids = {c["id"] for c in relevant}
+            for extra in backfill_candidates:
+                if extra["id"] in seen_ids:
+                    continue
+                relevant.append(extra)
+                seen_ids.add(extra["id"])
+                if len(relevant) >= top_k:
+                    break
         candidate_list = relevant
 
-    selected = candidate_list[:top_k]
+    selected = _select_diverse_top_k(candidate_list, top_k=top_k)
     if expand_neighbors and selected:
         _attach_neighbor_context(selected, norm_course, effective_provider)
     return selected
 
 
 def format_rag_context(chunks: list[dict[str, Any]]) -> str:
-    """Định dạng danh sách đoạn trích xuất ngắn gọn, sạch thông số nội bộ để chèn vào Prompt LLM."""
+    """Định dạng danh sách đoạn trích xuất ngắn gọn, tự gộp các chunk liền kề cùng mục để tránh lặp ngữ cảnh."""
     if not chunks:
         return ""
+
+    # Gom các chunk liền kề cùng (source, section_title) thành 1 đoạn liên tục trước khi format
+    merged_blocks: list[dict[str, Any]] = []
+    block_by_tail: dict[tuple[str, str, int], dict[str, Any]] = {}
+
+    for c in chunks:
+        src = str(c.get("source", "Không rõ"))
+        sec = str(c.get("section_title", ""))
+        raw_idx = c.get("index")
+        try:
+            idx = int(raw_idx) if raw_idx is not None else None
+        except (TypeError, ValueError):
+            idx = None
+        body_text = str(c.get("expanded_text") or c.get("text") or "").strip()
+        p_start = c.get("page_start")
+        p_end = c.get("page_end") or p_start
+
+        if idx is not None and (src, sec, idx - 1) in block_by_tail:
+            prev_block = block_by_tail.pop((src, sec, idx - 1))
+            cont_body = _strip_section_prefix(body_text) if sec else body_text
+            if cont_body and cont_body not in prev_block["body"]:
+                prev_block["body"] = f"{prev_block['body']}\n{cont_body}"
+            if p_end is not None:
+                prev_block["page_end"] = p_end
+            block_by_tail[(src, sec, idx)] = prev_block
+            continue
+
+        block = {
+            "source": src,
+            "page_start": p_start,
+            "page_end": p_end,
+            "body": body_text,
+        }
+        merged_blocks.append(block)
+        if idx is not None:
+            block_by_tail[(src, sec, idx)] = block
+
     formatted = []
-    for i, c in enumerate(chunks, 1):
-        header_parts = [f"Đoạn trích {i}", f"Nguồn: {c.get('source', 'Không rõ')}"]
-        page_start = c.get("page_start")
-        page_end = c.get("page_end") or page_start
+    for i, blk in enumerate(merged_blocks, 1):
+        header_parts = [f"Đoạn trích {i}", f"Nguồn: {blk['source']}"]
+        page_start = blk.get("page_start")
+        page_end = blk.get("page_end") or page_start
         if page_start is not None:
             header_parts.append(
                 f"Trang/Slide: {page_start}"
                 if page_end == page_start
                 else f"Trang/Slide: {page_start}-{page_end}"
             )
-        body_text = str(c.get("expanded_text") or c.get("text") or "").strip()
-        formatted.append(f"[{' | '.join(header_parts)}]\n{body_text}")
+        formatted.append(f"[{' | '.join(header_parts)}]\n{blk['body']}")
     return "\n\n---\n\n".join(formatted)

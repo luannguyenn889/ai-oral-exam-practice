@@ -13,6 +13,7 @@ Nhiệm vụ:
 
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
+import math
 import os
 import re
 import threading
@@ -61,6 +62,14 @@ def normalize_course_id(course_id: Optional[str]) -> str:
     if not cleaned or cleaned.lower() == "default":
         return "default"
     return cleaned.upper()
+
+
+def _l2_normalize(vec: list[float]) -> list[float]:
+    """Chuẩn hóa L2 cho vector embedding (bắt buộc khi dùng Matryoshka output_dimensionality < 3072)."""
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm <= 0.0:
+        return vec
+    return [v / norm for v in vec]
 
 
 def _strip_vietnamese_accents(text: str) -> str:
@@ -295,7 +304,7 @@ def embed_texts(
     from app.services.gemini_client import get_gemini_api_keys, run_with_gemini_client
     from google.genai import types
 
-    prefix = "task: search result | query: " if task == "query" else "title: none | text: "
+    task_type = "RETRIEVAL_QUERY" if task == "query" else "RETRIEVAL_DOCUMENT"
     batch_size = min(100, max(1, int(settings.gemini_embedding_batch_size or 50)))
     batches = [texts[start : start + batch_size] for start in range(0, total_texts, batch_size)]
 
@@ -303,7 +312,7 @@ def embed_texts(
         if cancel_event is not None and cancel_event.is_set():
             raise IndexingCancelledError("Tác vụ lập chỉ mục đã bị hủy.")
         contents = [
-            types.Content(parts=[types.Part.from_text(text=f"{prefix}{text}")])
+            types.Content(parts=[types.Part.from_text(text=text)])
             for text in batch_texts
         ]
         max_retries = 3
@@ -316,7 +325,8 @@ def embed_texts(
                         model=settings.gemini_embedding_model_name,
                         contents=contents,
                         config=types.EmbedContentConfig(
-                            output_dimensionality=settings.gemini_embedding_dimensions
+                            task_type=task_type,
+                            output_dimensionality=settings.gemini_embedding_dimensions,
                         ),
                     ),
                     missing_key_message="Chưa cấu hình GEMINI_API_KEY / GEMINI_API_KEYS trong file .env để dùng Gemini Embedding.",
@@ -327,7 +337,7 @@ def embed_texts(
                             raise IndexingCancelledError("Tác vụ lập chỉ mục đã bị hủy.")
                     else:
                         time.sleep(0.25)
-                return [list(embedding.values) for embedding in (response.embeddings or [])]
+                return [_l2_normalize(list(embedding.values)) for embedding in (response.embeddings or [])]
             except IndexingCancelledError:
                 raise
             except Exception as exc:
