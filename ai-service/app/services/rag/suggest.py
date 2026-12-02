@@ -29,11 +29,13 @@ from app.services.rag.course_config import (
     resolve_course_reranker_provider,
 )
 from app.services.rag.embeddings import (
+    clean_oral_query,
     get_active_embedding_name,
     get_active_reranker_name,
     normalize_course_id,
 )
-from app.services.rag.retriever import _attach_neighbor_context
+from app.services.rag.query_expansion import build_bilingual_query
+from app.services.rag.retriever import _attach_neighbor_context, extract_matched_terms, _strip_section_prefix
 from app.services.rag.store import format_rag_context, query_relevant_chunks
 
 HITL_NOTICE = (
@@ -78,7 +80,8 @@ def _build_fallback_draft(
         lines = ["Gợi ý các luận điểm chính tổng hợp từ giáo trình môn học (chờ giảng viên hiệu đính):"]
         for idx, chunk in enumerate(active_chunks[:4], start=1):
             source = str(chunk.get("source", "Giáo trình"))
-            text = _clean_html_to_text(str(chunk.get("text", ""))).strip()
+            raw_body = _strip_section_prefix(str(chunk.get("text", "")))
+            text = _clean_html_to_text(raw_body).strip()
             snippet = " ".join(text.split())
             if len(snippet) > 260:
                 snippet = snippet[:257].rsplit(" ", 1)[0] + "..."
@@ -163,6 +166,15 @@ def suggest_reference_answer(
                     }
                 active_chunks = [fetched_map[cid] for cid in requested_ids if cid in fetched_map]
                 if active_chunks:
+                    cleaned_sq = clean_oral_query(search_query)
+                    bilingual_sq = build_bilingual_query(cleaned_sq)
+                    for item in active_chunks:
+                        item["matched_terms"] = extract_matched_terms(
+                            str(item.get("text") or ""),
+                            cleaned_sq,
+                            bilingual_sq,
+                            secondary_ref_query,
+                        )
                     _attach_neighbor_context(active_chunks, normalized_course, effective_provider)
                     retrieved_chunks = list(active_chunks)
             except Exception:
@@ -218,6 +230,8 @@ def suggest_reference_answer(
 
     # Chế độ mock hoặc thiếu API key -> dùng fallback an toàn
     if target_model.lower() == "mock" or not has_gemini_api_key():
+        if target_model.lower() != "mock" and not has_gemini_api_key():
+            warnings.append("Chưa cấu hình GEMINI_API_KEY khả dụng, đã chuyển sang bản nháp tổng hợp cục bộ.")
         sample_answer, suggested_criteria = _build_fallback_draft(
             question=question,
             active_chunks=active_chunks,
@@ -275,7 +289,7 @@ def suggest_reference_answer(
     rag_block = (
         f"NGỮ CẢNH GIÁO TRÌNH ĐƯỢC GIẢNG VIÊN CHỌN (RAG CONTEXT):\n{rag_context_str}\n\n"
         if rag_context_str
-        else "(Chưa có đoạn giáo trình RAG nào được chọn; hãy biên soạn đáp án theo chuẩn học thuật CNTT.)\n\n"
+        else "(Chưa có đoạn giáo trình RAG nào được chọn; hãy biên soạn đáp án theo chuẩn học thuật chuyên ngành của học phần.)\n\n"
     )
     ref_block = (
         f"ĐÁP ÁN MẪU CỦA GIẢNG VIÊN (NGUỒN CHÍNH — BẮT BUỘC BÁM SÁT KHI CHIA TIÊU CHÍ RUBRIC):\n{reference_answer.strip()}\n\n"

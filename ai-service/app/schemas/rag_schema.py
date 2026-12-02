@@ -95,6 +95,7 @@ class RagChunkResult(BaseModel):
     method: str = "Hybrid RRF"
     page_start: Optional[int] = None
     page_end: Optional[int] = None
+    matched_terms: list[str] = Field(default_factory=list)
 
 
 class RagSearchResponse(BaseModel):

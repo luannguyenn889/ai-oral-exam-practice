@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from app.config import settings
@@ -28,6 +29,51 @@ from app.services.rag.embeddings import (
 from app.services.rag.indexer import index_documents
 from app.services.rag.noise_filter import compute_noise_profile
 from app.services.rag.query_expansion import build_bilingual_query, detect_corpus_languages
+
+
+_HIGHLIGHT_STOPWORDS = frozenset(
+    {
+        "la", "là", "gi", "gì", "nao", "nào", "nhu", "như", "the", "thế", "cua", "của",
+        "va", "và", "trong", "ve", "về", "cho", "khi", "voi", "với", "tai", "tại", "tu", "từ",
+        "hay", "hoac", "hoặc", "cac", "các", "nhung", "những", "mot", "một", "nay", "này",
+        "kia", "do", "đó", "duoc", "được", "khong", "không", "co", "có", "de", "để", "neu", "nếu",
+        "thi", "thì", "ma", "mà", "da", "đã", "se", "sẽ", "dang", "đang", "bi", "bị", "bang", "bằng",
+        "trinh", "trình", "bay", "bày", "neu", "nêu", "giai", "giải", "thich", "thích", "phan", "phân",
+        "tich", "tích", "so", "sánh", "sanh", "khai", "khái", "niem", "niệm", "dinh", "định", "nghia", "nghĩa",
+        "and", "or", "for", "with", "what", "how", "why", "when", "where", "which", "who",
+        "are", "was", "were", "can", "could", "should", "would", "from", "into", "onto",
+        "this", "that", "these", "those", "between", "explain", "describe", "define",
+        "compare", "contrast", "difference", "differences", "about",
+    }
+)
+_HIGHLIGHT_TOKEN_RE = re.compile(r"[0-9A-Za-zÀ-ỹ]+(?:[-_][0-9A-Za-zÀ-ỹ]+)*")
+
+
+def extract_matched_terms(chunk_text: str, *queries: Optional[str], limit: int = 16) -> list[str]:
+    """Trích các từ khóa từ truy vấn (kể cả truy vấn song ngữ) xuất hiện thực sự trong đoạn chunk."""
+    if not chunk_text:
+        return []
+    text_lower = chunk_text.lower()
+    seen: set[str] = set()
+    candidates: list[str] = []
+    for q in queries:
+        if not q or not q.strip():
+            continue
+        for tok in _HIGHLIGHT_TOKEN_RE.findall(q):
+            low = tok.lower()
+            if len(low) < 2 or low in _HIGHLIGHT_STOPWORDS or low in seen:
+                continue
+            seen.add(low)
+            candidates.append(tok)
+
+    matched: list[str] = []
+    for tok in sorted(candidates, key=len, reverse=True):
+        pattern = re.compile(rf"(?<![0-9A-Za-zÀ-ỹ]){re.escape(tok)}(?![0-9A-Za-zÀ-ỹ])", re.IGNORECASE)
+        if pattern.search(text_lower):
+            matched.append(tok)
+            if len(matched) >= limit:
+                break
+    return matched
 
 
 def _search_candidates_for_query(
@@ -159,6 +205,33 @@ def _search_candidates_for_query(
                         rounded_score = round(score, 2)
                         if prev_bm25 is None or rounded_score > float(prev_bm25):
                             entry["bm25_score"] = rounded_score
+
+
+def _compute_heading_match_ratio(
+    section_title: str,
+    primary_tokens: set[str],
+    primary_phrase: str,
+    bi_tokens: set[str],
+    bi_phrase: str,
+) -> tuple[float, bool]:
+    """Đo mức độ khớp giữa tiêu đề mục (`section_title`) và truy vấn để ưu tiên mục định nghĩa chính."""
+    sec = (section_title or "").strip()
+    if not sec:
+        return 0.0, False
+    sec_lower = sec.lower()
+    exact_phrase = (
+        (len(primary_phrase) >= 6 and primary_phrase in sec_lower)
+        or (len(bi_phrase) >= 6 and bi_phrase in sec_lower)
+    )
+    sec_tokens = set(tokenize_text(sec))
+    if not sec_tokens:
+        return (1.0 if exact_phrase else 0.0), exact_phrase
+    p_ratio = (len(primary_tokens & sec_tokens) / len(primary_tokens)) if primary_tokens else 0.0
+    b_ratio = (len(bi_tokens & sec_tokens) / len(bi_tokens)) if bi_tokens else 0.0
+    best_ratio = max(p_ratio, b_ratio)
+    if exact_phrase:
+        best_ratio = max(best_ratio, 1.0)
+    return best_ratio, exact_phrase
 
 
 def _strip_section_prefix(text: str) -> str:
@@ -412,6 +485,11 @@ def query_relevant_chunks(
         if n_score < drop_thr:
             filtered_candidates.append(c)
 
+    primary_tokens = set(tokenize_text(cleaned_query))
+    primary_phrase = " ".join(cleaned_query.lower().split()).strip("?.!,;:")
+    bi_tokens = set(tokenize_text(bilingual_query)) if bilingual_query else set()
+    bi_phrase = " ".join(bilingual_query.lower().split()).strip("?.!,;:") if bilingual_query else ""
+
     candidate_list = filtered_candidates if filtered_candidates else raw_candidates
     k_constant = 60.0
     bilingual_weight = 0.85
@@ -458,6 +536,23 @@ def query_relevant_chunks(
             else 0.0
         )
         base_rrf = score_dense + score_bm25 + bi_dense + bi_bm25 + sec_dense + sec_bm25
+        heading_ratio, exact_heading = _compute_heading_match_ratio(
+            str(c.get("section_title", "")),
+            primary_tokens,
+            primary_phrase,
+            bi_tokens,
+            bi_phrase,
+        )
+        heading_boost = 0.0
+        if exact_heading:
+            heading_boost = 0.012
+        elif heading_ratio >= 0.5:
+            heading_boost = 0.008 * heading_ratio
+        base_rrf += heading_boost
+        c["_heading_rerank_bonus"] = (
+            0.15 if exact_heading else (0.08 * heading_ratio if heading_ratio >= 0.6 else 0.0)
+        )
+
         n_score = float(c.get("noise_score", 0.0))
         if penalty_thr <= n_score < drop_thr:
             base_rrf *= max(0.3, 1.0 - 0.5 * n_score)
@@ -486,10 +581,15 @@ def query_relevant_chunks(
             pairs = [[rerank_query, c["text"]] for c in rerank_head]
             try:
                 rerank_scores = reranker.predict(pairs)
+                rerank_scale = 5.0 if effective_reranker == "minilm" else 1.0
                 for c, r_score in zip(rerank_head, rerank_scores):
                     c["rerank_score"] = round(float(r_score), 4)
                     c["method"] = f"{search_mode.title()} + Cross-Encoder Rerank"
-                rerank_head.sort(key=lambda x: x["rerank_score"], reverse=True)
+                rerank_head.sort(
+                    key=lambda x: float(x.get("rerank_score") or 0.0)
+                    + float(x.get("_heading_rerank_bonus") or 0.0) * rerank_scale,
+                    reverse=True,
+                )
                 for c in rerank_tail:
                     c["method"] = f"{search_mode.title()} RRF"
                 candidate_list = rerank_head + rerank_tail
@@ -544,6 +644,12 @@ def query_relevant_chunks(
         candidate_list = relevant
 
     selected = _select_diverse_top_k(candidate_list, top_k=top_k)
+    active_queries = [cleaned_query, bilingual_query]
+    if secondary_query and secondary_query.strip():
+        active_queries.append(clean_oral_query(secondary_query))
+    for c in selected:
+        c.pop("_heading_rerank_bonus", None)
+        c["matched_terms"] = extract_matched_terms(str(c.get("text") or ""), *active_queries)
     if expand_neighbors and selected:
         _attach_neighbor_context(selected, norm_course, effective_provider)
     return selected

@@ -15,11 +15,11 @@ from typing import Optional
 from app.services.rag.noise_filter import is_allowed_uppercase_heading, is_plausible_heading_line
 
 _HEADING_TOP_EXPLICIT_RE = re.compile(
-    r"^(?:chương|phần|chapter|part|unit)\s*(?:[\dIVXLivxl]+|[A-Z])\b.*$",
+    r"^(?:chương|phần|chapter|part|unit)\s+(?:[\dIVXLivxl]+|[A-Z](?=[:.\-–)\s]|$))\b.*$",
     re.IGNORECASE,
 )
 _HEADING_SUB_EXPLICIT_RE = re.compile(
-    r"^(?:mục|bài|section)\s*(?:[\dIVXLivxl]+|[A-Z])\b.*$",
+    r"^(?:mục|bài|section)\s+(?:[\dIVXLivxl]+|[A-Z](?=[:.\-–)\s]|$))\b.*$",
     re.IGNORECASE,
 )
 _HEADING_MULTI_NUMBERED_RE = re.compile(r"^(?:[IVX]{1,4}\.|(?:\d{1,2}\.){1,3}\d{1,2}\.?)\s+\S+")

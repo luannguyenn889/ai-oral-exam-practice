@@ -14,6 +14,7 @@ from app.services.rag.pdf_extractor import (
     _clean_pdf_pages_with_map,
     _extract_fitz_page_preserving_tables,
     _normalize_pdf_margin_line,
+    extract_pdf_page_window,
     extract_pdf_with_pages,
     extract_text_from_pdf,
 )

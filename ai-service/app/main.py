@@ -16,10 +16,11 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
-from app.config import settings
+from app.config import AVAILABLE_LLM_MODELS, persist_default_llm_model, settings
 from app.routers import evaluations, question_import, rag, transcriptions
 from app.services import rag_service
 from app.services.gemini_client import get_gemini_api_keys, has_gemini_api_key
@@ -75,6 +76,38 @@ app.include_router(transcriptions.router)
 app.include_router(evaluations.router)
 app.include_router(rag.router)
 app.include_router(question_import.router)
+
+
+class AiConfigUpdateRequest(BaseModel):
+    default_llm_model: str = Field(..., min_length=1, max_length=100)
+
+
+@app.get("/ai/config", tags=["operations"])
+def get_ai_config() -> dict[str, Any]:
+    return {
+        "default_llm_model": settings.default_llm_model,
+        "available_llm_models": AVAILABLE_LLM_MODELS,
+    }
+
+
+@app.put("/ai/config", tags=["operations"])
+def update_ai_config(payload: AiConfigUpdateRequest) -> dict[str, Any]:
+    try:
+        updated_model = persist_default_llm_model(payload.default_llm_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        from app.services.rag.query_expansion import _llm_translate_search_query
+
+        _llm_translate_search_query.cache_clear()
+    except Exception:
+        pass
+
+    return {
+        "default_llm_model": updated_model,
+        "available_llm_models": AVAILABLE_LLM_MODELS,
+    }
 
 
 @app.get("/health", tags=["operations"])

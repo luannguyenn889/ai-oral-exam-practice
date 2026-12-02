@@ -7,6 +7,7 @@ from pathlib import Path
 
 import docx
 import openpyxl
+import pytest
 
 AI_SERVICE_ROOT = Path(__file__).resolve().parents[1]
 if str(AI_SERVICE_ROOT) not in sys.path:
@@ -14,17 +15,21 @@ if str(AI_SERVICE_ROOT) not in sys.path:
 
 # Đảm bảo test chạy nhanh, tất định (offline structure parser) không gọi mạng ngoài
 os.environ["GEMINI_API_KEY"] = ""
+os.environ["GEMINI_API_KEYS"] = ""
 
 from app.config import settings  # noqa: E402
 from app.services.question_extractor_service import (  # noqa: E402
     _clean_html_to_text,
+    _extract_score,
     _items_to_questions,
     _read_document_blocks,
+    _strip_score,
     _structure_parse,
     extract_questions_from_file,
 )
 
 settings.gemini_api_key = ""
+settings.gemini_api_keys = ""
 
 
 def test_phan3_freeform_with_rubric_and_table() -> None:
@@ -210,6 +215,249 @@ def test_html_tags_stripped_to_plain_bullets() -> None:
     assert all("<li>" not in c.name for c in q.criteria)
 
 
+def test_lowercase_subitems_not_swallowed_by_section_re() -> None:
+    """Ý con a), b), c), d) không bị _SECTION_RE nuốt mất hoặc cắt ngang câu hỏi."""
+    doc = docx.Document()
+    doc.add_paragraph("Câu 1: Trình bày kiến thức về OOP:")
+    doc.add_paragraph("a) Khái niệm đóng gói")
+    doc.add_paragraph("b) Ví dụ minh họa")
+    doc.add_paragraph("Đáp án:")
+    doc.add_paragraph("- Đóng gói là che giấu dữ liệu nội bộ.")
+    doc.add_paragraph("Tiêu chí chấm điểm:")
+    doc.add_paragraph("1. Nêu đúng khái niệm (5đ)")
+    doc.add_paragraph("2. Lấy ví dụ phù hợp (5đ)")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "lowercase_subitems.docx")
+    assert res.total_detected == 1
+    q = res.questions[0]
+    assert "a) Khái niệm đóng gói" in q.content
+    assert "b) Ví dụ minh họa" in q.content
+    assert len(q.criteria) == 2
+    assert abs(q.total_score - 10.0) < 0.05
+
+
+def test_word_bullet_list_in_question_content_not_split() -> None:
+    """Danh sách gạch đầu dòng tự động của Word trong câu hỏi không bị tách thành nhiều câu."""
+    doc = docx.Document()
+    doc.add_paragraph("Phân tích hệ thống quản lý thư viện với các yêu cầu sau?")
+    doc.add_paragraph("Quản lý mượn trả sách theo thời gian thực", style="List Bullet")
+    doc.add_paragraph("Thống kê sách quá hạn tự động", style="List Bullet")
+    doc.add_paragraph("Đáp án:")
+    doc.add_paragraph("Cần thiết kế CSDL chuẩn hóa 3NF.", style="List Bullet")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "word_bullet_content.docx")
+    assert res.total_detected == 1
+    q = res.questions[0]
+    assert "Quản lý mượn trả sách" in q.content
+    assert "Thống kê sách quá hạn" in q.content
+    assert "CSDL chuẩn hóa 3NF" in q.sample_answer
+
+
+def test_question_table_with_noidung_tieuchi_and_vmerge() -> None:
+    """Bảng câu hỏi có cột 'Nội dung' + 'Tiêu chí' không bị nhầm thành bảng Rubric và không lặp ô vMerge."""
+    doc = docx.Document()
+    doc.add_paragraph("Câu 0: Câu hỏi mở đầu?")
+    tbl = doc.add_table(rows=4, cols=4)
+    tbl.rows[0].cells[0].text = "STT"
+    tbl.rows[0].cells[1].text = "Nội dung"
+    tbl.rows[0].cells[2].text = "Đáp án"
+    tbl.rows[0].cells[3].text = "Tiêu chí"
+
+    tbl.rows[1].cells[0].text = "1"
+    tbl.rows[1].cells[1].text = "HTTP và HTTPS khác nhau thế nào?"
+    tbl.rows[1].cells[2].text = "HTTPS mã hóa TLS."
+    tbl.rows[1].cells[3].text = "Nêu khái niệm (4 điểm), Phân tích TLS (6 điểm)"
+
+    # Gộp dọc ô câu hỏi từ hàng 1 xuống hàng 2 -> hàng 2 không được tạo câu hỏi trùng
+    tbl.rows[1].cells[1].merge(tbl.rows[2].cells[1])
+    tbl.rows[2].cells[2].text = "Ghi chú thêm"
+
+    tbl.rows[3].cells[0].text = "2"
+    tbl.rows[3].cells[1].text = "RESTful API là gì?"
+    tbl.rows[3].cells[2].text = "Kiến trúc phi trạng thái dùng HTTP."
+    tbl.rows[3].cells[3].text = "Định nghĩa (5đ); Nguyên tắc REST (5đ)"
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "table_questions.docx")
+    assert res.total_detected == 3
+    q_http = res.questions[1]
+    assert "HTTP và HTTPS" in q_http.content
+    assert len(q_http.criteria) == 2
+    assert abs(q_http.total_score - 10.0) < 0.05
+
+
+def test_rubric_header_total_score_and_numbered_criteria() -> None:
+    """Dòng 'Thang điểm: 10 điểm' không tạo thành tiêu chí 10đ và tiêu chí số 2 không bị tách thành câu mới."""
+    doc = docx.Document()
+    doc.add_paragraph("Trình bày kiến trúc Microservices?")
+    doc.add_paragraph("Thang điểm: 10 điểm")
+    doc.add_paragraph("1. Trình bày định nghĩa Microservices (3đ)")
+    doc.add_paragraph("2. Phân tích ưu nhược điểm so với Monolith")
+    doc.add_paragraph("2.1. Nêu được ưu điểm về scale độc lập (3.5đ)")
+    doc.add_paragraph("2.2. Nêu được nhược điểm về distributed tracing (3.5đ)")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "rubric_header_10.docx")
+    assert res.total_detected == 1
+    q = res.questions[0]
+    assert abs(q.total_score - 10.0) < 0.05
+    assert all("Thang điểm" not in c.name for c in q.criteria)
+    assert len(q.criteria) == 3
+
+
+def test_parent_criterion_with_unscored_children_keeps_score() -> None:
+    """Tiêu chí cha có điểm (4đ) nhưng ý con không ghi điểm không bị mất điểm khi làm phẳng."""
+    doc = docx.Document()
+    doc.add_paragraph("Câu 1: Trình bày về Docker?")
+    doc.add_paragraph("Tiêu chí chấm điểm:")
+    doc.add_paragraph("1. Kiến thức nền tảng (4đ)")
+    doc.add_paragraph("1.1. Định nghĩa container")
+    doc.add_paragraph("1.2. So sánh với VM")
+    doc.add_paragraph("2. Thực hành Dockerfile (6đ)")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "unscored_children.docx")
+    assert res.total_detected == 1
+    q = res.questions[0]
+    assert abs(q.total_score - 10.0) < 0.05
+    assert "Định nghĩa container" in q.criteria[0].description
+
+
+def test_duplicate_question_codes_across_parts_remap_parent_code() -> None:
+    """Khi nhiều phần đều đánh số Câu 1, parent_code của Câu 1.1 ở Phần 2 phải trỏ đúng câu cha ở Phần 2."""
+    doc = docx.Document()
+    doc.add_paragraph("PHẦN 1. MẠNG MÁY TÍNH")
+    doc.add_paragraph("Câu 1: Mô hình OSI có mấy tầng?")
+    doc.add_paragraph("Câu 1.1: Tầng Transport làm gì?")
+    doc.add_paragraph("PHẦN 2. HỆ ĐIỀU HÀNH")
+    doc.add_paragraph("Câu 1: Tiến trình và luồng khác nhau thế nào?")
+    doc.add_paragraph("Câu 1.1: Deadlock là gì?")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "multi_part_dup_codes.docx")
+    assert res.total_detected == 4
+    q_p1, q_p1_sub, q_p2, q_p2_sub = res.questions
+    assert q_p1_sub.parent_code == q_p1.code
+    assert q_p2.code != q_p1.code
+    assert q_p2_sub.parent_code == q_p2.code
+
+
+def test_generics_and_trailing_numbers_preserved() -> None:
+    """Kiểu dữ liệu Generic (<String>, <int>), biểu thức x<y && y>z và số cổng (: 80) không bị phá hỏng."""
+    text = _clean_html_to_text("So sánh List<String> và Vector<int> khi x<y && y>z.")
+    assert text == "So sánh List<String> và Vector<int> khi x<y && y>z."
+    assert _extract_score("Giao thức HTTP: 80") is None
+    assert _strip_score("Giao thức HTTP: 80") == "Giao thức HTTP: 80"
+    assert _extract_score("Trình bày đúng khái niệm: 3.5") == 3.5
+    assert _strip_score("Trình bày đúng khái niệm: 3.5") == "Trình bày đúng khái niệm"
+
+
+def test_rubric_table_ignores_stt_column_and_invalid_docx_raises() -> None:
+    """Bảng Rubric có cột STT không lấy nhầm số STT làm điểm, và file .docx hỏng báo ValueError."""
+    doc = docx.Document()
+    doc.add_paragraph("Câu 1: Trình bày giao thức TCP?")
+    doc.add_paragraph("Tiêu chí chấm điểm:")
+    tbl = doc.add_table(rows=3, cols=3)
+    tbl.rows[0].cells[0].text = "STT"
+    tbl.rows[0].cells[1].text = "Tiêu chí"
+    tbl.rows[0].cells[2].text = "Điểm"
+    tbl.rows[1].cells[0].text = "1"
+    tbl.rows[1].cells[1].text = "Three-way handshake"
+    tbl.rows[1].cells[2].text = ""
+    tbl.rows[2].cells[0].text = "2"
+    tbl.rows[2].cells[1].text = "Kiểm soát luồng"
+    tbl.rows[2].cells[2].text = "5"
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "rubric_stt.docx")
+    assert res.total_detected == 1
+    assert res.questions[0].criteria[0].max_score == 0.0
+    assert res.questions[0].criteria[1].max_score == 5.0
+
+    with pytest.raises(ValueError):
+        extract_questions_from_file(b"not-a-valid-docx-zip", "broken.docx")
+
+
+def test_multi_subject_no_it_hardcoding() -> None:
+    """Đáp án và Rubric mặc định phải trung lập đa ngành, không gắn cứng từ khóa CNTT/phần mềm."""
+    doc = docx.Document()
+    doc.add_paragraph("Câu 1: Trình bày quy trình lập pháp theo Hiến pháp hiện hành?")
+    doc.add_paragraph("Câu 2: Phân tích tình huống thực tế và lấy ví dụ về lạm phát cầu kéo?")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "law_econ.docx")
+    assert res.total_detected == 2
+    for q in res.questions:
+        combined = " ".join([q.sample_answer] + [c.name + " " + c.description for c in q.criteria]).lower()
+        assert "phần mềm" not in combined
+        assert "mã nguồn" not in combined
+        assert "cntt" not in combined
+
+
+def test_english_freeform_academic_questions() -> None:
+    """Đề tiếng Anh không đánh số và không kết thúc bằng dấu '?' vẫn tách đúng câu hỏi."""
+    doc = docx.Document()
+    doc.add_paragraph("Explain the principle of supply and demand in microeconomics.")
+    doc.add_paragraph("Answer:")
+    doc.add_paragraph("- Price increases when demand exceeds supply.")
+    doc.add_paragraph("Compare monetary policy and fiscal policy.")
+    doc.add_paragraph("Grading criteria:")
+    doc.add_paragraph("1. Definitions of both policies (5 pts)")
+    doc.add_paragraph("2. Key differences and examples (5 pts)")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "economics_en.docx")
+    assert res.total_detected == 2
+    assert "supply and demand" in res.questions[0].content
+    assert "Price increases" in res.questions[0].sample_answer
+    assert "Compare monetary policy" in res.questions[1].content
+    assert res.questions[1].difficulty == "hard"
+    assert abs(res.questions[1].total_score - 10.0) < 0.05
+
+
+def test_two_part_exam_with_answer_key_at_end() -> None:
+    """Đề tách 2 phần (Danh sách câu hỏi ở trên, Đáp án & Thang điểm ở cuối) ghép đúng về từng câu."""
+    doc = docx.Document()
+    doc.add_paragraph("PHẦN I. CÂU HỎI VẤN ĐÁP")
+    doc.add_paragraph("Câu 1: Phân tích vai trò của ngân hàng trung ương?")
+    doc.add_paragraph("Câu 2: So sánh hợp đồng dân sự và hợp đồng thương mại?")
+    doc.add_paragraph("--- HẾT ---")
+    doc.add_paragraph("ĐÁP ÁN VÀ THANG ĐIỂM")
+    doc.add_paragraph("Câu 1: Điều tiết cung tiền và ổn định tỷ giá.")
+    doc.add_paragraph("Tiêu chí:")
+    doc.add_paragraph("1. Nêu chức năng phát hành tiền (5đ)")
+    doc.add_paragraph("2. Nêu vai trò điều hành chính sách tiền tệ (5đ)")
+    doc.add_paragraph("Câu 2: Khác nhau về chủ thể và mục đích lợi nhuận.")
+    doc.add_paragraph("Tiêu chí:")
+    doc.add_paragraph("1. Tiêu chí chủ thể (5đ)")
+    doc.add_paragraph("2. Tiêu chí mục đích (5đ)")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "two_part_exam.docx")
+    assert res.total_detected == 2
+    q1, q2 = res.questions
+    assert q1.code == "Q1"
+    assert "ngân hàng trung ương" in q1.content
+    assert "Điều tiết cung tiền" in q1.sample_answer
+    assert abs(q1.total_score - 10.0) < 0.05
+    assert q2.code == "Q2"
+    assert "hợp đồng dân sự" in q2.content
+    assert "mục đích lợi nhuận" in q2.sample_answer
+    assert abs(q2.total_score - 10.0) < 0.05
+
+
 if __name__ == "__main__":
     test_phan3_freeform_with_rubric_and_table()
     test_word_auto_numbered_hierarchical_rubric()
@@ -218,4 +466,15 @@ if __name__ == "__main__":
     test_excel_preserves_hyphenated_terms()
     test_real_cnpm_docx()
     test_html_tags_stripped_to_plain_bullets()
-    print(">>> ALL 7 REGRESSION TEST SUITES PASSED! <<<")
+    test_lowercase_subitems_not_swallowed_by_section_re()
+    test_word_bullet_list_in_question_content_not_split()
+    test_question_table_with_noidung_tieuchi_and_vmerge()
+    test_rubric_header_total_score_and_numbered_criteria()
+    test_parent_criterion_with_unscored_children_keeps_score()
+    test_duplicate_question_codes_across_parts_remap_parent_code()
+    test_generics_and_trailing_numbers_preserved()
+    test_rubric_table_ignores_stt_column_and_invalid_docx_raises()
+    test_multi_subject_no_it_hardcoding()
+    test_english_freeform_academic_questions()
+    test_two_part_exam_with_answer_key_at_end()
+    print(">>> ALL REGRESSION TEST SUITES PASSED! <<<")
