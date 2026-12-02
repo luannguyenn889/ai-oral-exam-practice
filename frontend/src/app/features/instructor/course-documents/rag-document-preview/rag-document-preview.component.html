@@ -1,26 +1,69 @@
-<div class="card file-preview-card" style="margin-top: 1.5rem;">
+@if (modalMode) {
+  <div class="rag-preview-backdrop" (click)="closed.emit()" role="dialog" aria-modal="true">
+    <div class="card file-preview-card file-preview-card--modal" (click)="$event.stopPropagation()">
+      <ng-container *ngTemplateOutlet="previewBody" />
+    </div>
+  </div>
+} @else {
+  <div class="card file-preview-card" style="margin-top: 1.5rem;">
+    <ng-container *ngTemplateOutlet="previewBody" />
+  </div>
+}
+
+<ng-template #previewBody>
   <div class="file-preview-card__header">
     <div class="file-preview-card__info">
-      <span class="material-symbols-outlined file-preview-card__icon">article</span>
+      <span class="material-symbols-outlined file-preview-card__icon">
+        {{ isPdfDocument && viewMode === 'pdf' ? 'picture_as_pdf' : 'article' }}
+      </span>
       <div>
         <h3 class="file-preview-card__title">
-          Đọc trực tiếp từ Server: {{ fileName }}
+          {{ fileName }}
         </h3>
-        @if (!loading) {
-          <span class="file-preview-card__sub">{{ totalChars | number }} ký tự đã trích xuất</span>
-        }
+        <div class="file-preview-card__meta">
+          @if (pageStart !== null && pageStart !== undefined) {
+            <span class="file-preview-card__badge">
+              Trang/Slide {{ pageStart }}{{ pageEnd && pageEnd !== pageStart ? '–' + pageEnd : '' }}
+            </span>
+          }
+          @if (!loading && totalChars > 0) {
+            <span class="file-preview-card__sub">{{ totalChars | number }} ký tự trích xuất</span>
+          }
+          @if (!loading && highlightExcerpt && viewMode === 'text') {
+            <span
+              class="file-preview-card__badge"
+              [class.file-preview-card__badge--found]="excerptSegments.found"
+            >
+              {{
+                excerptSegments.found
+                  ? 'Đã định vị & tô sáng đoạn RAG'
+                  : 'Đoạn RAG đã qua chuẩn hóa dòng'
+              }}
+            </span>
+          }
+        </div>
       </div>
     </div>
     <div class="file-preview-card__actions">
-      <a
-        [href]="serverFileUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="btn btn--secondary btn--sm"
-      >
-        <span class="material-symbols-outlined">open_in_new</span>
-        Mở file gốc Server
-      </a>
+      @if (isPdfDocument) {
+        <button type="button" class="btn btn--ghost btn--sm" (click)="toggleViewMode()">
+          <span class="material-symbols-outlined">
+            {{ viewMode === 'pdf' ? 'segment' : 'picture_as_pdf' }}
+          </span>
+          {{ viewMode === 'pdf' ? 'Xem văn bản thuần' : 'Xem trang PDF' }}
+        </button>
+      }
+      @if (serverFileUrl) {
+        <a
+          [href]="serverFileUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn--secondary btn--sm"
+        >
+          <span class="material-symbols-outlined">open_in_new</span>
+          {{ pageStart ? 'Mở file gốc (Trang ' + pageStart + ')' : 'Mở file gốc Server' }}
+        </a>
+      }
       <button type="button" class="btn btn--ghost btn--sm" (click)="closed.emit()">
         <span class="material-symbols-outlined">close</span>
         Đóng
@@ -28,15 +71,27 @@
     </div>
   </div>
 
-  @if (loading) {
+  @if (isPdfDocument && viewMode === 'pdf') {
+    <app-pdf-highlight-viewer
+      [pdfUrl]="resolvedPdfUrl"
+      [initialPage]="pageStart ?? 1"
+      [highlightExcerpt]="highlightExcerpt"
+      [highlightTerms]="highlightTerms"
+      [modalMode]="modalMode"
+    />
+  } @else if (loading) {
     <div class="file-preview-card__empty">
-      <p>Đang đọc nội dung văn bản trực tiếp từ Server...</p>
+      <p>Đang đọc nội dung tài liệu trực tiếp từ Server...</p>
     </div>
   } @else if (content) {
-    <pre class="file-preview-content">{{ content }}</pre>
+    @if (excerptSegments.found) {
+      <pre class="file-preview-content" [class.file-preview-content--modal]="modalMode">{{ excerptSegments.before }}<mark #highlightTarget id="rag-preview-target" class="rag-preview-focus">@for (seg of matchedTermSegments; track $index) {@if (seg.highlighted) {<span class="rag-preview-term">{{ seg.text }}</span>}@else {<span>{{ seg.text }}</span>}}</mark>{{ excerptSegments.after }}</pre>
+    } @else {
+      <pre class="file-preview-content" [class.file-preview-content--modal]="modalMode">{{ content }}</pre>
+    }
   } @else {
     <div class="file-preview-card__empty">
       <p>Tệp này không có nội dung văn bản đọc được.</p>
     </div>
   }
-</div>
+</ng-template>

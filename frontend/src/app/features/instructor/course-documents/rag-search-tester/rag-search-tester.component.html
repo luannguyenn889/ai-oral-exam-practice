@@ -96,6 +96,11 @@
           <div class="rag-chunk-card__header">
             <span class="rag-chunk-card__rank">#{{ idx + 1 }} · {{ chunk.source }}</span>
             <div class="rag-chunk-card__badges">
+              @if (chunk.pageStart !== null && chunk.pageStart !== undefined) {
+                <span class="rag-badge">
+                  Trang {{ chunk.pageStart }}{{ chunk.pageEnd && chunk.pageEnd !== chunk.pageStart ? '–' + chunk.pageEnd : '' }}
+                </span>
+              }
               <span class="rag-badge rag-badge--source">Nguồn tìm: {{ chunk.retrievedBy }}</span>
               @if (chunk.denseSim !== null && chunk.denseSim !== undefined) {
                 <span class="rag-badge">Cosine: {{ chunk.denseSim }}</span>
@@ -106,7 +111,34 @@
               <span class="rag-badge rag-badge--rrf">RRF: {{ chunk.rrfScore }}</span>
             </div>
           </div>
-          <p class="rag-chunk-card__text">{{ chunk.text }}</p>
+          <p class="rag-chunk-card__text">
+            <app-rag-highlighted-text
+              [text]="chunk.text"
+              [terms]="chunk.matchedTerms"
+              [fallbackQuery]="cleanedQuery || searchQuery"
+            />
+          </p>
+          <div class="rag-chunk-card__footer">
+            <button
+              type="button"
+              class="btn btn--ghost btn--xs"
+              (click)="openChunkPreview(chunk)"
+            >
+              <span class="material-symbols-outlined">find_in_page</span>
+              Xem đoạn trong tài liệu
+            </button>
+            @if (isPdfChunk(chunk) && chunk.pageStart) {
+              <a
+                [href]="getChunkDocumentUrl(chunk)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn--ghost btn--xs"
+              >
+                <span class="material-symbols-outlined">open_in_new</span>
+                Mở trang {{ chunk.pageStart }} PDF
+              </a>
+            }
+          </div>
         </div>
       }
     </div>
@@ -116,3 +148,9 @@
     </div>
   }
 </section>
+
+<app-rag-chunk-preview-modal
+  [courseCode]="courseCode"
+  [chunk]="inspectingChunk"
+  (closed)="closeChunkPreview()"
+/>

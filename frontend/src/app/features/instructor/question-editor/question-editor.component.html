@@ -240,51 +240,108 @@
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  class="btn btn--ghost btn--sm"
-                  [class.btn--ai-running]="isSuggestingAnswer"
-                  [disabled]="isSuggestingAnswer || selectedRagCount === 0"
-                  (click)="generateAiAnswerFromRag(true)"
-                >
-                  @if (isSuggestingAnswer) {
-                    <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
-                  } @else {
-                    <span class="material-symbols-outlined">refresh</span>
-                  }
-                  Tạo lại từ {{ selectedRagCount }} đoạn đã chọn
-                </button>
+                <div class="rag-review-panel__actions">
+                  <button
+                    type="button"
+                    class="btn btn--secondary btn--sm"
+                    (click)="toggleRagReferences()"
+                    [attr.aria-expanded]="showRagReferences"
+                  >
+                    <span class="material-symbols-outlined">
+                      {{ showRagReferences ? 'visibility_off' : 'visibility' }}
+                    </span>
+                    {{
+                      showRagReferences
+                        ? 'Ẩn (' + ragReferences.length + ' đoạn)'
+                        : 'Hiện (' + ragReferences.length + ' đoạn)'
+                    }}
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn btn--ghost btn--sm"
+                    [class.btn--ai-running]="isSuggestingAnswer"
+                    [disabled]="isSuggestingAnswer || selectedRagCount === 0"
+                    (click)="generateAiAnswerFromRag(true)"
+                  >
+                    @if (isSuggestingAnswer) {
+                      <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
+                    } @else {
+                      <span class="material-symbols-outlined">refresh</span>
+                    }
+                    Tạo lại từ {{ selectedRagCount }} đoạn đã chọn
+                  </button>
+                </div>
               </div>
 
-              <div class="rag-chunk-list">
-                @for (chunk of ragReferences; track chunk.chunkId) {
-                  <label
-                    class="rag-chunk-card"
-                    [class.rag-chunk-card--excluded]="!isRagChunkSelected(chunk.chunkId)"
-                  >
-                    <div class="rag-chunk-card__top">
-                      <div class="rag-chunk-card__check">
-                        <input
-                          type="checkbox"
-                          [checked]="isRagChunkSelected(chunk.chunkId)"
-                          (change)="toggleRagChunk(chunk.chunkId)"
-                        />
-                        <span class="rag-chunk-card__source">{{ chunk.source }}</span>
+              @if (showRagReferences) {
+                <div class="rag-chunk-list">
+                  @for (chunk of ragReferences; track chunk.chunkId) {
+                    <div
+                      class="rag-chunk-card"
+                      [class.rag-chunk-card--excluded]="!isRagChunkSelected(chunk.chunkId)"
+                    >
+                      <div class="rag-chunk-card__top">
+                        <label class="rag-chunk-card__check">
+                          <input
+                            type="checkbox"
+                            [checked]="isRagChunkSelected(chunk.chunkId)"
+                            (change)="toggleRagChunk(chunk.chunkId)"
+                          />
+                          <span class="rag-chunk-card__source">{{ chunk.source }}</span>
+                        </label>
+                        <div class="rag-chunk-card__scores">
+                          @if (chunk.pageStart !== null && chunk.pageStart !== undefined) {
+                            <span class="rag-score-pill">
+                              Trang {{ chunk.pageStart }}{{ chunk.pageEnd && chunk.pageEnd !== chunk.pageStart ? '–' + chunk.pageEnd : '' }}
+                            </span>
+                          }
+                          <span class="rag-score-pill">{{ chunk.method }}</span>
+                          <span class="rag-score-pill">RRF: {{ chunk.rrfScore | number: '1.3-3' }}</span>
+                          @if (chunk.denseSim !== null && chunk.denseSim !== undefined) {
+                            <span class="rag-score-pill">Cosine: {{ chunk.denseSim | number: '1.2-2' }}</span>
+                          }
+                        </div>
                       </div>
-                      <div class="rag-chunk-card__scores">
-                        <span class="rag-score-pill">{{ chunk.method }}</span>
-                        <span class="rag-score-pill">RRF: {{ chunk.rrfScore | number: '1.3-3' }}</span>
-                        @if (chunk.denseSim !== null && chunk.denseSim !== undefined) {
-                          <span class="rag-score-pill">Cosine: {{ chunk.denseSim | number: '1.2-2' }}</span>
+                      <p class="rag-chunk-card__text">
+                        <app-rag-highlighted-text
+                          [text]="chunk.text"
+                          [terms]="chunk.matchedTerms"
+                          [fallbackQuery]="content || title"
+                        />
+                      </p>
+                      <div class="rag-chunk-card__footer">
+                        <button
+                          type="button"
+                          class="btn btn--ghost btn--xs"
+                          (click)="openChunkPreview(chunk)"
+                        >
+                          <span class="material-symbols-outlined">find_in_page</span>
+                          Xem đoạn trong tài liệu
+                        </button>
+                        @if (isPdfChunk(chunk) && chunk.pageStart) {
+                          <a
+                            [href]="getChunkDocumentUrl(chunk)"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="btn btn--ghost btn--xs"
+                          >
+                            <span class="material-symbols-outlined">open_in_new</span>
+                            Mở trang {{ chunk.pageStart }} PDF
+                          </a>
                         }
                       </div>
                     </div>
-                    <p class="rag-chunk-card__text">{{ chunk.text }}</p>
-                  </label>
-                }
-              </div>
+                  }
+                </div>
+              }
             </div>
           }
+          <app-rag-chunk-preview-modal
+            [courseCode]="selectedCourseCode"
+            [chunk]="inspectingChunk"
+            (closed)="closeChunkPreview()"
+          />
         </section>
       </main>
 

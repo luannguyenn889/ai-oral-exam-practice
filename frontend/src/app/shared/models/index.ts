@@ -195,6 +195,9 @@ export interface RagChunkResult {
   rrfScore: number;
   rerankScore?: number | null;
   method: string;
+  pageStart?: number | null;
+  pageEnd?: number | null;
+  matchedTerms?: string[];
 }
 
 export interface RagSearchResponse {
@@ -226,6 +229,7 @@ export interface RagSuggestAnswerResponse {
   llmModel: string;
   status: 'ai_draft';
   notice: string;
+  warnings?: string[];
 }
 
 export interface AiHealthStatus {

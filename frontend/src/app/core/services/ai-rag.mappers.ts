@@ -63,6 +63,9 @@ export function mapRagChunkResult(r: RawRagChunkItem): RagChunkResult {
     rrfScore: r.rrf_score,
     rerankScore: r.rerank_score,
     method: r.method,
+    pageStart: r.page_start ?? null,
+    pageEnd: r.page_end ?? null,
+    matchedTerms: r.matched_terms || [],
   };
 }
 
@@ -128,6 +131,7 @@ export function mapSuggestAnswerResponse(res: RawSuggestAnswerResponse): RagSugg
     llmModel: res.llm_model,
     status: res.status || 'ai_draft',
     notice: res.notice || '',
+    warnings: res.warnings || [],
   };
 }
 
