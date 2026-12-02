@@ -150,13 +150,10 @@
               <p class="criterion-feedback">{{ c.feedback }}</p>
             }
 
-            @if (c.missingOrIncorrect && c.missingOrIncorrect.length > 0) {
-              <ul class="criterion-missing">
-                @for (m of c.missingOrIncorrect; track m) {
-                  <li>⚠️ {{ m }}</li>
-                }
-              </ul>
-            }
+            <app-error-citation-list
+              [citations]="c.errorCitations"
+              [fallbackMissing]="c.missingOrIncorrect"
+            ></app-error-citation-list>
           </div>
         }
       </div>
@@ -226,6 +223,14 @@
               <div class="rag-ref-item__header">
                 <span class="rag-ref-item__source">
                   📖 [Đoạn trích {{ idx + 1 }}] Nguồn: {{ ref.source }}
+                  @if (ref.sectionTitle) {
+                    <span> · {{ ref.sectionTitle }}</span>
+                  }
+                  @if (ref.pageStart !== null && ref.pageStart !== undefined) {
+                    <span>
+                      · Trang {{ ref.pageStart }}@if (ref.pageEnd && ref.pageEnd !== ref.pageStart) {-{{ ref.pageEnd }}}
+                    </span>
+                  }
                 </span>
                 <div class="rag-ref-item__badges">
                   <span class="rag-pill">Phương thức: {{ ref.retrievedBy }}</span>

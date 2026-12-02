@@ -94,6 +94,7 @@ export interface ExtractedQuestion {
   aiGeneratedAnswer?: boolean;
   aiGeneratedRubric?: boolean;
   instructorApproved?: boolean;
+  sourceCitations?: string[];
 }
 
 export interface QuestionExtractResult {
@@ -105,18 +106,35 @@ export interface QuestionExtractResult {
   questions: ExtractedQuestion[];
 }
 
+export interface ErrorCitation {
+  errorType: 'incorrect' | 'missing';
+  studentClaim: string;
+  correction: string;
+  refIndex?: number | null;
+  chunkId?: string | null;
+  source: string;
+  sectionTitle?: string;
+  pageStart?: number | null;
+  pageEnd?: number | null;
+  evidenceQuote: string;
+}
+
 export interface CriterionEvaluation {
   criterionId: string;
   score: number;
   maxScore: number;
   evidence: string;
   missingOrIncorrect: string[];
+  errorCitations?: ErrorCitation[];
   feedback: string;
 }
 
 export interface RagReference {
   chunkId: string;
   source: string;
+  sectionTitle?: string;
+  pageStart?: number | null;
+  pageEnd?: number | null;
   retrievedBy: string;
   denseSim?: number | null;
   rrfScore: number;
@@ -216,8 +234,11 @@ export interface SuggestedRubricCriterion {
   maxScore: number;
 }
 
+export type AnswerStyleOption = 'short' | 'presentation' | 'detailed';
+
 export interface RagSuggestAnswerResponse {
   courseId: string;
+  answerStyle: AnswerStyleOption;
   sampleAnswer: string;
   suggestedCriteria: SuggestedRubricCriterion[];
   ragReferences: RagChunkResult[];

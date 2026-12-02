@@ -1,0 +1,66 @@
+@if (citations && citations.length > 0) {
+  <div class="error-citation-list">
+    @for (ec of citations; track $index) {
+      <div
+        class="error-citation-card"
+        [class.error-citation-card--incorrect]="ec.errorType === 'incorrect'"
+        [class.error-citation-card--missing]="ec.errorType === 'missing'"
+      >
+        <div class="error-citation-card__top">
+          <span
+            class="error-citation-badge"
+            [class.error-citation-badge--incorrect]="ec.errorType === 'incorrect'"
+            [class.error-citation-badge--missing]="ec.errorType === 'missing'"
+          >
+            {{ ec.errorType === 'incorrect' ? 'Phát biểu chưa chính xác' : 'Ý kiến thức còn thiếu' }}
+          </span>
+          @if (ec.refIndex) {
+            <span class="error-citation-ref-tag">Đối chứng [Đoạn trích {{ ec.refIndex }}]</span>
+          }
+        </div>
+
+        @if (ec.errorType === 'incorrect' && ec.studentClaim) {
+          <div class="error-citation-row error-citation-row--claim">
+            <strong>Bạn đã nói:</strong>
+            <span>"{{ ec.studentClaim }}"</span>
+          </div>
+        }
+
+        @if (ec.correction) {
+          <div class="error-citation-row error-citation-row--correction">
+            <strong>Kiến thức chuẩn:</strong>
+            <span>{{ ec.correction }}</span>
+          </div>
+        }
+
+        @if (ec.source || ec.evidenceQuote) {
+          <div class="error-citation-source-box">
+            <div class="error-citation-source-meta">
+              <span class="material-symbols-outlined">menu_book</span>
+              <span>
+                <strong>{{ ec.source || 'Giáo trình môn học' }}</strong>
+                @if (ec.sectionTitle) {
+                  <span> · {{ ec.sectionTitle }}</span>
+                }
+                @if (ec.pageStart !== null && ec.pageStart !== undefined) {
+                  <span>
+                    · Trang {{ ec.pageStart }}@if (ec.pageEnd && ec.pageEnd !== ec.pageStart) {-{{ ec.pageEnd }}}
+                  </span>
+                }
+              </span>
+            </div>
+            @if (ec.evidenceQuote) {
+              <blockquote class="error-citation-quote">"{{ ec.evidenceQuote }}"</blockquote>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+} @else if (fallbackMissing && fallbackMissing.length > 0) {
+  <ul class="criterion-missing">
+    @for (m of fallbackMissing; track m) {
+      <li>⚠️ {{ m }}</li>
+    }
+  </ul>
+}

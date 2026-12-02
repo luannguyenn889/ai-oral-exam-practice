@@ -173,6 +173,7 @@ def test_hitl_suggest_reference_answer():
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ai_draft"
+    assert data["answer_style"] == "presentation"
     assert len(data["sample_answer"].strip()) > 20
     assert len(data["suggested_criteria"]) >= 3
     assert abs(sum(c["max_score"] for c in data["suggested_criteria"]) - 10.0) <= 0.1
@@ -196,17 +197,158 @@ def test_hitl_suggest_reference_answer():
         assert filtered_data["used_chunk_ids"] == [kept_id]
 
 
+def test_hitl_suggest_reference_answer_styles():
+    """Kiểm tra AI sinh đáp án mẫu theo 3 mức độ: short / presentation / detailed."""
+    expected_markers = {
+        "short": "Trả lời ngắn",
+        "presentation": "Trả lời trình bày",
+        "detailed": "Trả lời dài",
+    }
+    answers: dict[str, str] = {}
+    for style, marker in expected_markers.items():
+        resp = client.post(
+            "/ai/rag/suggest-answer",
+            json={
+                "course_id": "IT2030",
+                "question": "Trình bày cơ chế kiểm thử hộp đen và hộp trắng trong phát triển phần mềm.",
+                "topic": "Kiểm thử phần mềm",
+                "answer_style": style,
+                "top_k": 3,
+                "llm_model": "mock",
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["answer_style"] == style
+        assert marker in data["sample_answer"]
+        answers[style] = data["sample_answer"]
+
+    assert answers["short"] != answers["presentation"]
+    assert answers["presentation"] != answers["detailed"]
+
+    invalid_resp = client.post(
+        "/ai/rag/suggest-answer",
+        json={
+            "course_id": "IT2030",
+            "question": "Kiểm thử hồi quy là gì?",
+            "answer_style": "unknown_style",
+            "llm_model": "mock",
+        },
+    )
+    assert invalid_resp.status_code == 422
+
+
+def test_grading_grounded_error_citations_and_query_isolation():
+    """Kiểm tra Mục 3: không dùng transcript sai để query RAG + hậu kiểm error_citations chống ảo giác."""
+    from app.services.grading_service import (
+        _build_ground_truth_secondary_query,
+        _resolve_error_citations,
+    )
+
+    sec_query = _build_ground_truth_secondary_query(
+        "Verification kiểm tra xây dựng đúng sản phẩm, Validation kiểm tra đúng yêu cầu người dùng.",
+        [{"name": "Phân biệt khái niệm", "description": "Nêu đúng Verification vs Validation"}],
+    )
+    assert sec_query is not None
+    assert "Verification" in sec_query
+    assert "Phân biệt khái niệm" in sec_query
+
+    fake_chunks = [
+        {
+            "id": "chunk-1",
+            "source": "GiaoTrinh_CNPM.pdf",
+            "section_title": "Chương 5: Kiểm thử phần mềm",
+            "page_start": 42,
+            "page_end": 43,
+            "text": "Verification đảm bảo sản phẩm được xây dựng đúng theo đặc tả kỹ thuật.",
+        }
+    ]
+    resolved = _resolve_error_citations(
+        [
+            {
+                "error_type": "incorrect",
+                "student_claim": "Verification là kiểm thử với người dùng cuối",
+                "correction": "Đó là Validation; Verification kiểm tra theo đặc tả kỹ thuật.",
+                "ref_index": 1,
+                "evidence_quote": "Verification đảm bảo sản phẩm được xây dựng đúng theo đặc tả kỹ thuật.",
+            },
+            {
+                "error_type": "missing",
+                "student_claim": "",
+                "correction": "Thiếu ví dụ minh họa.",
+                "ref_index": 99,  # Out of range -> phải bị xóa ref_index & quote để chống ảo giác
+                "evidence_quote": "Câu trích dẫn bịa đặt",
+            },
+        ],
+        fake_chunks,
+    )
+    assert len(resolved) == 2
+    assert resolved[0].ref_index == 1
+    assert resolved[0].source == "GiaoTrinh_CNPM.pdf"
+    assert resolved[0].section_title == "Chương 5: Kiểm thử phần mềm"
+    assert resolved[0].page_start == 42
+    assert resolved[0].page_end == 43
+    assert resolved[1].ref_index is None
+    assert resolved[1].source == ""
+    assert resolved[1].evidence_quote == ""
+
+
+def test_generate_questions_from_rag():
+    """Kiểm tra Mục 2: AI sinh bộ câu hỏi vấn đáp + đáp án mẫu + Rubric từ tài liệu RAG."""
+    course_code = _resolve_sample_course_id()
+    resp = client.post(
+        "/ai/questions/generate-from-rag",
+        json={
+            "course_id": course_code,
+            "topic": "Kiểm thử phần mềm",
+            "num_questions": 3,
+            "difficulty": "mixed",
+            "answer_style": "short",
+            "include_rubric": True,
+            "llm_model": "mock",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_detected"] == 3
+    assert data["error_count"] == 0
+    assert len(data["questions"]) == 3
+    for q in data["questions"]:
+        assert q["ai_generated_answer"] is True
+        assert q["ai_generated_rubric"] is True
+        assert "Trả lời ngắn" in q["sample_answer"]
+        assert abs(q["total_score"] - 10.0) <= 0.1
+        assert len(q["source_citations"]) >= 1
+
+    # Học phần chưa lập chỉ mục RAG phải trả 400 rõ ràng
+    empty_resp = client.post(
+        "/ai/questions/generate-from-rag",
+        json={
+            "course_id": "COURSE_KHONG_TON_TAI_999",
+            "num_questions": 2,
+            "llm_model": "mock",
+        },
+    )
+    assert empty_resp.status_code == 400
+
+
 if __name__ == "__main__":
-    print("1/5 Testing /ai/health...")
+    print("1/8 Testing /ai/health...")
     test_health_endpoint()
-    print("2/5 Testing clean_oral_query & chunk_text...")
+    print("2/8 Testing clean_oral_query & chunk_text...")
     test_clean_oral_query_and_chunking()
-    print("3/5 Testing RAG indexing, status & Hybrid Search (IT2030)...")
+    print("3/8 Testing RAG indexing, status & Hybrid Search (IT2030)...")
     test_rag_index_status_and_hybrid_search()
-    print("4/5 Testing Transcriptions & Evaluations contract...")
+    print("4/8 Testing Transcriptions & Evaluations contract...")
     test_transcriptions_and_evaluations_contract()
-    print("5/5 Testing HITL suggest-answer with RAG...")
+    print("5/8 Testing HITL suggest-answer with RAG...")
     test_hitl_suggest_reference_answer()
+    print("6/8 Testing HITL suggest-answer 3 styles...")
+    test_hitl_suggest_reference_answer_styles()
+    print("7/8 Testing Grading grounded error citations...")
+    test_grading_grounded_error_citations_and_query_isolation()
+    print("8/8 Testing Generate questions from RAG...")
+    test_generate_questions_from_rag()
     print("ALL TESTS PASSED SUCCESSFULLY!")
 
 

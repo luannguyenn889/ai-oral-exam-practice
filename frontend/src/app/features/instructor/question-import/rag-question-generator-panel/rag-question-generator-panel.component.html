@@ -1,0 +1,104 @@
+<div class="rag-generator-panel">
+  <div class="rag-generator-status">
+    @if (loadingRagStatus) {
+      <span class="rag-status-pill">Đang kiểm tra kho tài liệu RAG của {{ courseCode }}...</span>
+    } @else if (ragStatus && ragStatus.totalChunks > 0) {
+      <span class="rag-status-pill rag-status-pill--ready">
+        <span class="material-symbols-outlined">menu_book</span>
+        Kho RAG {{ courseCode }}: <strong>{{ ragStatus.totalFiles }}</strong> tài liệu ·
+        <strong>{{ ragStatus.totalChunks }}</strong> đoạn kiến thức
+      </span>
+    } @else {
+      <span class="rag-status-pill rag-status-pill--empty">
+        <span class="material-symbols-outlined">warning</span>
+        Học phần {{ courseCode }} chưa có giáo trình RAG nào. Vui lòng tải lên &amp; lập chỉ mục tài liệu trước.
+      </span>
+    }
+  </div>
+
+  @if (ragStatus && ragStatus.files && ragStatus.files.length > 0) {
+    <div class="rag-gen-field">
+      <label class="form-label">
+        Chọn tài liệu nguồn (bỏ trống = sử dụng toàn bộ {{ ragStatus.files.length }} tài liệu của học phần):
+      </label>
+      <div class="rag-file-chips">
+        @for (file of ragStatus.files; track file) {
+          <button
+            type="button"
+            class="rag-file-chip"
+            [class.rag-file-chip--selected]="selectedRagFiles.has(file)"
+            (click)="toggleRagSourceFile(file)"
+          >
+            <span class="material-symbols-outlined">
+              {{ selectedRagFiles.has(file) ? 'check_box' : 'check_box_outline_blank' }}
+            </span>
+            <span>{{ file }}</span>
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <div class="rag-gen-field">
+    <label for="rag-topic" class="form-label">Chủ đề / Chương trọng tâm (tùy chọn):</label>
+    <input
+      id="rag-topic"
+      type="text"
+      class="form-input"
+      [(ngModel)]="ragTopic"
+      name="ragTopic"
+      placeholder="VD: Kiểm thử hộp đen và hộp trắng, Quy trình Scrum... (để trống để sinh phủ đều toàn tài liệu)"
+    />
+  </div>
+
+  <div class="rag-gen-grid">
+    <div class="rag-gen-field">
+      <label for="rag-num" class="form-label">Số lượng câu hỏi (1–12):</label>
+      <input
+        id="rag-num"
+        type="number"
+        min="1"
+        max="12"
+        class="form-input"
+        [(ngModel)]="ragNumQuestions"
+        name="ragNumQuestions"
+      />
+    </div>
+
+    <div class="rag-gen-field">
+      <label for="rag-diff" class="form-label">Mức độ khó:</label>
+      <select id="rag-diff" class="form-select" [(ngModel)]="ragDifficulty" name="ragDifficulty">
+        <option value="mixed">Kết hợp (Dễ + Trung bình + Khó)</option>
+        <option value="easy">Dễ (Khái niệm cốt lõi)</option>
+        <option value="medium">Trung bình (Cơ chế &amp; Ví dụ)</option>
+        <option value="hard">Khó (Phân tích sâu &amp; Vận dụng)</option>
+      </select>
+    </div>
+
+    <div class="rag-gen-field">
+      <label for="rag-style" class="form-label">Mức độ đáp án mẫu đi kèm:</label>
+      <select id="rag-style" class="form-select" [(ngModel)]="ragAnswerStyle" name="ragAnswerStyle">
+        <option value="short">Trả lời ngắn (chốt ý cốt lõi)</option>
+        <option value="presentation">Trả lời trình bày (Khái niệm → Cơ chế → Ví dụ)</option>
+        <option value="detailed">Trả lời dài (phân tích sâu &amp; mở rộng)</option>
+      </select>
+    </div>
+  </div>
+
+  <label class="rag-gen-checkbox">
+    <input type="checkbox" [(ngModel)]="ragIncludeRubric" name="ragIncludeRubric" />
+    <span>Tự động gợi ý Rubric chấm điểm thang 10.0đ cho từng câu hỏi</span>
+  </label>
+
+  <div class="rag-gen-actions">
+    <button
+      type="button"
+      class="btn btn--primary"
+      [disabled]="isGenerating || !ragStatus || ragStatus.totalChunks === 0"
+      (click)="generate()"
+    >
+      <span class="material-symbols-outlined">auto_awesome</span>
+      <span>AI sinh {{ ragNumQuestions }} câu hỏi từ giáo trình RAG</span>
+    </button>
+  </div>
+</div>

@@ -158,6 +158,36 @@
             giảng viên kiểm soát, chỉnh sửa và duyệt cuối cùng để Đáp án mẫu trở thành <strong>nguồn đối chiếu chính</strong> khi chấm thi.
           </p>
 
+          <!-- Chọn mức độ / phong cách đáp án mẫu -->
+          <div class="answer-style-picker">
+            <div class="answer-style-picker__header">
+              <span class="answer-style-picker__label">Mức độ đáp án mẫu:</span>
+              <div class="answer-style-picker__group" role="radiogroup" aria-label="Chọn mức độ đáp án mẫu">
+                @for (opt of answerStyleOptions; track opt.value) {
+                  <button
+                    type="button"
+                    class="answer-style-btn"
+                    [class.answer-style-btn--active]="selectedAnswerStyle === opt.value"
+                    [disabled]="isSuggestingAnswer"
+                    [attr.aria-checked]="selectedAnswerStyle === opt.value"
+                    role="radio"
+                    (click)="selectAnswerStyle(opt.value)"
+                    [title]="opt.hint"
+                  >
+                    <span class="material-symbols-outlined">{{ opt.icon }}</span>
+                    <span>{{ opt.label }}</span>
+                    @if (hasDraftForStyle(opt.value)) {
+                      <span class="answer-style-btn__dot" title="Đã có bản nháp cho mức độ này"></span>
+                    }
+                  </button>
+                }
+              </div>
+            </div>
+            <p class="answer-style-picker__hint">
+              <strong>{{ selectedAnswerStyleMeta.label }}:</strong> {{ selectedAnswerStyleMeta.hint }}
+            </p>
+          </div>
+
           <!-- Thanh công cụ AI trợ lý & Duyệt đáp án -->
           <div class="hitl-toolbar">
             <button
@@ -169,10 +199,10 @@
             >
               @if (isSuggestingAnswer) {
                 <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
-                <span>AI đang truy xuất RAG &amp; soạn nháp ({{ formatAiElapsed() }})</span>
+                <span>AI đang truy xuất RAG &amp; soạn "{{ selectedAnswerStyleMeta.label }}" ({{ formatAiElapsed() }})</span>
               } @else {
                 <span class="material-symbols-outlined">auto_awesome</span>
-                <span>AI gợi ý Đáp án từ giáo trình (RAG)</span>
+                <span>AI gợi ý {{ selectedAnswerStyleMeta.label }} từ giáo trình (RAG)</span>
               }
             </button>
 

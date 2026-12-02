@@ -1,6 +1,7 @@
 import {
   AiHealthStatus,
   Evaluation,
+  QuestionExtractResult,
   RagChunkResult,
   RagSearchResponse,
   RagStatus,
@@ -10,6 +11,7 @@ import {
   RagIndexJobStatus,
   RawAiHealth,
   RawEvaluationResponse,
+  RawQuestionGenerateResponse,
   RawRagChunkItem,
   RawRagIndexJob,
   RawRagSearchResponse,
@@ -116,6 +118,7 @@ export function mapRagSearchResponse(res: RawRagSearchResponse): RagSearchRespon
 export function mapSuggestAnswerResponse(res: RawSuggestAnswerResponse): RagSuggestAnswerResponse {
   return {
     courseId: res.course_id,
+    answerStyle: res.answer_style || 'presentation',
     sampleAnswer: res.sample_answer || '',
     suggestedCriteria: (res.suggested_criteria || []).map((c) => ({
       name: c.name,
@@ -146,6 +149,18 @@ export function mapEvaluationResponse(res: RawEvaluationResponse): Evaluation {
       maxScore: c.max_score,
       evidence: c.evidence,
       missingOrIncorrect: c.missing_or_incorrect || [],
+      errorCitations: (c.error_citations || []).map((ec) => ({
+        errorType: ec.error_type === 'missing' ? 'missing' : 'incorrect',
+        studentClaim: ec.student_claim || '',
+        correction: ec.correction || '',
+        refIndex: ec.ref_index ?? null,
+        chunkId: ec.chunk_id ?? null,
+        source: ec.source || '',
+        sectionTitle: ec.section_title || '',
+        pageStart: ec.page_start ?? null,
+        pageEnd: ec.page_end ?? null,
+        evidenceQuote: ec.evidence_quote || '',
+      })),
       feedback: c.feedback,
     })),
     strengths: res.strengths || [],
@@ -156,6 +171,9 @@ export function mapEvaluationResponse(res: RawEvaluationResponse): Evaluation {
     ragReferences: (res.rag_references || []).map((r) => ({
       chunkId: r.chunk_id,
       source: r.source,
+      sectionTitle: r.section_title || '',
+      pageStart: r.page_start ?? null,
+      pageEnd: r.page_end ?? null,
       retrievedBy: r.retrieved_by,
       denseSim: r.dense_sim,
       rrfScore: r.rrf_score,
@@ -164,5 +182,43 @@ export function mapEvaluationResponse(res: RawEvaluationResponse): Evaluation {
     llmModel: res.metadata?.llm_model,
     embeddingModel: res.metadata?.embedding_model,
     processingTimeMs: res.metadata?.processing_time_ms,
+  };
+}
+
+
+export function mapQuestionGenerateResponse(
+  res: RawQuestionGenerateResponse,
+): QuestionExtractResult {
+  return {
+    fileName: res.file_name,
+    totalDetected: res.total_detected,
+    validCount: res.valid_count,
+    errorCount: res.error_count,
+    warningCount: res.warning_count,
+    questions: (res.questions || []).map((q) => ({
+      tempId: q.temp_id,
+      code: q.code,
+      topic: q.topic || 'Chung',
+      title: q.title,
+      content: q.content,
+      sampleAnswer: q.sample_answer || '',
+      difficulty: q.difficulty || 'medium',
+      timeLimitSeconds: q.time_limit_seconds || 180,
+      parentCode: q.parent_code ?? null,
+      isFollowup: Boolean(q.is_followup),
+      tags: q.tags || [],
+      criteria: (q.criteria || []).map((c) => ({
+        name: c.name,
+        description: c.description || '',
+        maxScore: Number(c.max_score) || 0,
+      })),
+      totalScore: Number(q.total_score) || 0,
+      status: q.status || 'valid',
+      errors: q.errors || [],
+      warnings: q.warnings || [],
+      aiGeneratedAnswer: Boolean(q.ai_generated_answer),
+      aiGeneratedRubric: Boolean(q.ai_generated_rubric),
+      sourceCitations: q.source_citations || [],
+    })),
   };
 }

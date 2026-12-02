@@ -4,8 +4,10 @@ import { Observable, filter, map, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   AiHealthStatus,
+  AnswerStyleOption,
   Evaluation,
   Question,
+  QuestionExtractResult,
   RagChunkResult,
   RagSearchResponse,
   RagStatus,
@@ -22,6 +24,7 @@ import {
   RawAiHealth,
   RawCourseRagConfigResponse,
   RawEvaluationResponse,
+  RawQuestionGenerateResponse,
   RawRagIndexJob,
   RawRagIndexResponse,
   RawRagSearchResponse,
@@ -34,6 +37,7 @@ import {
   mapAiHealth,
   mapEvaluationResponse,
   mapIndexJob,
+  mapQuestionGenerateResponse,
   mapRagSearchResponse,
   mapRagStatus,
   mapSuggestAnswerResponse,
@@ -69,6 +73,8 @@ export class AiRagService {
   private readonly aiUrl = environment.aiServiceUrl || 'http://localhost:8000';
   private readonly previewCache = new Map<string, DocumentPreviewResult>();
   private readonly previewCacheMax = 30;
+  private readonly pdfBinaryCache = new Map<string, ArrayBuffer>();
+  private readonly pdfBinaryCacheMax = 5;
 
   getHealth(): Observable<AiHealthStatus> {
     return this.http.get<RawAiHealth>(`${this.aiUrl}/ai/health`).pipe(map(mapAiHealth));
@@ -434,6 +440,31 @@ export class AiRagService {
         this.previewCache.delete(key);
       }
     }
+    const urlSegment = `/ai/rag/documents/${encodeURIComponent(courseId)}/${filename ? encodeURIComponent(filename) : ''}`;
+    for (const urlKey of Array.from(this.pdfBinaryCache.keys())) {
+      if (urlKey.includes(urlSegment)) {
+        this.pdfBinaryCache.delete(urlKey);
+      }
+    }
+  }
+
+  fetchPdfBinary(url: string): Observable<ArrayBuffer> {
+    const cleanUrl = (url || '').split('#')[0].trim();
+    const cached = this.pdfBinaryCache.get(cleanUrl);
+    if (cached) {
+      this.pdfBinaryCache.delete(cleanUrl);
+      this.pdfBinaryCache.set(cleanUrl, cached);
+      return of(cached);
+    }
+    return this.http.get(cleanUrl, { responseType: 'arraybuffer' }).pipe(
+      tap((buffer) => {
+        this.pdfBinaryCache.set(cleanUrl, buffer);
+        if (this.pdfBinaryCache.size > this.pdfBinaryCacheMax) {
+          const oldest = this.pdfBinaryCache.keys().next().value;
+          if (oldest) this.pdfBinaryCache.delete(oldest);
+        }
+      }),
+    );
   }
 
   previewCourseDocument(
@@ -586,6 +617,7 @@ export class AiRagService {
     question: string;
     topic?: string;
     referenceAnswer?: string;
+    answerStyle?: 'short' | 'presentation' | 'detailed';
     topK?: number;
     searchMode?: 'hybrid' | 'dense' | 'bm25';
     includeRubric?: boolean;
@@ -599,6 +631,7 @@ export class AiRagService {
         question: params.question,
         topic: params.topic || null,
         reference_answer: params.referenceAnswer || null,
+        answer_style: params.answerStyle ?? 'presentation',
         top_k: params.topK ?? 4,
         search_mode: params.searchMode ?? 'hybrid',
         include_rubric: params.includeRubric ?? false,
@@ -609,6 +642,29 @@ export class AiRagService {
         ...(params.rerankerProvider ? { reranker_provider: params.rerankerProvider } : {}),
       })
       .pipe(map(mapSuggestAnswerResponse));
+  }
+
+  generateQuestionsFromRag(params: {
+    courseId: string;
+    topic?: string;
+    sourceFiles?: string[];
+    numQuestions?: number;
+    difficulty?: 'mixed' | 'easy' | 'medium' | 'hard';
+    answerStyle?: AnswerStyleOption;
+    includeRubric?: boolean;
+  }): Observable<QuestionExtractResult> {
+    return this.http
+      .post<RawQuestionGenerateResponse>(`${this.aiUrl}/ai/questions/generate-from-rag`, {
+        course_id: params.courseId,
+        topic: params.topic?.trim() || null,
+        source_files:
+          params.sourceFiles && params.sourceFiles.length > 0 ? params.sourceFiles : null,
+        num_questions: params.numQuestions ?? 5,
+        difficulty: params.difficulty ?? 'mixed',
+        answer_style: params.answerStyle ?? 'presentation',
+        include_rubric: params.includeRubric ?? true,
+      })
+      .pipe(map(mapQuestionGenerateResponse));
   }
 
   transcribeUploadedAudio(

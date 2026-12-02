@@ -5,12 +5,19 @@ import { PracticeApi } from '../../../data-access/api/practice.api';
 import { CriterionEvaluation, Evaluation, PracticeSession, Question } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
+import { ErrorCitationListComponent } from './error-citation-list/error-citation-list.component';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
 
 @Component({
   selector: 'app-session-result',
   standalone: true,
-  imports: [CommonModule, RouterModule, SkeletonComponent, ErrorStateComponent],
+  imports: [
+    CommonModule,
+    RouterModule,
+    SkeletonComponent,
+    ErrorStateComponent,
+    ErrorCitationListComponent,
+  ],
   templateUrl: './session-result.component.html',
   styleUrl: './session-result.component.css',
 })

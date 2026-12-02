@@ -156,6 +156,9 @@ class SuggestedRubricCriterion(BaseModel):
     max_score: float = Field(..., gt=0, le=10.0, description="Điểm tối đa của tiêu chí")
 
 
+AnswerStyle = Literal["short", "presentation", "detailed"]
+
+
 class RagSuggestAnswerRequest(BaseModel):
     course_id: str = Field(default="default", description="Mã học phần dùng để truy xuất giáo trình RAG")
     question: str = Field(..., min_length=3, description="Nội dung câu hỏi phát vấn")
@@ -163,6 +166,14 @@ class RagSuggestAnswerRequest(BaseModel):
     reference_answer: Optional[str] = Field(
         default=None,
         description="Đáp án mẫu giảng viên đã soạn (nếu có) để AI bám sát khi đề xuất tiêu chí Rubric",
+    )
+    answer_style: AnswerStyle = Field(
+        default="presentation",
+        description=(
+            "Mức độ/phong cách đáp án mẫu: 'short' (Trả lời ngắn - chốt ý cốt lõi), "
+            "'presentation' (Trả lời trình bày - bố cục nói: khái niệm -> cơ chế -> ví dụ ngắn), "
+            "'detailed' (Trả lời dài - phân tích sâu lý thuyết và mở rộng)"
+        ),
     )
     top_k: int = Field(default=4, ge=1, le=10, description="Số đoạn giáo trình RAG cần truy xuất")
     search_mode: Literal["hybrid", "dense", "bm25"] = Field(
@@ -190,6 +201,7 @@ class RagSuggestAnswerRequest(BaseModel):
 
 class RagSuggestAnswerResponse(BaseModel):
     course_id: str
+    answer_style: AnswerStyle = "presentation"
     sample_answer: str
     suggested_criteria: list[SuggestedRubricCriterion] = Field(default_factory=list)
     rag_references: list[RagChunkResult] = Field(default_factory=list)
