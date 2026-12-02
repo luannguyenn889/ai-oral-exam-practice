@@ -1,0 +1,81 @@
+services:
+  # Mac dinh: `docker compose up -d` chi bat PostgreSQL.
+  # Cac service khac dung `profiles` de khong tu bat khi chay .bat local.
+  postgres:
+    image: postgres:18-alpine
+    container_name: oral-exam-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_oral_exam_practice}
+    ports:
+      - "5432:5432"
+    volumes:
+      - oral_exam_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_oral_exam_practice}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Chay khi truyen: docker compose --profile app up -d (hoac --profile full)
+  ai-service:
+    profiles: ["app", "full"]
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: oral-exam-ai-service
+    restart: unless-stopped
+    env_file:
+      - path: ./ai-service/.env
+        required: false
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./ai-service/data:/app/data
+
+  # Chay khi truyen: docker compose --profile app up -d (hoac --profile full)
+  backend:
+    profiles: ["app", "full"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: oral-exam-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ai_oral_exam_practice}
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      AI_SERVICE_BASE_URL: http://ai-service:8000
+      JWT_SECRET: ${JWT_SECRET:-local-development-only-change-this-secret-before-deployment-2026}
+    ports:
+      - "8080:8080"
+
+  # Tuy chon: docker compose --profile tools up -d (hoac --profile full)
+  pgadmin:
+    profiles: ["tools", "full"]
+    image: dpage/pgadmin4:latest
+    container_name: oral-exam-pgadmin
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@oralexam.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin}
+    ports:
+      - "5050:80"
+    volumes:
+      - oral_exam_pgadmin:/var/lib/pgadmin
+
+volumes:
+  oral_exam_pgdata:
+  oral_exam_pgadmin:
