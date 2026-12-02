@@ -1,0 +1,141 @@
+<div class="pdf-viewer">
+  <div class="pdf-viewer__toolbar">
+    <div class="pdf-viewer__nav">
+      <button
+        type="button"
+        class="btn btn--secondary btn--xs"
+        (click)="prevPage()"
+        [disabled]="loadingDocument || currentPage <= 1"
+        title="Trang trước"
+      >
+        <span class="material-symbols-outlined">chevron_left</span>
+      </button>
+
+      <label class="pdf-viewer__page-label">
+        Trang
+        <input
+          type="number"
+          class="pdf-viewer__page-input"
+          [(ngModel)]="pageInput"
+          [min]="1"
+          [max]="totalPages || 1"
+          [disabled]="loadingDocument || totalPages === 0"
+          (keyup.enter)="jumpToPageInput()"
+          (blur)="jumpToPageInput()"
+        />
+        <span>/ {{ totalPages || '—' }}</span>
+      </label>
+
+      <button
+        type="button"
+        class="btn btn--secondary btn--xs"
+        (click)="nextPage()"
+        [disabled]="loadingDocument || totalPages === 0 || currentPage >= totalPages"
+        title="Trang sau"
+      >
+        <span class="material-symbols-outlined">chevron_right</span>
+      </button>
+
+      @if (highlightExcerpt && (ragMatchedPage || initialPage)) {
+        <button
+          type="button"
+          class="btn btn--ghost btn--xs pdf-viewer__jump-btn"
+          (click)="jumpToRagTarget()"
+          [disabled]="loadingDocument"
+          title="Nhảy về trang chứa đoạn trích RAG"
+        >
+          <span class="material-symbols-outlined">my_location</span>
+          Đoạn RAG (Trang {{ ragMatchedPage || initialPage }})
+        </button>
+      }
+    </div>
+
+    <div class="pdf-viewer__right">
+      @if (highlightExcerpt && !loadingDocument && !loadError) {
+        <span
+          class="pdf-viewer__status"
+          [class.pdf-viewer__status--matched]="excerptHighlightedOnPage"
+        >
+          {{
+            excerptHighlightedOnPage
+              ? 'Đã tô vàng trực tiếp trên trang'
+              : 'Không khớp đoạn này ở trang ' + currentPage
+          }}
+        </span>
+      }
+
+      <div class="pdf-viewer__zoom">
+        <button
+          type="button"
+          class="btn btn--secondary btn--xs"
+          (click)="zoomOut()"
+          [disabled]="loadingDocument || scale <= 0.7"
+          title="Thu nhỏ"
+        >
+          <span class="material-symbols-outlined">remove</span>
+        </button>
+        <span class="pdf-viewer__zoom-pct">{{ zoomPercent }}%</span>
+        <button
+          type="button"
+          class="btn btn--secondary btn--xs"
+          (click)="zoomIn()"
+          [disabled]="loadingDocument || scale >= 2.4"
+          title="Phóng to"
+        >
+          <span class="material-symbols-outlined">add</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div
+    #scrollViewport
+    class="pdf-viewer__viewport"
+    [class.pdf-viewer__viewport--modal]="modalMode"
+  >
+    @if (loadError) {
+      <div class="pdf-viewer__state pdf-viewer__state--error">
+        <span class="material-symbols-outlined">error_outline</span>
+        <p>{{ loadError }}</p>
+      </div>
+    } @else if (loadingDocument) {
+      <div class="pdf-viewer__state">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <p>Đang tải &amp; dựng trang PDF kèm lớp tô sáng RAG...</p>
+      </div>
+    } @else {
+      <div
+        class="pdf-page-stage"
+        [style.width.px]="pageWidth"
+        [style.height.px]="pageHeight"
+      >
+        <canvas #pdfCanvas class="pdf-page-canvas"></canvas>
+
+        <div class="pdf-highlight-layer" aria-hidden="true">
+          @for (box of highlightBoxes; track $index; let i = $index) {
+            @if (i === 0) {
+              <div
+                #firstHighlightEl
+                class="pdf-highlight-box"
+                [class.pdf-highlight-box--term]="box.kind === 'term'"
+                [style.left.px]="box.left"
+                [style.top.px]="box.top"
+                [style.width.px]="box.width"
+                [style.height.px]="box.height"
+              ></div>
+            } @else {
+              <div
+                class="pdf-highlight-box"
+                [class.pdf-highlight-box--term]="box.kind === 'term'"
+                [style.left.px]="box.left"
+                [style.top.px]="box.top"
+                [style.width.px]="box.width"
+                [style.height.px]="box.height"
+              ></div>
+            }
+          }
+        </div>
+      </div>
+    }
+  </div>
+</div>

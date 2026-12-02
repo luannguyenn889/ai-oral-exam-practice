@@ -112,6 +112,7 @@ def _to_chunk_results(chunks: list[dict], fallback_course_id: str) -> list[RagCh
             method=str(c.get("method", "Hybrid RRF")),
             page_start=c.get("page_start"),
             page_end=c.get("page_end"),
+            matched_terms=[str(t) for t in (c.get("matched_terms") or []) if t],
         )
         for c in chunks
     ]

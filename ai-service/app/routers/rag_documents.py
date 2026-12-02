@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import os
+import threading
 import urllib.parse
 from pathlib import Path
 from typing import Optional
@@ -18,6 +20,13 @@ from app.schemas.rag_schema import (
     RagIndexResponse,
 )
 from app.services import rag_service
+from app.services.rag.office_preview import (
+    LibreOfficeUnavailableError,
+    find_libreoffice_cmd,
+    get_or_convert_office_pdf,
+    invalidate_office_preview_cache,
+    is_office_preview_supported,
+)
 
 router = APIRouter()
 
@@ -28,6 +37,9 @@ _DOCUMENT_MEDIA_TYPES = {
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
+_PREVIEW_CACHE_LOCK = threading.Lock()
+_PREVIEW_CACHE: OrderedDict[tuple[str, int, int, Optional[int], int], tuple[str, Optional[int], Optional[int]]] = OrderedDict()
+_PREVIEW_CACHE_MAX = 32
 
 
 def _resolve_course_document(course_id: str, filename: str) -> tuple[Path, str]:
@@ -164,7 +176,16 @@ def update_course_rag_config_endpoint(
 
 
 @router.get("/documents/{course_id}/{filename:path}/preview")
-def preview_course_document(course_id: str, filename: str) -> dict[str, object]:
+def preview_course_document(
+    course_id: str,
+    filename: str,
+    around_page: Optional[int] = Query(
+        default=None, ge=1, description="Chỉ đọc nhanh cửa sổ trang PDF quanh trang này"
+    ),
+    page_radius: int = Query(
+        default=3, ge=0, le=10, description="Số trang đọc thêm mỗi phía quanh around_page"
+    ),
+) -> dict[str, object]:
     target_path, safe_name = _resolve_course_document(course_id, filename)
     ext = target_path.suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -172,11 +193,52 @@ def preview_course_document(course_id: str, filename: str) -> dict[str, object]:
             status_code=400,
             detail=f"Định dạng {ext or 'không rõ'} chưa hỗ trợ đọc trực tiếp.",
         )
+
+    stat = target_path.stat()
+    effective_around = around_page if ext == ".pdf" else None
+    effective_radius = page_radius if effective_around is not None else 0
+    cache_key = (
+        str(target_path),
+        int(stat.st_mtime_ns),
+        int(stat.st_size),
+        effective_around,
+        effective_radius,
+    )
+
+    pdf_preview_available = (ext == ".pdf") or (
+        is_office_preview_supported(ext) and find_libreoffice_cmd() is not None
+    )
+
+    with _PREVIEW_CACHE_LOCK:
+        cached = _PREVIEW_CACHE.get(cache_key)
+        if cached is not None:
+            _PREVIEW_CACHE.move_to_end(cache_key)
+            content, win_start, win_end = cached
+            return {
+                "course_id": rag_service.normalize_course_id(course_id),
+                "filename": safe_name,
+                "size_bytes": stat.st_size,
+                "total_chars": len(content),
+                "content": content,
+                "window_start_page": win_start,
+                "window_end_page": win_end,
+                "pdf_preview_available": pdf_preview_available,
+            }
+
+    win_start: Optional[int] = None
+    win_end: Optional[int] = None
     try:
         if ext == ".docx":
             content = rag_service.extract_text_from_docx(str(target_path), raise_on_error=True)
         elif ext == ".pdf":
-            content = rag_service.extract_text_from_pdf(str(target_path))
+            if effective_around is not None:
+                content, win_start, win_end = rag_service.extract_pdf_page_window(
+                    str(target_path),
+                    center_page=effective_around,
+                    radius=effective_radius,
+                )
+            else:
+                content = rag_service.extract_text_from_pdf(str(target_path))
         elif ext == ".pptx":
             content = rag_service.extract_text_from_pptx(str(target_path), raise_on_error=True)
         else:
@@ -186,13 +248,55 @@ def preview_course_document(course_id: str, filename: str) -> dict[str, object]:
             status_code=500, detail=f"Lỗi khi đọc nội dung tài liệu: {exc}"
         ) from exc
 
+    with _PREVIEW_CACHE_LOCK:
+        _PREVIEW_CACHE[cache_key] = (content, win_start, win_end)
+        _PREVIEW_CACHE.move_to_end(cache_key)
+        while len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX:
+            _PREVIEW_CACHE.popitem(last=False)
+
     return {
         "course_id": rag_service.normalize_course_id(course_id),
         "filename": safe_name,
-        "size_bytes": target_path.stat().st_size,
+        "size_bytes": stat.st_size,
         "total_chars": len(content),
         "content": content,
+        "window_start_page": win_start,
+        "window_end_page": win_end,
+        "pdf_preview_available": pdf_preview_available,
     }
+
+
+@router.get("/documents/{course_id}/{filename:path}/preview-pdf")
+def preview_course_document_as_pdf(course_id: str, filename: str) -> FileResponse:
+    """Trả về bản PDF xem trước cho .pdf gốc hoặc file Office (.docx, .pptx) qua LibreOffice."""
+    target_path, safe_name = _resolve_course_document(course_id, filename)
+    ext = target_path.suffix.lower()
+
+    if ext == ".pdf":
+        pdf_path = target_path
+    elif is_office_preview_supported(ext):
+        try:
+            pdf_path = get_or_convert_office_pdf(course_id, target_path)
+        except LibreOfficeUnavailableError as exc:
+            raise HTTPException(status_code=501, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=500, detail=f"Lỗi khi chuyển đổi tài liệu sang PDF: {exc}"
+            ) from exc
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Định dạng {ext or 'không rõ'} không hỗ trợ xem trước dưới dạng PDF.",
+        )
+
+    encoded_name = urllib.parse.quote(f"{Path(safe_name).stem}.pdf")
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}"
+        },
+    )
 
 
 @router.get("/documents/{course_id}/{filename:path}")
@@ -244,6 +348,7 @@ def delete_course_rag_folder(
 ) -> dict[str, object]:
     """Xóa thư mục tài liệu và toàn bộ dữ liệu RAG của học phần."""
     try:
+        invalidate_office_preview_cache(course_code)
         return rag_service.delete_course_folder(course_code=course_code, legacy_id=legacy_id)
     except Exception as exc:
         raise HTTPException(
@@ -255,6 +360,7 @@ def delete_course_rag_folder(
 def delete_course_document(course_id: str, filename: str) -> RagIndexResponse:
     target_path, _ = _resolve_course_document(course_id, filename)
     try:
+        invalidate_office_preview_cache(course_id, target_path)
         target_path.unlink()
         result = rag_service.index_documents(course_id=course_id, force_reindex=False)
         return RagIndexResponse(**result)

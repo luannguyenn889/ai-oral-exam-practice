@@ -1,21 +1,24 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpEvent, HttpEventType } from '@angular/common/http';
-import { Observable, filter, map } from 'rxjs';
+import { Observable, filter, map, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   AiHealthStatus,
   Evaluation,
   Question,
+  RagChunkResult,
   RagSearchResponse,
   RagStatus,
   RagSuggestAnswerResponse,
 } from '../../shared/models';
 import {
+  AiLlmModelOption,
   ChunkingStrategyOption,
   EmbeddingProviderOption,
   RagFileUploadOnlyEvent,
   RagIndexJobStatus,
   RagUploadProgressEvent,
+  RawAiConfigResponse,
   RawAiHealth,
   RawCourseRagConfigResponse,
   RawEvaluationResponse,
@@ -37,6 +40,7 @@ import {
 } from './ai-rag.mappers';
 
 export type {
+  AiLlmModelOption,
   ChunkingStrategyOption,
   EmbeddingProviderOption,
   RagFileUploadOnlyEvent,
@@ -46,15 +50,56 @@ export type {
   SttPipelineResult,
 };
 
+export interface DocumentPreviewResult {
+  courseId: string;
+  filename: string;
+  sizeBytes: number;
+  totalChars: number;
+  content: string;
+  windowStartPage?: number | null;
+  windowEndPage?: number | null;
+  pdfPreviewAvailable?: boolean;
+}
+
 @Injectable({
   providedIn: 'root',
 })
 export class AiRagService {
   private http = inject(HttpClient);
   private readonly aiUrl = environment.aiServiceUrl || 'http://localhost:8000';
+  private readonly previewCache = new Map<string, DocumentPreviewResult>();
+  private readonly previewCacheMax = 30;
 
   getHealth(): Observable<AiHealthStatus> {
     return this.http.get<RawAiHealth>(`${this.aiUrl}/ai/health`).pipe(map(mapAiHealth));
+  }
+
+  getAiConfig(): Observable<{
+    defaultLlmModel: string;
+    availableLlmModels: AiLlmModelOption[];
+  }> {
+    return this.http.get<RawAiConfigResponse>(`${this.aiUrl}/ai/config`).pipe(
+      map((res) => ({
+        defaultLlmModel: res.default_llm_model,
+        availableLlmModels: res.available_llm_models || [],
+      })),
+    );
+  }
+
+  updateAiConfig(defaultLlmModel: string): Observable<{
+    defaultLlmModel: string;
+    availableLlmModels: AiLlmModelOption[];
+  }> {
+    return this.http
+      .put<RawAiConfigResponse>(`${this.aiUrl}/ai/config`, {
+        default_llm_model: defaultLlmModel,
+      })
+      .pipe(
+        map((res) => ({
+          defaultLlmModel: res.default_llm_model,
+          availableLlmModels: res.available_llm_models || [],
+        })),
+      );
   }
 
   getRagStatus(
@@ -250,6 +295,7 @@ export class AiRagService {
             };
           }
           if (event.type === HttpEventType.Response && event.body) {
+            this.invalidateDocumentPreviewCache(courseId, file.name);
             const res = event.body;
             return {
               phase: 'done',
@@ -307,6 +353,7 @@ export class AiRagService {
               return { phase: 'uploading', uploadPercent: pct };
             }
             if (event.type === HttpEventType.Response && event.body) {
+              this.invalidateDocumentPreviewCache(courseId, file.name);
               const res = event.body;
               return {
                 phase: 'uploaded',
@@ -350,16 +397,68 @@ export class AiRagService {
     return `${this.aiUrl}/ai/rag/documents/${encodeURIComponent(courseId)}/${encodeURIComponent(filename)}`;
   }
 
+  getChunkDocumentUrl(
+    courseId: string,
+    chunk: Pick<RagChunkResult, 'source' | 'pageStart'>,
+  ): string {
+    const base = this.getServerDocumentUrl(courseId, chunk.source);
+    if (chunk.source.trim().toLowerCase().endsWith('.pdf') && chunk.pageStart) {
+      return `${base}#page=${chunk.pageStart}`;
+    }
+    return base;
+  }
+
+  getDocumentPdfPreviewUrl(
+    courseId: string,
+    filename: string,
+    pageStart?: number | null,
+  ): string {
+    const lower = (filename || '').trim().toLowerCase();
+    const base = this.getServerDocumentUrl(courseId, filename);
+    let url = '';
+    if (lower.endsWith('.pdf')) {
+      url = base;
+    } else if (lower.endsWith('.docx') || lower.endsWith('.pptx')) {
+      url = `${base}/preview-pdf`;
+    } else {
+      return '';
+    }
+    return pageStart && pageStart >= 1 ? `${url}#page=${pageStart}` : url;
+  }
+
+  invalidateDocumentPreviewCache(courseId: string, filename?: string): void {
+    const normCourse = (courseId || '').trim().toUpperCase();
+    const prefix = filename ? `${normCourse}::${filename}::` : `${normCourse}::`;
+    for (const key of Array.from(this.previewCache.keys())) {
+      if (key.startsWith(prefix)) {
+        this.previewCache.delete(key);
+      }
+    }
+  }
+
   previewCourseDocument(
     courseId: string,
     filename: string,
-  ): Observable<{
-    courseId: string;
-    filename: string;
-    sizeBytes: number;
-    totalChars: number;
-    content: string;
-  }> {
+    options?: { aroundPage?: number | null; pageRadius?: number },
+  ): Observable<DocumentPreviewResult> {
+    const aroundPage =
+      options?.aroundPage && options.aroundPage >= 1 ? Math.floor(options.aroundPage) : null;
+    const pageRadius = options?.pageRadius ?? 3;
+    const cacheKey = `${(courseId || '').trim().toUpperCase()}::${filename}::${aroundPage ?? 'all'}::${aroundPage !== null ? pageRadius : 0}`;
+    const cached = this.previewCache.get(cacheKey);
+    if (cached) {
+      // Đưa lên cuối để giữ LRU đơn giản
+      this.previewCache.delete(cacheKey);
+      this.previewCache.set(cacheKey, cached);
+      return of(cached);
+    }
+
+    const params: Record<string, string> = {};
+    if (aroundPage !== null) {
+      params['around_page'] = String(aroundPage);
+      params['page_radius'] = String(pageRadius);
+    }
+
     return this.http
       .get<{
         course_id: string;
@@ -367,8 +466,12 @@ export class AiRagService {
         size_bytes: number;
         total_chars: number;
         content: string;
+        window_start_page?: number | null;
+        window_end_page?: number | null;
+        pdf_preview_available?: boolean;
       }>(
         `${this.aiUrl}/ai/rag/documents/${encodeURIComponent(courseId)}/${encodeURIComponent(filename)}/preview`,
+        { params },
       )
       .pipe(
         map((res) => ({
@@ -377,7 +480,17 @@ export class AiRagService {
           sizeBytes: res.size_bytes,
           totalChars: res.total_chars,
           content: res.content,
+          windowStartPage: res.window_start_page ?? null,
+          windowEndPage: res.window_end_page ?? null,
+          pdfPreviewAvailable: Boolean(res.pdf_preview_available),
         })),
+        tap((mapped) => {
+          this.previewCache.set(cacheKey, mapped);
+          if (this.previewCache.size > this.previewCacheMax) {
+            const oldestKey = this.previewCache.keys().next().value;
+            if (oldestKey) this.previewCache.delete(oldestKey);
+          }
+        }),
       );
   }
 
@@ -395,6 +508,7 @@ export class AiRagService {
         `${this.aiUrl}/ai/rag/documents/${encodeURIComponent(courseId)}/${encodeURIComponent(filename)}`,
       )
       .pipe(
+        tap(() => this.invalidateDocumentPreviewCache(courseId, filename)),
         map((res) => ({
           courseId: res.course_id,
           status: res.status,

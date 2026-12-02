@@ -69,7 +69,7 @@ EXTRACTION_JSON_SCHEMA = {
 }
 
 
-def _enrich_missing_with_gemini(items: list[dict]) -> None:
+def _enrich_missing_with_gemini(items: list[dict], course_id: Optional[str] = None) -> None:
     """Gọi Gemini CHỈ để bổ sung tiêu đề tóm tắt, đáp án, rubric mà file gốc không có."""
     if not has_gemini_api_key() or not items:
         return
@@ -120,8 +120,9 @@ def _enrich_missing_with_gemini(items: list[dict]) -> None:
             }
             for it in batch
         ]
+        course_hint = f" (Học phần: {course_id})" if course_id else ""
         prompt = (
-            "Bạn là giảng viên CNTT soạn tài liệu chấm thi vấn đáp. Với MỖI câu hỏi dưới đây (giữ đúng `code`):\n"
+            f"Bạn là giảng viên đại học{course_hint} soạn tài liệu chấm thi vấn đáp. Với MỖI câu hỏi dưới đây (giữ đúng `code`):\n"
             "1. `title`: tóm tắt chủ đề câu hỏi thành cụm danh từ 3-8 từ (KHÔNG chép lại nguyên câu hỏi).\n"
             "2. Nếu `need_answer` = true: viết `sample_answer` là đáp án tham chiếu chuyên môn, chính xác, "
             "trả lời ĐÚNG và ĐỦ các ý mà câu hỏi yêu cầu (dùng văn bản thuần, xuống dòng bằng `- ` cho từng ý, 80-200 từ). "
@@ -181,14 +182,39 @@ def _enrich_missing_with_gemini(items: list[dict]) -> None:
                     it["rubric_by_ai"] = True
 
 
-def _parse_word_with_gemini(blocks: list[dict]) -> Optional[List[ExtractedQuestionItem]]:
+def _split_text_chunks(text: str, max_chars: int = 35000) -> list[str]:
+    """Chia văn bản dài theo ranh giới dòng để tránh cắt cụt câu hỏi khi gọi Gemini fallback."""
+    if len(text) <= max_chars:
+        return [text]
+    chunks: list[str] = []
+    cur_lines: list[str] = []
+    cur_len = 0
+    for line in text.splitlines():
+        line_len = len(line) + 1
+        if cur_lines and cur_len + line_len > max_chars:
+            chunks.append("\n".join(cur_lines))
+            cur_lines = [line]
+            cur_len = line_len
+        else:
+            cur_lines.append(line)
+            cur_len += line_len
+    if cur_lines:
+        chunks.append("\n".join(cur_lines))
+    return chunks
+
+
+def _parse_word_with_gemini(
+    blocks: list[dict],
+    course_id: Optional[str] = None,
+) -> Optional[List[ExtractedQuestionItem]]:
     """Phương án dự phòng: khi parser cấu trúc không nhận ra câu hỏi nào, nhờ Gemini bóc tách toàn bộ."""
     full_text = _blocks_to_text(blocks)
     if not has_gemini_api_key() or not full_text.strip():
         return None
 
-    system_prompt = """
-BẠN LÀ CHUYÊN GIA BÓC TÁCH ĐỀ THI VẤN ĐÁP. QUY TẮC BẮT BUỘC:
+    course_line = f"\nHọc phần: {course_id}\n" if course_id else "\n"
+    system_prompt = f"""
+BẠN LÀ CHUYÊN GIA BÓC TÁCH ĐỀ THI VẤN ĐÁP.{course_line}QUY TẮC BẮT BUỘC:
 1. Mỗi câu hỏi gồm 3 vùng tách biệt:
    - `content`: CHỈ nguyên văn câu hỏi phát vấn (kể cả các ý a, b, c / gạch đầu dòng thuộc câu hỏi).
    - `sample_answer`: phần "Đáp án / Gợi ý / Trả lời / Hướng dẫn giải" trong tài liệu (nguyên văn).
@@ -201,44 +227,47 @@ BẠN LÀ CHUYÊN GIA BÓC TÁCH ĐỀ THI VẤN ĐÁP. QUY TẮC BẮT BUỘC:
 5. Không bịa câu hỏi không có trong tài liệu. `title` là cụm tóm tắt 3-8 từ.
 6. Mọi trường chuỗi chỉ xuất VĂN BẢN THUẦN (plain text), TUYỆT ĐỐI KHÔNG dùng thẻ HTML như `<ul>`, `<li>`, `<p>`, `<br>`, `<b>`.
 """
-    try:
-        response = run_with_gemini_client(
-            lambda client: client.models.generate_content(
-                model=settings.default_llm_model or "gemini-2.5-flash",
-                contents=f"{system_prompt}\n\nTÀI LIỆU:\n===================\n{full_text[:40000]}",
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=EXTRACTION_JSON_SCHEMA,
-                    temperature=0.1,
-                ),
-            )
-        )
-        parsed = json.loads((response.text or "").strip())
-    except Exception as e:
-        print(f"[AI-SERVICE] Loi khi goi Gemini (fallback): {e}", flush=True)
-        return None
-
     items: list[dict] = []
-    for i, q in enumerate(parsed.get("questions", [])):
-        content = _clean_html_to_text(q.get("content") or "")
-        if not content:
+    for chunk in _split_text_chunks(full_text, max_chars=35000):
+        try:
+            response = run_with_gemini_client(
+                lambda client, c=chunk: client.models.generate_content(
+                    model=settings.default_llm_model or "gemini-2.5-flash",
+                    contents=f"{system_prompt}\n\nTÀI LIỆU:\n===================\n{c}",
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=EXTRACTION_JSON_SCHEMA,
+                        temperature=0.1,
+                    ),
+                )
+            )
+            parsed = json.loads((response.text or "").strip())
+        except Exception as e:
+            print(f"[AI-SERVICE] Loi khi goi Gemini (fallback): {e}", flush=True)
             continue
-        items.append({
-            "code": str(q.get("code") or f"Q{i + 1}"),
-            "topic": _clean_html_to_text(q.get("topic") or "Kiến thức chuyên ngành") or "Kiến thức chuyên ngành",
-            "content": content,
-            "sample_answer": _clean_html_to_text(q.get("sample_answer") or ""),
-            "criteria": [
-                {
-                    "name": _clean_html_to_text(c.get("name")),
-                    "description": _clean_html_to_text(c.get("description", "")),
-                    "max_score": float(c.get("max_score") or 0),
-                }
-                for c in q.get("criteria", [])
-                if _clean_html_to_text(c.get("name"))
-            ],
-            "parent_code": q.get("parent_code") or None,
-            "is_followup": bool(q.get("is_followup", False)),
-            "ai_title": _clean_html_to_text(q.get("title") or "") or None,
-        })
+
+        for q in parsed.get("questions", []):
+            content = _clean_html_to_text(q.get("content") or "")
+            if not content:
+                continue
+            items.append({
+                "code": str(q.get("code") or f"Q{len(items) + 1}"),
+                "topic": _clean_html_to_text(q.get("topic") or "Kiến thức chuyên ngành") or "Kiến thức chuyên ngành",
+                "content": content,
+                "sample_answer": _clean_html_to_text(q.get("sample_answer") or ""),
+                "difficulty": q.get("difficulty") or None,
+                "time_limit_seconds": q.get("time_limit_seconds") or None,
+                "criteria": [
+                    {
+                        "name": _clean_html_to_text(c.get("name")),
+                        "description": _clean_html_to_text(c.get("description", "")),
+                        "max_score": float(c.get("max_score") or 0),
+                    }
+                    for c in q.get("criteria", [])
+                    if _clean_html_to_text(c.get("name"))
+                ],
+                "parent_code": q.get("parent_code") or None,
+                "is_followup": bool(q.get("is_followup", False)),
+                "ai_title": _clean_html_to_text(q.get("title") or "") or None,
+            })
     return _items_to_questions(items) if items else None

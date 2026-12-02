@@ -8,11 +8,20 @@ import { Course, Question, RagChunkResult } from '../../../shared/models';
 import { ToastService } from '../../../core/services/toast.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
+import { isPdfSource } from '../../../shared/utils/rag-highlight.util';
+import { RagHighlightedTextComponent } from '../../../shared/components/rag-highlighted-text/rag-highlighted-text.component';
+import { RagChunkPreviewModalComponent } from '../course-documents/rag-chunk-preview-modal/rag-chunk-preview-modal.component';
 
 @Component({
   selector: 'app-question-editor',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    RouterModule,
+    RagHighlightedTextComponent,
+    RagChunkPreviewModalComponent,
+  ],
   templateUrl: './question-editor.component.html',
   styleUrl: './question-editor.component.css',
 })
@@ -46,6 +55,8 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   private aiTimerId: ReturnType<typeof setInterval> | null = null;
   ragReferences: RagChunkResult[] = [];
   selectedRagChunkIds = new Set<string>();
+  showRagReferences = true;
+  inspectingChunk: RagChunkResult | null = null;
   ragSuggestModel = '';
   ragSuggestEmbeddingModel = '';
   ragSuggestRerankerModel = '';
@@ -60,6 +71,26 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
 
   get selectedRagCount(): number {
     return this.ragReferences.filter((r) => this.selectedRagChunkIds.has(r.chunkId)).length;
+  }
+
+  toggleRagReferences(): void {
+    this.showRagReferences = !this.showRagReferences;
+  }
+
+  isPdfChunk(chunk: RagChunkResult): boolean {
+    return isPdfSource(chunk.source);
+  }
+
+  getChunkDocumentUrl(chunk: RagChunkResult): string {
+    return this.aiRagService.getChunkDocumentUrl(this.selectedCourseCode, chunk);
+  }
+
+  openChunkPreview(chunk: RagChunkResult): void {
+    this.inspectingChunk = chunk;
+  }
+
+  closeChunkPreview(): void {
+    this.inspectingChunk = null;
   }
 
   get aiRunningStepText(): string {
@@ -198,11 +229,15 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
           this.ragSuggestNotice = res.notice;
           this.answerReviewStatus = 'ai_draft';
           this.approvedAt = '';
-          this.toastService.info(
-            this.ragReferences.length > 0
-              ? `AI đã khởi tạo bản nháp từ ${this.selectedRagCount} đoạn giáo trình RAG. Giảng viên vui lòng rà soát và duyệt.`
-              : 'AI đã khởi tạo bản nháp đáp án (chưa có giáo trình RAG cho môn này). Giảng viên vui lòng rà soát và duyệt.',
-          );
+          if (res.warnings && res.warnings.length > 0) {
+            this.toastService.warning(res.warnings.join(' | '));
+          } else {
+            this.toastService.info(
+              this.ragReferences.length > 0
+                ? `AI đã khởi tạo bản nháp từ ${this.selectedRagCount} đoạn giáo trình RAG. Giảng viên vui lòng rà soát và duyệt.`
+                : 'AI đã khởi tạo bản nháp đáp án (chưa có giáo trình RAG cho môn này). Giảng viên vui lòng rà soát và duyệt.',
+            );
+          }
         },
         error: () => {
           this.isSuggestingAnswer = false;

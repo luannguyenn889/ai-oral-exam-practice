@@ -64,6 +64,16 @@ export interface RagIndexJobStatus {
 
 // --- Raw API DTOs from Python AI Service ---
 
+export interface AiLlmModelOption {
+  id: string;
+  label: string;
+}
+
+export interface RawAiConfigResponse {
+  default_llm_model: string;
+  available_llm_models: AiLlmModelOption[];
+}
+
 export interface RawAiHealth {
   status: string;
   service: string;
@@ -116,6 +126,9 @@ export interface RawRagChunkItem {
   rrf_score: number;
   rerank_score?: number | null;
   method: string;
+  page_start?: number | null;
+  page_end?: number | null;
+  matched_terms?: string[];
 }
 
 export interface RawRagSearchResponse {
@@ -173,6 +186,7 @@ export interface RawSuggestAnswerResponse {
   llm_model: string;
   status: 'ai_draft';
   notice: string;
+  warnings?: string[];
 }
 
 export interface RawEvaluationResponse {

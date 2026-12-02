@@ -34,9 +34,12 @@ async def extract_questions_from_document(
     if len(file_bytes) == 0:
         raise HTTPException(status_code=400, detail="File tải lên rỗng.")
 
-    return question_extractor_service.extract_questions_from_file(
-        file_bytes=file_bytes,
-        file_name=file.filename,
-        course_id=course_id,
-    )
+    try:
+        return question_extractor_service.extract_questions_from_file(
+            file_bytes=file_bytes,
+            file_name=file.filename,
+            course_id=course_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 

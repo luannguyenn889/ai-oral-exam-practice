@@ -66,6 +66,7 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
   previewLoading = false;
   previewContent = '';
   previewTotalChars = 0;
+  previewPdfUrl = '';
   deletingFile: string | null = null;
 
   // Cấu hình RAG theo học phần
@@ -421,16 +422,26 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
     this.previewLoading = true;
     this.previewContent = '';
     this.previewTotalChars = 0;
+    this.previewPdfUrl = fileName.trim().toLowerCase().endsWith('.pdf')
+      ? this.aiRagService.getDocumentPdfPreviewUrl(this.ragCourseCode, fileName)
+      : '';
 
     this.aiRagService.previewCourseDocument(this.ragCourseCode, fileName).subscribe({
       next: (res) => {
         this.previewContent = res.content;
         this.previewTotalChars = res.totalChars;
+        if (res.pdfPreviewAvailable) {
+          this.previewPdfUrl = this.aiRagService.getDocumentPdfPreviewUrl(
+            this.ragCourseCode,
+            fileName,
+          );
+        }
         this.previewLoading = false;
       },
       error: (err) => {
         this.previewLoading = false;
         this.previewingFile = null;
+        this.previewPdfUrl = '';
         this.toast.error(err?.error?.detail || 'Không thể đọc nội dung tài liệu từ Server.');
       },
     });
@@ -441,6 +452,7 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
     this.previewLoading = false;
     this.previewContent = '';
     this.previewTotalChars = 0;
+    this.previewPdfUrl = '';
   }
 
   deleteDocument(fileName: string): void {

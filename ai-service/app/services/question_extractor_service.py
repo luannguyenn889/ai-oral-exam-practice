@@ -44,12 +44,16 @@ from app.services.extractor.word_parser import (
 )
 
 
-def _parse_word_document(file_bytes: bytes, filename: str) -> List[ExtractedQuestionItem]:
+def _parse_word_document(
+    file_bytes: bytes,
+    filename: str,
+    course_id: Optional[str] = None,
+) -> List[ExtractedQuestionItem]:
     blocks = _read_document_blocks(file_bytes, filename)
     items = _structure_parse(blocks)
     if not items:
-        return _parse_word_with_gemini(blocks) or []
-    _enrich_missing_with_gemini(items)
+        return _parse_word_with_gemini(blocks, course_id=course_id) or []
+    _enrich_missing_with_gemini(items, course_id=course_id)
     return _items_to_questions(items)
 
 
@@ -63,7 +67,7 @@ def extract_questions_from_file(
     if lower_fn.endswith((".xlsx", ".xls")):
         questions = _parse_excel(file_bytes)
     else:
-        questions = _parse_word_document(file_bytes, file_name)
+        questions = _parse_word_document(file_bytes, file_name, course_id=course_id)
 
     existing_codes = {q.code.strip().upper() for q in questions if q.code}
     valid_count = 0

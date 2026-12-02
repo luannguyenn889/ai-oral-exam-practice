@@ -86,3 +86,65 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+AVAILABLE_LLM_MODELS: list[dict[str, str]] = [
+    {
+        "id": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite (Khuyên dùng · Quota cao, nhanh)",
+    },
+    {
+        "id": "gemini-3.5-flash",
+        "label": "Gemini 3.5 Flash (Cân bằng chất lượng & tốc độ)",
+    },
+    {
+        "id": "gemini-2.5-flash",
+        "label": "Gemini 2.5 Flash (Free Tier 20 req/ngày)",
+    },
+    {
+        "id": "gemini-2.5-pro",
+        "label": "Gemini 2.5 Pro (Suy luận chuyên sâu)",
+    },
+    {
+        "id": "gemini-flash-lite-latest",
+        "label": "Gemini Flash-Lite Latest (Tự động bản mới nhất)",
+    },
+    {
+        "id": "gemma3:4b",
+        "label": "Ollama Local (gemma3:4b)",
+    },
+    {
+        "id": "mock",
+        "label": "Mock (Chế độ giả lập không gọi LLM)",
+    },
+]
+
+
+def persist_default_llm_model(model_name: str) -> str:
+    """Cập nhật `default_llm_model` ngay lập tức trong bộ nhớ và lưu vào file `.env`."""
+    cleaned = (model_name or "").strip()
+    if not cleaned:
+        raise ValueError("Tên mô hình LLM không được để trống.")
+    if len(cleaned) > 100:
+        raise ValueError("Tên mô hình LLM quá dài (tối đa 100 ký tự).")
+
+    settings.default_llm_model = cleaned
+    os.environ["DEFAULT_LLM_MODEL"] = cleaned
+
+    if ENV_FILE_PATH.exists():
+        lines = ENV_FILE_PATH.read_text(encoding="utf-8").splitlines()
+    else:
+        lines = []
+
+    updated = False
+    new_lines: list[str] = []
+    for line in lines:
+        if line.strip().startswith("DEFAULT_LLM_MODEL="):
+            new_lines.append(f"DEFAULT_LLM_MODEL={cleaned}")
+            updated = True
+        else:
+            new_lines.append(line)
+    if not updated:
+        new_lines.append(f"DEFAULT_LLM_MODEL={cleaned}")
+
+    ENV_FILE_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    return cleaned
+

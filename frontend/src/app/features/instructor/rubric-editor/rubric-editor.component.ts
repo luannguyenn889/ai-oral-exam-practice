@@ -8,6 +8,9 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { Course, Question, RagChunkResult, Rubric, RubricCriterion } from '../../../shared/models';
 import { ToastService } from '../../../core/services/toast.service';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
+import { isPdfSource } from '../../../shared/utils/rag-highlight.util';
+import { RagHighlightedTextComponent } from '../../../shared/components/rag-highlighted-text/rag-highlighted-text.component';
+import { RagChunkPreviewModalComponent } from '../course-documents/rag-chunk-preview-modal/rag-chunk-preview-modal.component';
 
 interface RubricDraft {
   criteria: RubricCriterion[];
@@ -18,7 +21,13 @@ interface RubricDraft {
 @Component({
   selector: 'app-rubric-editor',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    RouterModule,
+    RagHighlightedTextComponent,
+    RagChunkPreviewModalComponent,
+  ],
   templateUrl: './rubric-editor.component.html',
   styleUrl: './rubric-editor.component.css',
 })
@@ -44,11 +53,28 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
   rubricApprovedAt = '';
   ragReferences: RagChunkResult[] = [];
   showRagReferences = false;
+  inspectingChunk: RagChunkResult | null = null;
 
   get ragCourseCode(): string {
     const cid = this.question?.courseId || '';
     const found = this.courses.find((c) => c.id === cid || c.code === cid);
     return (found?.code || cid || 'IT2030').trim().toUpperCase();
+  }
+
+  isPdfChunk(chunk: RagChunkResult): boolean {
+    return isPdfSource(chunk.source);
+  }
+
+  getChunkDocumentUrl(chunk: RagChunkResult): string {
+    return this.aiRagService.getChunkDocumentUrl(this.ragCourseCode, chunk);
+  }
+
+  openChunkPreview(chunk: RagChunkResult): void {
+    this.inspectingChunk = chunk;
+  }
+
+  closeChunkPreview(): void {
+    this.inspectingChunk = null;
   }
 
   criteria: RubricCriterion[] = [];
@@ -348,7 +374,9 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
           const suggested = res.suggestedCriteria || [];
           if (suggested.length === 0) {
             this.toastService.warning(
-              'AI chưa trả về tiêu chí Rubric phù hợp. Vui lòng thử lại hoặc dùng mẫu nhanh.',
+              res.warnings && res.warnings.length > 0
+                ? res.warnings.join(' | ')
+                : 'AI chưa trả về tiêu chí Rubric phù hợp. Vui lòng thử lại hoặc dùng mẫu nhanh.',
             );
             return;
           }
@@ -362,9 +390,13 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
           this.rubricReviewStatus = 'ai_draft';
           this.rubricApprovedAt = '';
           this.onRubricChange();
-          this.toastService.info(
-            `AI đã đề xuất ${this.criteria.length} tiêu chí thang 10.0đ dựa trên Đáp án mẫu & giáo trình RAG. Giảng viên vui lòng rà soát và duyệt.`,
-          );
+          if (res.warnings && res.warnings.length > 0) {
+            this.toastService.warning(res.warnings.join(' | '));
+          } else {
+            this.toastService.info(
+              `AI đã đề xuất ${this.criteria.length} tiêu chí thang 10.0đ dựa trên Đáp án mẫu & giáo trình RAG. Giảng viên vui lòng rà soát và duyệt.`,
+            );
+          }
         },
         error: () => {
           this.isSuggestingRubric = false;

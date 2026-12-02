@@ -132,6 +132,8 @@ def is_plausible_heading_line(line: str) -> bool:
         return False
     if s.startswith(("|", "//", "/*", "#!", "{", "[")) or s.endswith(("?", ";", ",", "{", "}", "=")):
         return False
+    if s.endswith(".") and not s.startswith("#") and (s == s.lower() or len(s.split()) <= 1):
+        return False
     if "=>" in s or _COMMA_PAGE_NUM_RE.search(s):
         return False
     if not s.startswith("#") and _FALSE_HEADING_META_RE.search(s):

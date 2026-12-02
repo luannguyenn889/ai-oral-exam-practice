@@ -74,6 +74,47 @@
             {{ health.geminiKeyConfigured ? 'Đã cấu hình (.env)' : 'Chưa cấu hình' }}
           </span>
         </div>
+
+        <div class="admin-llm-form">
+          <label class="admin-llm-label" for="admin-llm-select">Đổi mô hình LLM hệ thống:</label>
+          <select
+            id="admin-llm-select"
+            class="admin-select"
+            [(ngModel)]="selectedLlmModel"
+            [disabled]="savingLlmConfig"
+          >
+            @for (opt of availableLlmModels; track opt.id) {
+              <option [value]="opt.id">{{ opt.label }}</option>
+            }
+            <option value="__custom__">Khác (nhập tên model thủ công)...</option>
+          </select>
+
+          @if (selectedLlmModel === '__custom__') {
+            <input
+              type="text"
+              class="admin-input"
+              [(ngModel)]="customLlmModel"
+              placeholder="Ví dụ: gemini-3.5-flash-lite"
+              [disabled]="savingLlmConfig"
+            />
+          }
+
+          <div class="admin-llm-actions">
+            <button
+              type="button"
+              class="btn btn--primary btn--sm"
+              (click)="saveLlmModelConfig()"
+              [disabled]="
+                savingLlmConfig ||
+                !effectiveSelectedLlmModel ||
+                effectiveSelectedLlmModel === health.defaultLlmModel
+              "
+            >
+              <span class="material-symbols-outlined">save</span>
+              {{ savingLlmConfig ? 'Đang lưu...' : 'Áp dụng mô hình' }}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div class="card admin-stat-card">

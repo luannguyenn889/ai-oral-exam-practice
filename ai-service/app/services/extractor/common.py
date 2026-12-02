@@ -16,7 +16,15 @@ from app.schemas.question_import_schema import (
     RubricCriterionItem,
 )
 
-_HTML_TAG_CHECK_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[^>]*)?/?>")
+_HTML_TAG_NAMES = (
+    r"a|abbr|article|aside|b|blockquote|br|caption|code|col|colgroup|dd|del|div|dl|dt|"
+    r"em|figcaption|figure|footer|h[1-6]|header|hr|i|img|ins|li|main|mark|nav|ol|p|pre|"
+    r"s|section|small|span|strong|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul"
+)
+_HTML_TAG_CHECK_RE = re.compile(
+    rf"</?(?:{_HTML_TAG_NAMES})(?:\s+[^>]*)?/?>",
+    re.IGNORECASE,
+)
 _HTML_LI_OPEN_RE = re.compile(r"<li\b[^>]*>", re.IGNORECASE)
 _HTML_BLOCK_BREAK_RE = re.compile(
     r"</?(?:ul|ol|p|div|section|article|blockquote|tr|h[1-6])\b[^>]*>|<br\s*/?>",
@@ -98,14 +106,18 @@ def _extract_score(text: str) -> Optional[float]:
             return round(pct / 10.0, 2)
     m = _TRAILING_SCORE_RE.search(text)
     if m:
-        return _to_float(m.group(1))
+        val = _to_float(m.group(1))
+        if 0 < val <= 10:
+            return val
     return None
 
 
 def _strip_score(text: str) -> str:
     cleaned = _SCORE_RE.sub("", text)
     cleaned = _PERCENT_SCORE_RE.sub("", cleaned)
-    cleaned = _TRAILING_SCORE_RE.sub("", cleaned)
+    m = _TRAILING_SCORE_RE.search(cleaned)
+    if m and 0 < _to_float(m.group(1)) <= 10:
+        cleaned = cleaned[: m.start()]
     cleaned = re.sub(r"\(\s*\)|\[\s*\]", "", cleaned)
     return cleaned.strip(" \t:;,-–|()[]")
 
@@ -133,8 +145,26 @@ def _reconcile_parent_child_criteria(raw_criteria: list[dict]) -> list[dict]:
     """Làm phẳng tiêu chí cha - con và tự động phát hiện tiêu chí cha khi tổng điểm các ý con kế tiếp bằng điểm cha."""
     flattened: list[dict] = []
     for c in raw_criteria:
-        if c.get("children"):
-            flattened.extend(c["children"])
+        children = c.get("children") or []
+        if children:
+            has_child_scores = any((ch.get("max_score") or 0) > 0 for ch in children)
+            if has_child_scores or not (c.get("max_score") and c["max_score"] > 0):
+                flattened.extend(children)
+            else:
+                parent_copy = dict(c)
+                parent_copy.pop("children", None)
+                child_notes = "; ".join(
+                    ch.get("description") or ch.get("name") or ""
+                    for ch in children
+                    if ch.get("description") or ch.get("name")
+                )
+                if child_notes:
+                    base_desc = (parent_copy.get("description") or "").strip()
+                    if base_desc and base_desc.lower() != (parent_copy.get("name") or "").strip().lower():
+                        parent_copy["description"] = f"{base_desc} ({child_notes})"
+                    else:
+                        parent_copy["description"] = child_notes
+                flattened.append(parent_copy)
         else:
             flattened.append(dict(c))
 
@@ -204,9 +234,9 @@ def _normalize_criteria(raw: list[dict]) -> List[RubricCriterionItem]:
 
 
 def _generate_tailored_criteria(question_text: str) -> List[RubricCriterionItem]:
-    """Tự động sinh tiêu chí Rubric chuẩn 10.0đ bám sát vào nội dung của chính câu hỏi."""
+    """Tự động sinh tiêu chí Rubric chuẩn 10.0đ bám sát vào nội dung của chính câu hỏi (đa ngành)."""
     q_lower = question_text.lower()
-    if "so sánh" in q_lower or "phân biệt" in q_lower:
+    if any(k in q_lower for k in ("so sánh", "phân biệt", "compare", "contrast", "differentiate")):
         return [
             RubricCriterionItem(
                 name="Khái niệm & Bản chất các đối tượng",
@@ -224,16 +254,16 @@ def _generate_tailored_criteria(question_text: str) -> List[RubricCriterionItem]
                 max_score=2.0,
             ),
         ]
-    if "quy trình" in q_lower or "mô hình" in q_lower or "giai đoạn" in q_lower or "hoạt động" in q_lower:
+    if any(k in q_lower for k in ("quy trình", "mô hình", "giai đoạn", "hoạt động", "process", "model", "stage", "workflow")):
         return [
             RubricCriterionItem(
-                name="Các giai đoạn / Hoạt động trọng tâm",
+                name="Các giai đoạn / Thành phần trọng tâm",
                 description="Nêu đầy đủ và đúng trình tự các bước/giai đoạn của quy trình hoặc mô hình (4.0đ)",
                 max_score=4.0,
             ),
             RubricCriterionItem(
                 name="Nội dung chi tiết & Ý nghĩa từng bước",
-                description="Giải thích rõ mục tiêu, đầu vào/đầu ra và vai trò của từng giai đoạn (4.0đ)",
+                description="Giải thích rõ mục tiêu, cơ chế vận hành và vai trò của từng giai đoạn (4.0đ)",
                 max_score=4.0,
             ),
             RubricCriterionItem(
@@ -242,16 +272,16 @@ def _generate_tailored_criteria(question_text: str) -> List[RubricCriterionItem]
                 max_score=2.0,
             ),
         ]
-    if "ví dụ" in q_lower or "tái cấu trúc" in q_lower or "bài tập" in q_lower or "thiết kế" in q_lower:
+    if any(k in q_lower for k in ("ví dụ", "bài tập", "tình huống", "vận dụng", "thiết kế", "giải pháp", "example", "case", "design", "solve")):
         return [
             RubricCriterionItem(
                 name="Cơ sở lý thuyết & Nguyên lý áp dụng",
-                description="Nắm vững định nghĩa, cơ chế và yêu cầu kỹ thuật liên quan (3.0đ)",
+                description="Nắm vững định nghĩa, cơ chế và yêu cầu chuyên môn liên quan (3.0đ)",
                 max_score=3.0,
             ),
             RubricCriterionItem(
                 name="Giải pháp thực thi & Minh họa cụ thể",
-                description="Đưa ra tình huống thực tế, phân tích giải pháp hoặc mã nguồn hợp lý (5.0đ)",
+                description="Đưa ra tình huống thực tế, phân tích giải pháp hoặc lập luận vận dụng hợp lý (5.0đ)",
                 max_score=5.0,
             ),
             RubricCriterionItem(
@@ -282,28 +312,28 @@ def _generate_tailored_criteria(question_text: str) -> List[RubricCriterionItem]
 def _generate_tailored_sample_answer(question_text: str) -> str:
     """Tạo dàn ý đáp án tham chiếu chuẩn học thuật khi tài liệu chưa có sẵn phần trả lời mẫu."""
     q_lower = question_text.lower()
-    if "so sánh" in q_lower or "phân biệt" in q_lower:
+    if any(k in q_lower for k in ("so sánh", "phân biệt", "compare", "contrast", "differentiate")):
         return (
             "- Nêu khái niệm và bản chất cốt lõi của từng đối tượng được đề cập.\n"
             "- Phân tích các tiêu chí khác biệt trọng tâm (cơ chế hoạt động, phạm vi áp dụng, ưu và nhược điểm).\n"
             "- Đưa ra ví dụ thực tế minh họa hoàn cảnh lựa chọn phù hợp cho từng trường hợp."
         )
-    if "quy trình" in q_lower or "mô hình" in q_lower or "giai đoạn" in q_lower or "hoạt động" in q_lower:
+    if any(k in q_lower for k in ("quy trình", "mô hình", "giai đoạn", "hoạt động", "process", "model", "stage", "workflow")):
         return (
             "- Trình bày tổng quan mục đích và nguyên lý chung của quy trình / mô hình.\n"
-            "- Nêu đầy đủ các giai đoạn / hoạt động chính theo đúng trình tự cùng đầu vào và đầu ra của mỗi bước.\n"
-            "- Đánh giá ưu nhược điểm và phạm vi áp dụng thực tế trong dự án phần mềm."
+            "- Nêu đầy đủ các giai đoạn / thành phần chính theo đúng trình tự cùng đầu vào và kết quả của mỗi bước.\n"
+            "- Đánh giá ưu nhược điểm và phạm vi áp dụng trong thực tiễn chuyên môn."
         )
     return (
         "- Trình bày chính xác định nghĩa, khái niệm và các thuật ngữ chuyên môn trọng tâm.\n"
-        "- Phân tích chi tiết các đặc điểm, thành phần cấu thành hoặc cơ chế hoạt động cốt lõi.\n"
+        "- Phân tích chi tiết các đặc điểm, thành phần cấu thành hoặc cơ chế vận hành cốt lõi.\n"
         "- Liên hệ thực tiễn kèm ví dụ minh họa cụ thể và đánh giá ưu / nhược điểm khi áp dụng."
     )
 
 
 def _make_title(content: str) -> str:
     first = content.splitlines()[0].strip()
-    first = re.sub(r"^(?:hãy\s+)", "", first, flags=re.IGNORECASE)
+    first = re.sub(r"^(?:hãy|please)\s+", "", first, flags=re.IGNORECASE)
     if len(first) <= 95:
         title = first
     else:
@@ -314,9 +344,45 @@ def _make_title(content: str) -> str:
 
 def _guess_difficulty(content: str) -> str:
     p = content.lower()
-    if any(k in p for k in ["so sánh", "phân biệt", "đánh giá", "thiết kế", "xây dựng", "tái cấu trúc", "ví dụ", "viết use case"]):
+    if any(
+        k in p
+        for k in (
+            "so sánh",
+            "phân biệt",
+            "đánh giá",
+            "thiết kế",
+            "xây dựng",
+            "chứng minh",
+            "biện luận",
+            "đề xuất",
+            "vận dụng",
+            "tình huống",
+            "ví dụ",
+            "compare",
+            "contrast",
+            "evaluate",
+            "design",
+            "analyze",
+            "analyse",
+            "justify",
+            "propose",
+        )
+    ):
         return "hard"
-    if any(k in p for k in ["là gì", "định nghĩa", "kể tên", "liệt kê", "nêu "]):
+    if any(
+        k in p
+        for k in (
+            "là gì",
+            "định nghĩa",
+            "kể tên",
+            "liệt kê",
+            "nêu ",
+            "what is",
+            "define",
+            "list ",
+            "name ",
+        )
+    ):
         return "easy"
     return "medium"
 
@@ -351,6 +417,19 @@ def _items_to_questions(items: list[dict]) -> List[ExtractedQuestionItem]:
             tags.append("Đáp án do AI soạn")
         if it.get("rubric_by_ai") or not it["criteria"]:
             tags.append("Rubric do AI đề xuất")
+        difficulty = (
+            _normalize_difficulty(it.get("difficulty"))
+            if it.get("difficulty")
+            else _guess_difficulty(content)
+        )
+        raw_time = it.get("time_limit_seconds")
+        try:
+            time_limit = int(raw_time) if raw_time else 180
+        except (TypeError, ValueError):
+            time_limit = 180
+        if time_limit <= 0:
+            time_limit = 180
+
         questions.append(
             ExtractedQuestionItem(
                 temp_id=f"doc-{idx + 1}",
@@ -359,8 +438,8 @@ def _items_to_questions(items: list[dict]) -> List[ExtractedQuestionItem]:
                 title=it.get("ai_title") or _make_title(content),
                 content=content,
                 sample_answer=sample_answer,
-                difficulty=_guess_difficulty(content),
-                time_limit_seconds=180,
+                difficulty=difficulty,
+                time_limit_seconds=time_limit,
                 parent_code=it["parent_code"],
                 is_followup=it["is_followup"],
                 tags=tags,
