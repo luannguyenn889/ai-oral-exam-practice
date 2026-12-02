@@ -169,8 +169,11 @@ export interface RawCourseRagConfigResponse {
   reranker_model: string;
 }
 
+export type AnswerStyleOption = 'short' | 'presentation' | 'detailed';
+
 export interface RawSuggestAnswerResponse {
   course_id: string;
+  answer_style?: AnswerStyleOption;
   sample_answer: string;
   suggested_criteria: {
     name: string;
@@ -199,6 +202,18 @@ export interface RawEvaluationResponse {
     max_score: number;
     evidence: string;
     missing_or_incorrect: string[];
+    error_citations?: {
+      error_type: 'incorrect' | 'missing';
+      student_claim: string;
+      correction: string;
+      ref_index?: number | null;
+      chunk_id?: string | null;
+      source: string;
+      section_title?: string;
+      page_start?: number | null;
+      page_end?: number | null;
+      evidence_quote: string;
+    }[];
     feedback: string;
   }[];
   strengths: string[];
@@ -209,6 +224,9 @@ export interface RawEvaluationResponse {
   rag_references: {
     chunk_id: string;
     source: string;
+    section_title?: string;
+    page_start?: number | null;
+    page_end?: number | null;
     retrieved_by: string;
     dense_sim?: number | null;
     rrf_score: number;
@@ -219,4 +237,34 @@ export interface RawEvaluationResponse {
     embedding_model: string;
     processing_time_ms: number;
   };
+}
+
+
+export interface RawQuestionGenerateResponse {
+  file_name: string;
+  total_detected: number;
+  valid_count: number;
+  error_count: number;
+  warning_count: number;
+  questions: {
+    temp_id: string;
+    code: string;
+    topic: string;
+    title: string;
+    content: string;
+    sample_answer: string;
+    difficulty: 'easy' | 'medium' | 'hard';
+    time_limit_seconds: number;
+    parent_code?: string | null;
+    is_followup?: boolean;
+    tags?: string[];
+    criteria?: { name: string; description: string; max_score: number }[];
+    total_score: number;
+    status: 'valid' | 'warning' | 'error';
+    errors?: string[];
+    warnings?: string[];
+    ai_generated_answer?: boolean;
+    ai_generated_rubric?: boolean;
+    source_citations?: string[];
+  }[];
 }

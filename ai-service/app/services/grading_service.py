@@ -25,6 +25,7 @@ from google.genai import types
 from app.config import settings
 from app.schemas.eval_schema import (
     CriterionEvaluation,
+    ErrorCitation,
     EvaluationMetadata,
     EvaluationRequest,
     EvaluationResponse,
@@ -32,90 +33,12 @@ from app.schemas.eval_schema import (
 )
 from app.services import rag_service, stt_service
 from app.services.gemini_client import run_with_gemini_client
-
-# Schema JSON kết hợp giữa bộ prompt gốc của speed-to-text-demo (score, summary, strengths, weaknesses, improvement)
-# và bảng điểm chi tiết từng tiêu chí Rubric (criteria) của hệ thống AI Oral Exam Practice.
-GEMINI_RUBRIC_EVALUATION_SCHEMA = {
-    "type": "OBJECT",
-    "properties": {
-        "score": {"type": "NUMBER", "description": "Điểm số đánh giá trên thang 10"},
-        "summary": {
-            "type": "STRING",
-            "description": "Nhận xét chung chi tiết về tính logic, độ chính xác kiến thức và cách diễn đạt",
-        },
-        "criteria": {
-            "type": "ARRAY",
-            "description": "Kết quả chấm điểm chi tiết cho từng tiêu chí trong Rubric",
-            "items": {
-                "type": "OBJECT",
-                "properties": {
-                    "criterion_id": {
-                        "type": "STRING",
-                        "description": "Mã tiêu chí (giữ nguyên từ danh sách Rubric đầu vào)",
-                    },
-                    "score": {
-                        "type": "NUMBER",
-                        "description": "Điểm đạt được của tiêu chí này (không vượt quá max_score)",
-                    },
-                    "evidence": {
-                        "type": "STRING",
-                        "description": "Câu hoặc cụm từ trích nguyên văn từ câu trả lời của sinh viên làm bằng chứng",
-                    },
-                    "missing_or_incorrect": {
-                        "type": "ARRAY",
-                        "items": {"type": "STRING"},
-                        "description": "Danh sách các ý còn thiếu hoặc trả lời sai ở tiêu chí này",
-                    },
-                    "feedback": {
-                        "type": "STRING",
-                        "description": "Nhận xét ngắn gọn cho tiêu chí này",
-                    },
-                },
-                "required": [
-                    "criterion_id",
-                    "score",
-                    "evidence",
-                    "missing_or_incorrect",
-                    "feedback",
-                ],
-            },
-        },
-        "strengths": {
-            "type": "ARRAY",
-            "items": {"type": "STRING"},
-            "description": "Danh sách 3 điểm mạnh cụ thể",
-        },
-        "weaknesses": {
-            "type": "ARRAY",
-            "items": {"type": "STRING"},
-            "description": "Danh sách 3 điểm yếu hoặc thiếu sót cụ thể so với giáo trình/tài liệu chuẩn",
-        },
-        "improvements": {
-            "type": "ARRAY",
-            "items": {"type": "STRING"},
-            "description": "Danh sách 2-3 gợi ý cải thiện để sinh viên đạt điểm tốt hơn",
-        },
-        "uncertainty_notes": {
-            "type": "ARRAY",
-            "items": {"type": "STRING"},
-            "description": "Ghi chú nếu câu trả lời mơ hồ hoặc cần giảng viên xem lại",
-        },
-        "needs_human_review": {
-            "type": "BOOLEAN",
-            "description": "True nếu câu trả lời quá mơ hồ hoặc có mâu thuẫn cần giảng viên chấm lại",
-        },
-    },
-    "required": [
-        "score",
-        "summary",
-        "criteria",
-        "strengths",
-        "weaknesses",
-        "improvements",
-        "uncertainty_notes",
-        "needs_human_review",
-    ],
-}
+from app.services.grading_citations import (
+    GEMINI_RUBRIC_EVALUATION_SCHEMA,
+    build_ground_truth_secondary_query as _build_ground_truth_secondary_query,
+    format_indexed_rag_context as _format_indexed_rag_context,
+    resolve_error_citations as _resolve_error_citations,
+)
 
 
 def _build_default_rubric(request: EvaluationRequest) -> list[dict[str, Any]]:
@@ -153,8 +76,25 @@ def _evaluate_mock(
     embedding_provider: Optional[str] = None,
 ) -> EvaluationResponse:
     criteria_results: list[CriterionEvaluation] = []
-    for item in rubric_items:
+    first_ref = rag_refs[0] if rag_refs else None
+    for idx, item in enumerate(rubric_items):
         awarded = round(item["max_score"] * 0.8, 2)
+        mock_citations: list[ErrorCitation] = []
+        if idx == 0:
+            mock_citations.append(
+                ErrorCitation(
+                    error_type="missing",
+                    student_claim="",
+                    correction="Cần bổ sung thêm ví dụ thực tế và diễn giải đầy đủ cơ chế theo giáo trình.",
+                    ref_index=1 if first_ref else None,
+                    chunk_id=first_ref.chunk_id if first_ref else None,
+                    source=first_ref.source if first_ref else "",
+                    section_title=first_ref.section_title if first_ref else "",
+                    page_start=first_ref.page_start if first_ref else None,
+                    page_end=first_ref.page_end if first_ref else None,
+                    evidence_quote=(first_ref.text_preview[:180] if first_ref else ""),
+                )
+            )
         criteria_results.append(
             CriterionEvaluation(
                 criterion_id=item["criterion_id"],
@@ -162,6 +102,7 @@ def _evaluate_mock(
                 max_score=item["max_score"],
                 evidence=request.transcript[:120],
                 missing_or_incorrect=["Cần bổ sung thêm ví dụ thực tế chi tiết hơn."],
+                error_citations=mock_citations,
                 feedback=f"Đạt yêu cầu cơ bản ở tiêu chí '{item['name']}'.",
             )
         )
@@ -219,8 +160,12 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
     rag_refs: list[RagReference] = []
 
     if request.rag_config.enabled:
-        cleaned_transcript_query = rag_service.clean_oral_query(request.transcript or "")
-        compact_secondary_query = cleaned_transcript_query[:320].strip() if cleaned_transcript_query else None
+        # Truy vấn RAG bằng Câu hỏi + Đáp án mẫu & Rubric (nguồn chuẩn),
+        # KHÔNG dùng transcript của sinh viên để tránh kéo đoạn nhiễu khi SV trả lời sai/lạc đề.
+        ground_truth_secondary_query = _build_ground_truth_secondary_query(
+            request.reference_answer or "",
+            rubric_items,
+        )
         rag_chunks = rag_service.query_relevant_chunks(
             query_text=request.question,
             course_id=request.course_id,
@@ -230,10 +175,10 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
             use_rerank=request.rag_config.use_rerank,
             embedding_provider=effective_provider,
             reranker_provider=effective_reranker,
-            secondary_query=compact_secondary_query,
+            secondary_query=ground_truth_secondary_query,
             expand_neighbors=request.rag_config.expand_neighbors,
         )
-        rag_context_str = rag_service.format_rag_context(rag_chunks)
+        rag_context_str = _format_indexed_rag_context(rag_chunks)
         for chunk in rag_chunks:
             preview = chunk.get("text", "")
             if len(preview) > 280:
@@ -242,6 +187,9 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
                 RagReference(
                     chunk_id=str(chunk.get("id", "")),
                     source=str(chunk.get("source", "Không rõ")),
+                    section_title=str(chunk.get("section_title", "") or ""),
+                    page_start=chunk.get("page_start"),
+                    page_end=chunk.get("page_end"),
                     retrieved_by=str(chunk.get("retrieved_by", "hybrid")),
                     dense_sim=chunk.get("dense_sim"),
                     rrf_score=float(chunk.get("rrf_score", 0.0)),
@@ -294,9 +242,13 @@ Nguyên tắc phân định trọng số khi chấm điểm:
 1. Ưu tiên cao nhất cho **Đáp án mẫu của giảng viên** và **Tiêu chí Rubric**: đây là chuẩn mực quyết định điểm số. Mọi ý trả lời khớp với Đáp án mẫu và đáp ứng mô tả trong Rubric đều phải được ghi nhận điểm đầy đủ.
 2. Sử dụng **RAG Context** làm nguồn dự phòng/bổ trợ: chỉ dùng để kiểm tra độ chính xác học thuật hoặc ghi nhận thêm điểm nếu sinh viên trình bày đúng kiến thức giáo trình theo cách diễn đạt mở rộng. Tuyệt đối không trừ điểm chỉ vì bài làm thiếu chi tiết phụ nằm ngoài Đáp án mẫu & Rubric, và không để đoạn RAG nhiễu làm sai lệch kết quả.
 3. Cho điểm từng tiêu chí trong danh sách `criteria` (giữ nguyên `criterion_id`, điểm `score` không vượt quá `max_score` của tiêu chí đó, chấp nhận điểm lẻ như 0.5, 1.25, 1.5). Trích dẫn nguyên văn câu nói của sinh viên vào `evidence` và liệt kê các ý thiếu/sai vào `missing_or_incorrect`.
-4. Nhận xét chi tiết (`summary`) về tính logic, độ chính xác kiến thức và cách diễn đạt.
-5. Chỉ ra tối đa 3 điểm mạnh cụ thể (`strengths`), tối đa 3 điểm yếu/thiếu sót (`weaknesses`) và 2–3 gợi ý cải thiện (`improvements`).
-6. Nếu câu trả lời quá mơ hồ hoặc có dấu hiệu mâu thuẫn giữa các nguồn cần giảng viên kiểm tra lại, hãy ghi rõ vào `uncertainty_notes` và đặt `needs_human_review = true`.
+4. **Cơ chế trích dẫn đối chứng khi sinh viên trả lời SAI hoặc THIẾU (`error_citations`):**
+   - Với mỗi ý sinh viên phát biểu **SAI kiến thức** ở tiêu chí đó (`error_type = "incorrect"`): trích nguyên văn mệnh đề SV nói sai vào `student_claim`, nêu kiến thức đúng ngắn gọn vào `correction`, chọn đúng chỉ số `ref_index` của đoạn `[REF-k]` trong RAG Context chứng minh kiến thức đúng, và trích nguyên văn 1–2 câu gốc từ `[REF-k]` vào `evidence_quote`.
+   - Với mỗi ý quan trọng sinh viên **BỎ SÓT** (`error_type = "missing"`): để `student_claim = ""`, nêu ý cần bổ sung vào `correction`, gắn `ref_index` và `evidence_quote` từ `[REF-k]` nếu có.
+   - TUYỆT ĐỐI KHÔNG bịa `ref_index` hoặc câu trích dẫn không có trong RAG Context; nếu không có đoạn `[REF-k]` nào khớp thì đặt `ref_index = 0` và `evidence_quote = ""`. Nếu tiêu chí đạt tối đa không có lỗi/thiếu sót thì để `error_citations = []`.
+5. Nhận xét chi tiết (`summary`) về tính logic, độ chính xác kiến thức và cách diễn đạt.
+6. Chỉ ra tối đa 3 điểm mạnh cụ thể (`strengths`), tối đa 3 điểm yếu/thiếu sót (`weaknesses`) và 2–3 gợi ý cải thiện (`improvements`).
+7. Nếu câu trả lời quá mơ hồ hoặc có dấu hiệu mâu thuẫn giữa các nguồn cần giảng viên kiểm tra lại, hãy ghi rõ vào `uncertainty_notes` và đặt `needs_human_review = true`.
 
 BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON (không kèm bất kỳ lời dẫn nào) khớp với schema.
 """
@@ -345,15 +297,28 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON (không kèm bất k�
         raw_score = float(raw_c.get("score", 0.0) or 0.0)
         clamped_score = round(min(max(raw_score, 0.0), c_max), 2)
 
+        resolved_citations = _resolve_error_citations(
+            raw_c.get("error_citations"),
+            rag_chunks,
+        )
+        missing_list = [
+            str(x) for x in (raw_c.get("missing_or_incorrect") or []) if str(x).strip()
+        ]
+        if not missing_list and resolved_citations:
+            for cit in resolved_citations:
+                if cit.error_type == "incorrect" and cit.student_claim:
+                    missing_list.append(f"Chưa chính xác (\"{cit.student_claim}\"): {cit.correction}")
+                elif cit.correction:
+                    missing_list.append(cit.correction)
+
         validated_criteria.append(
             CriterionEvaluation(
                 criterion_id=cid,
                 score=clamped_score,
                 max_score=c_max,
                 evidence=str(raw_c.get("evidence", "") or ""),
-                missing_or_incorrect=[
-                    str(x) for x in (raw_c.get("missing_or_incorrect") or []) if str(x).strip()
-                ],
+                missing_or_incorrect=missing_list,
+                error_citations=resolved_citations,
                 feedback=str(raw_c.get("feedback", "") or ""),
             )
         )

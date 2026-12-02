@@ -59,18 +59,50 @@ class EvaluationRequest(BaseModel):
     )
 
 
+class ErrorCitation(BaseModel):
+    error_type: Literal["incorrect", "missing"] = Field(
+        default="incorrect",
+        description="Phân loại lỗi: 'incorrect' (phát biểu sai kiến thức) hoặc 'missing' (thiếu ý quan trọng)",
+    )
+    student_claim: str = Field(
+        default="",
+        description="Mệnh đề cụ thể sinh viên nói sai trích từ transcript (để trống nếu là thiếu ý)",
+    )
+    correction: str = Field(
+        default="",
+        description="Kiến thức chuẩn cần đính chính hoặc bổ sung",
+    )
+    ref_index: Optional[int] = Field(
+        default=None,
+        description="Chỉ số [REF-k] (1-based) trỏ tới đoạn trích trong rag_references",
+    )
+    chunk_id: Optional[str] = Field(default=None, description="ID đoạn trích trong ChromaDB")
+    source: str = Field(default="", description="Tên tài liệu giáo trình đối chứng")
+    section_title: str = Field(default="", description="Tên chương/mục trong tài liệu")
+    page_start: Optional[int] = Field(default=None, description="Trang bắt đầu trong tài liệu")
+    page_end: Optional[int] = Field(default=None, description="Trang kết thúc trong tài liệu")
+    evidence_quote: str = Field(
+        default="",
+        description="Câu gốc trích trực tiếp từ đoạn giáo trình RAG để chứng minh kiến thức đúng",
+    )
+
+
 class CriterionEvaluation(BaseModel):
     criterion_id: str
     score: float
     max_score: float
     evidence: str = ""
     missing_or_incorrect: list[str] = Field(default_factory=list)
+    error_citations: list[ErrorCitation] = Field(default_factory=list)
     feedback: str = ""
 
 
 class RagReference(BaseModel):
     chunk_id: str
     source: str
+    section_title: str = ""
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
     retrieved_by: str
     dense_sim: Optional[float] = None
     rrf_score: float = 0.0

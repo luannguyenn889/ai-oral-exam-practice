@@ -1,0 +1,120 @@
+.criterion-missing {
+  list-style: none;
+  font-size: var(--text-xs);
+  color: var(--color-danger);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.error-citation-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.error-citation-card {
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.error-citation-card--incorrect {
+  border-left: 3px solid var(--color-danger, #dc2626);
+  background: #fef2f2;
+}
+
+.error-citation-card--missing {
+  border-left: 3px solid var(--color-warning, #d97706);
+  background: #fffbeb;
+}
+
+.error-citation-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.error-citation-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.error-citation-badge--incorrect {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.error-citation-badge--missing {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.error-citation-ref-tag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.error-citation-row {
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--color-text);
+}
+
+.error-citation-row strong {
+  margin-right: 4px;
+}
+
+.error-citation-row--claim span {
+  font-style: italic;
+  color: #991b1b;
+}
+
+.error-citation-row--correction span {
+  color: #14532d;
+}
+
+.error-citation-source-box {
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.error-citation-source-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: #334155;
+  margin-bottom: 4px;
+}
+
+.error-citation-source-meta .material-symbols-outlined {
+  font-size: 15px;
+  color: var(--color-primary, #0284c7);
+}
+
+.error-citation-quote {
+  margin: 0;
+  font-size: 0.78rem;
+  font-style: italic;
+  color: #475569;
+  line-height: 1.45;
+  border-left: 2px solid #93c5fd;
+  padding-left: 8px;
+}

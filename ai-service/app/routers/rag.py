@@ -158,6 +158,7 @@ def suggest_reference_answer_endpoint(
             question=request.question,
             topic=request.topic,
             reference_answer=request.reference_answer,
+            answer_style=request.answer_style,
             top_k=request.top_k,
             search_mode=request.search_mode,
             include_rubric=request.include_rubric,
@@ -176,6 +177,7 @@ def suggest_reference_answer_endpoint(
         ]
         return RagSuggestAnswerResponse(
             course_id=result["course_id"],
+            answer_style=result.get("answer_style", request.answer_style),
             sample_answer=result["sample_answer"],
             suggested_criteria=criteria,
             rag_references=_to_chunk_results(result.get("rag_references", []), result["course_id"]),

@@ -44,8 +44,15 @@ describe('RagChunkPreviewModalComponent + RagDocumentPreviewComponent (PDF.js)',
     expect(previewCmp.viewMode).toBe('pdf');
     expect(fixture.nativeElement.querySelector('app-pdf-highlight-viewer')).not.toBeNull();
 
-    const req = httpMock.expectOne((r) => r.url.includes('/preview'));
-    req.flush({
+    const previewReq = httpMock.expectOne((r) => r.url.includes('/preview'));
+    const pdfReq = httpMock.expectOne(
+      (r) =>
+        r.url.includes('/ai/rag/documents/CNPM/') &&
+        !r.url.includes('/preview'),
+    );
+    expect(pdfReq.request.responseType).toBe('arraybuffer');
+
+    previewReq.flush({
       course_id: 'CNPM',
       filename: 'Sommerville - Software Engineering 9ed.pdf',
       size_bytes: 13968362,
@@ -55,6 +62,7 @@ describe('RagChunkPreviewModalComponent + RagDocumentPreviewComponent (PDF.js)',
       window_end_page: 79,
       pdf_preview_available: true,
     });
+    pdfReq.flush(new ArrayBuffer(8));
     fixture.detectChanges();
 
     expect(previewCmp.viewMode).toBe('pdf');
@@ -91,6 +99,11 @@ describe('RagChunkPreviewModalComponent + RagDocumentPreviewComponent (PDF.js)',
       content: 'Some docx content.',
       pdf_preview_available: true,
     });
+    fixture.detectChanges();
+
+    const officePdfReq = httpMock.expectOne((r) => r.url.includes('/preview-pdf'));
+    expect(officePdfReq.request.responseType).toBe('arraybuffer');
+    officePdfReq.flush(new ArrayBuffer(8));
     fixture.detectChanges();
 
     expect(previewCmp.isPdfDocument).toBe(true);

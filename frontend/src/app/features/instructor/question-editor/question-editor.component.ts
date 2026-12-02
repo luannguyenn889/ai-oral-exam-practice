@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { PracticeApi } from '../../../data-access/api/practice.api';
 import { AiRagService } from '../../../core/services/ai-rag.service';
-import { Course, Question, RagChunkResult } from '../../../shared/models';
+import { AnswerStyleOption, Course, Question, RagChunkResult } from '../../../shared/models';
 import { ToastService } from '../../../core/services/toast.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
@@ -50,6 +50,33 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   tagsString = '';
 
   // Human-in-the-loop (AI khởi tạo từ RAG -> Giảng viên chọn lọc, chỉnh sửa & duyệt)
+  readonly answerStyleOptions: {
+    value: AnswerStyleOption;
+    label: string;
+    icon: string;
+    hint: string;
+  }[] = [
+    {
+      value: 'short',
+      label: 'Trả lời ngắn',
+      icon: 'short_text',
+      hint: 'Chốt ý cốt lõi, 3–5 gạch đầu dòng súc tích (dùng cho câu hỏi nhanh).',
+    },
+    {
+      value: 'presentation',
+      label: 'Trả lời trình bày',
+      icon: 'record_voice_over',
+      hint: 'Bố cục nói mạch lạc: Khái niệm → Cơ chế → Ví dụ ngắn (phù hợp SV trình bày miệng).',
+    },
+    {
+      value: 'detailed',
+      label: 'Trả lời dài',
+      icon: 'subject',
+      hint: 'Phân tích sâu, đầy đủ chi tiết lý thuyết, so sánh/ưu-nhược điểm và mở rộng.',
+    },
+  ];
+  selectedAnswerStyle: AnswerStyleOption = 'presentation';
+  draftsByStyle: Partial<Record<AnswerStyleOption, string>> = {};
   isSuggestingAnswer = false;
   aiElapsedSeconds = 0;
   private aiTimerId: ReturnType<typeof setInterval> | null = null;
@@ -63,6 +90,37 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   ragSuggestNotice = '';
   answerReviewStatus: 'manual' | 'ai_draft' | 'approved' = 'manual';
   approvedAt = '';
+
+  get selectedAnswerStyleMeta() {
+    return (
+      this.answerStyleOptions.find((opt) => opt.value === this.selectedAnswerStyle) ||
+      this.answerStyleOptions[1]
+    );
+  }
+
+  hasDraftForStyle(style: AnswerStyleOption): boolean {
+    return !!(this.draftsByStyle[style] && this.draftsByStyle[style]!.trim());
+  }
+
+  selectAnswerStyle(style: AnswerStyleOption): void {
+    if (this.isSuggestingAnswer || this.selectedAnswerStyle === style) {
+      return;
+    }
+    if (this.hasDraftForStyle(this.selectedAnswerStyle) && this.sampleAnswer.trim()) {
+      this.draftsByStyle[this.selectedAnswerStyle] = this.sampleAnswer;
+    }
+    this.selectedAnswerStyle = style;
+    const cachedDraft = this.draftsByStyle[style];
+    if (cachedDraft && cachedDraft.trim()) {
+      this.sampleAnswer = cachedDraft;
+      if (this.answerReviewStatus === 'manual') {
+        this.answerReviewStatus = 'ai_draft';
+      }
+      this.toastService.info(
+        `Đã chuyển sang bản nháp "${this.selectedAnswerStyleMeta.label}" đã sinh trước đó.`,
+      );
+    }
+  }
 
   get selectedCourseCode(): string {
     const found = this.courses.find((c) => c.id === this.courseId);
@@ -198,6 +256,7 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const targetStyle = this.selectedAnswerStyle;
     this.isSuggestingAnswer = true;
     this.startAiTimer();
     this.aiRagService
@@ -205,6 +264,7 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
         courseId: this.selectedCourseCode,
         question: queryQuestion,
         topic: this.topic.trim() || undefined,
+        answerStyle: targetStyle,
         topK: 4,
         searchMode: 'hybrid',
         includeRubric: false,
@@ -216,7 +276,11 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
         next: (res) => {
           this.isSuggestingAnswer = false;
           this.stopAiTimer();
-          this.sampleAnswer = cleanHtmlToPlainText(res.sampleAnswer);
+          const cleaned = cleanHtmlToPlainText(res.sampleAnswer);
+          this.sampleAnswer = cleaned;
+          const resolvedStyle = res.answerStyle || targetStyle;
+          this.selectedAnswerStyle = resolvedStyle;
+          this.draftsByStyle[resolvedStyle] = cleaned;
           this.ragReferences = res.ragReferences || [];
           this.selectedRagChunkIds = new Set(
             res.usedChunkIds && res.usedChunkIds.length > 0
@@ -229,13 +293,14 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
           this.ragSuggestNotice = res.notice;
           this.answerReviewStatus = 'ai_draft';
           this.approvedAt = '';
+          const styleLabel = this.selectedAnswerStyleMeta.label;
           if (res.warnings && res.warnings.length > 0) {
             this.toastService.warning(res.warnings.join(' | '));
           } else {
             this.toastService.info(
               this.ragReferences.length > 0
-                ? `AI đã khởi tạo bản nháp từ ${this.selectedRagCount} đoạn giáo trình RAG. Giảng viên vui lòng rà soát và duyệt.`
-                : 'AI đã khởi tạo bản nháp đáp án (chưa có giáo trình RAG cho môn này). Giảng viên vui lòng rà soát và duyệt.',
+                ? `AI đã khởi tạo bản nháp "${styleLabel}" từ ${this.selectedRagCount} đoạn giáo trình RAG. Giảng viên vui lòng rà soát và duyệt.`
+                : `AI đã khởi tạo bản nháp "${styleLabel}" (chưa có giáo trình RAG cho môn này). Giảng viên vui lòng rà soát và duyệt.`,
             );
           }
         },
@@ -275,6 +340,9 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   }
 
   onSampleAnswerChange(): void {
+    if (this.hasDraftForStyle(this.selectedAnswerStyle)) {
+      this.draftsByStyle[this.selectedAnswerStyle] = this.sampleAnswer;
+    }
     if (this.answerReviewStatus === 'approved') {
       const now = new Date();
       this.approvedAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;

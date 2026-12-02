@@ -7,6 +7,7 @@ import { Course, ExtractedQuestion, QuestionExtractResult } from '../../../share
 import { ToastService } from '../../../core/services/toast.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
+import { RagQuestionGeneratorPanelComponent } from './rag-question-generator-panel/rag-question-generator-panel.component';
 
 interface QuestionImportDraft {
   courseId: string;
@@ -18,7 +19,7 @@ interface QuestionImportDraft {
 @Component({
   selector: 'app-question-import',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, RagQuestionGeneratorPanelComponent],
   templateUrl: './question-import.component.html',
   styleUrl: './question-import.component.css',
 })
@@ -31,6 +32,10 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
 
   courses: Course[] = [];
   selectedCourseId = '';
+
+  // Chế độ nhập: 'file' (bóc tách file Word/Excel) hoặc 'rag' (AI sinh bộ câu hỏi từ giáo trình RAG)
+  importMode: 'file' | 'rag' = 'file';
+  isGeneratingFromRag = false;
 
   // Lưu tạm phiên nhập hàng loạt (Draft / Auto-save)
   lastAutoSavedAt = '';
@@ -154,6 +159,31 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
         this.toastService.error('Không thể tải danh sách môn học.');
       },
     });
+  }
+
+  get selectedCourseCode(): string {
+    const found = this.courses.find((c) => c.id === this.selectedCourseId);
+    return (found?.code || this.selectedCourseId || 'IT2030').trim().toUpperCase();
+  }
+
+  onRagQuestionsGenerated(result: QuestionExtractResult): void {
+    this.extractResult = result;
+    this.questions = result.questions.map((q) => ({
+      ...q,
+      title: cleanHtmlToPlainText(q.title),
+      content: cleanHtmlToPlainText(q.content),
+      sampleAnswer: cleanHtmlToPlainText(q.sampleAnswer),
+      criteria: (q.criteria || []).map((c) => ({
+        ...c,
+        name: cleanHtmlToPlainText(c.name),
+        description: cleanHtmlToPlainText(c.description),
+      })),
+    }));
+    this.validateAllQuestions();
+    this.saveDraftNow();
+    this.toastService.success(
+      `AI đã sinh ${result.totalDetected} câu hỏi vấn đáp từ giáo trình RAG. Giảng viên vui lòng rà soát, chỉnh sửa và duyệt trước khi lưu.`,
+    );
   }
 
   onDragOver(event: DragEvent): void {

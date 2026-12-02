@@ -73,6 +73,33 @@
         </select>
       </div>
 
+      <!-- Chuyển chế độ: Bóc tách từ file đề sẵn vs AI sinh bộ câu hỏi từ tài liệu RAG -->
+      <div class="import-mode-tabs" role="tablist" aria-label="Chọn phương thức khởi tạo câu hỏi">
+        <button
+          type="button"
+          class="import-mode-tab"
+          [class.import-mode-tab--active]="importMode === 'file'"
+          role="tab"
+          [attr.aria-selected]="importMode === 'file'"
+          (click)="importMode = 'file'"
+        >
+          <span class="material-symbols-outlined">upload_file</span>
+          <span>Bóc tách từ file đề có sẵn (Word / Excel)</span>
+        </button>
+        <button
+          type="button"
+          class="import-mode-tab"
+          [class.import-mode-tab--active]="importMode === 'rag'"
+          role="tab"
+          [attr.aria-selected]="importMode === 'rag'"
+          (click)="importMode = 'rag'"
+        >
+          <span class="material-symbols-outlined">auto_awesome</span>
+          <span>AI sinh bộ câu hỏi từ giáo trình (RAG)</span>
+        </button>
+      </div>
+
+      @if (importMode === 'file') {
       <div
         class="dropzone"
         [class.dropzone--active]="isDragging"
@@ -108,14 +135,28 @@
           </span>
         </div>
       </div>
+      } @else {
+        <app-rag-question-generator-panel
+          [courseId]="selectedCourseId"
+          [courseCode]="selectedCourseCode"
+          (generated)="onRagQuestionsGenerated($event)"
+          (generatingChange)="isGeneratingFromRag = $event"
+        ></app-rag-question-generator-panel>
+      }
 
-      @if (isAnalyzing) {
+      @if (isAnalyzing || isGeneratingFromRag) {
         <div class="analyzing-overlay">
           <div class="analyzing-box card">
             <span class="material-symbols-outlined spin analyzing-spinner">psychology</span>
-            <h3 class="analyzing-title">AI đang bóc tách tài liệu đề thi...</h3>
+            <h3 class="analyzing-title">
+              {{ isGeneratingFromRag ? 'AI đang sinh bộ câu hỏi vấn đáp từ giáo trình RAG...' : 'AI đang bóc tách tài liệu đề thi...' }}
+            </h3>
             <p class="analyzing-desc">
-              Hệ thống đang nhận diện nội dung câu hỏi, trích xuất đáp án tham chiếu, phân nhánh câu hỏi phụ và kiến tạo Rubric thang điểm 10.0 chuẩn xác. Quá trình mất khoảng vài giây.
+              {{
+                isGeneratingFromRag
+                  ? 'Hệ thống đang truy xuất các đoạn kiến thức trọng tâm từ giáo trình, biên soạn câu hỏi vấn đáp kèm đáp án mẫu và Rubric thang 10.0 để giảng viên duyệt.'
+                  : 'Hệ thống đang nhận diện nội dung câu hỏi, trích xuất đáp án tham chiếu, phân nhánh câu hỏi phụ và kiến tạo Rubric thang điểm 10.0 chuẩn xác. Quá trình mất khoảng vài giây.'
+              }}
             </p>
           </div>
         </div>
@@ -414,6 +455,16 @@
                     placeholder="Nêu các ý chính, luận điểm bắt buộc để AI đối chiếu chấm..."
                   ></textarea>
                 </div>
+
+                @if (q.sourceCitations && q.sourceCitations.length > 0) {
+                  <div class="rag-source-citations">
+                    <span class="material-symbols-outlined">menu_book</span>
+                    <span>Nguồn giáo trình:</span>
+                    @for (cit of q.sourceCitations; track cit) {
+                      <span class="rag-citation-pill">{{ cit }}</span>
+                    }
+                  </div>
+                }
 
                 <!-- Accordion Rubric chấm điểm của câu này -->
                 <div class="rubric-accordion">

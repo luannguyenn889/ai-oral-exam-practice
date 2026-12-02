@@ -7,8 +7,10 @@ import {
   OnDestroy,
   SimpleChanges,
   ViewChild,
+  inject,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import type {
   PDFDocumentLoadingTask,
@@ -16,6 +18,7 @@ import type {
   PDFWorker,
   RenderTask,
 } from 'pdfjs-dist';
+import { AiRagService } from '../../../../core/services/ai-rag.service';
 import {
   PdfHighlightBox,
   PdfTextItemLike,
@@ -56,6 +59,8 @@ if (typeof globalPromise.withResolvers !== 'function') {
   styleUrl: './pdf-highlight-viewer.component.css',
 })
 export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
+  private readonly aiRagService = inject(AiRagService);
+
   @Input({ required: true }) pdfUrl = '';
   @Input() initialPage?: number | null = 1;
   @Input() highlightExcerpt = '';
@@ -85,6 +90,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
   private rawWorker: Worker | null = null;
   private loadingTask: PDFDocumentLoadingTask | null = null;
   private renderTask: RenderTask | null = null;
+  private fetchSub: Subscription | null = null;
   private loadSequence = 0;
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -156,6 +162,10 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
   }
 
   private cleanupPdfResources(): void {
+    if (this.fetchSub) {
+      this.fetchSub.unsubscribe();
+      this.fetchSub = null;
+    }
     if (this.renderTask) {
       try {
         this.renderTask.cancel();
@@ -232,12 +242,19 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
     this.ragMatchedPage = null;
 
     try {
+      const pdfBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+        this.fetchSub = this.aiRagService.fetchPdfBinary(cleanUrl).subscribe({
+          next: (buf) => resolve(buf),
+          error: (err) => reject(err),
+        });
+      });
+      this.fetchSub = null;
+      if (seq !== this.loadSequence) return;
+
       const worker = this.createPdfWorker();
       const task = pdfjsLib.getDocument({
-        url: cleanUrl,
+        data: new Uint8Array(pdfBuffer.slice(0)),
         ...(worker ? { worker } : {}),
-        disableAutoFetch: true,
-        disableStream: false,
       });
       this.loadingTask = task;
       const doc = await task.promise;
@@ -254,7 +271,9 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
       if (seq !== this.loadSequence) return;
       this.loadingDocument = false;
       this.loadError =
-        err?.message || 'Không thể tải hoặc giải mã tệp PDF trên trình duyệt.';
+        err?.error?.detail ||
+        err?.message ||
+        'Không thể tải hoặc giải mã tệp PDF từ AI Service.';
     }
   }
 

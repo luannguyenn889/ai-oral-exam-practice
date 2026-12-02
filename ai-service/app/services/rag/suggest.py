@@ -36,6 +36,12 @@ from app.services.rag.embeddings import (
 )
 from app.services.rag.query_expansion import build_bilingual_query
 from app.services.rag.retriever import _attach_neighbor_context, extract_matched_terms, _strip_section_prefix
+from app.services.rag.answer_styles import (
+    ANSWER_STYLE_PROFILES,
+    DEFAULT_ANSWER_STYLE,
+    normalize_answer_style,
+    normalize_suggested_criteria as _normalize_suggested_criteria,
+)
 from app.services.rag.store import format_rag_context, query_relevant_chunks
 
 HITL_NOTICE = (
@@ -45,52 +51,60 @@ HITL_NOTICE = (
 )
 
 
-def _normalize_suggested_criteria(raw_criteria: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    cleaned: list[dict[str, Any]] = []
-    for item in raw_criteria:
-        name = _clean_html_to_text(item.get("name") or "")
-        desc = _clean_html_to_text(item.get("description") or "")
-        try:
-            score = round(float(item.get("max_score") or 0.0), 1)
-        except (TypeError, ValueError):
-            score = 0.0
-        if name and score > 0:
-            cleaned.append({"name": name, "description": desc, "max_score": score})
-
-    if not cleaned:
-        return []
-
-    total = round(sum(c["max_score"] for c in cleaned), 1)
-    if total > 0 and abs(total - 10.0) > 0.05:
-        for c in cleaned:
-            c["max_score"] = round(c["max_score"] * 10.0 / total, 1)
-        cleaned[-1]["max_score"] = round(
-            max(0.5, 10.0 - sum(c["max_score"] for c in cleaned[:-1])), 1
-        )
-    return cleaned
-
-
 def _build_fallback_draft(
     question: str,
     active_chunks: list[dict[str, Any]],
     include_rubric: bool,
+    answer_style: str = DEFAULT_ANSWER_STYLE,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Tạo bản nháp đáp án mẫu từ đoạn RAG hoặc dàn ý học thuật khi chạy mock/thiếu API key."""
+    effective_style = normalize_answer_style(answer_style)
+    style_label = ANSWER_STYLE_PROFILES[effective_style]["label"]
+
     if active_chunks:
-        lines = ["Gợi ý các luận điểm chính tổng hợp từ giáo trình môn học (chờ giảng viên hiệu đính):"]
-        for idx, chunk in enumerate(active_chunks[:4], start=1):
+        snippets: list[tuple[str, str]] = []
+        max_chunks = 2 if effective_style == "short" else (3 if effective_style == "presentation" else 4)
+        max_len = 130 if effective_style == "short" else (220 if effective_style == "presentation" else 360)
+        for chunk in active_chunks[:max_chunks]:
             source = str(chunk.get("source", "Giáo trình"))
             raw_body = _strip_section_prefix(str(chunk.get("text", "")))
             text = _clean_html_to_text(raw_body).strip()
             snippet = " ".join(text.split())
-            if len(snippet) > 260:
-                snippet = snippet[:257].rsplit(" ", 1)[0] + "..."
+            if len(snippet) > max_len:
+                snippet = snippet[: max_len - 3].rsplit(" ", 1)[0] + "..."
             if snippet:
-                lines.append(f"- Ý {idx} (theo {source}): {snippet}")
-        lines.append("- Liên hệ thực tiễn và lấy ví dụ minh họa phù hợp với ngữ cảnh bài toán.")
+                snippets.append((source, snippet))
+
+        if effective_style == "short":
+            lines = [f"[{style_label}] Ý cốt lõi từ giáo trình (chờ giảng viên hiệu đính):"]
+            for source, snippet in snippets:
+                lines.append(f"- Ý chính ({source}): {snippet}")
+        elif effective_style == "detailed":
+            lines = [f"[{style_label}] Phân tích chuyên sâu từ giáo trình (chờ giảng viên hiệu đính):"]
+            for idx, (source, snippet) in enumerate(snippets, start=1):
+                lines.append(f"- Luận điểm {idx} (theo {source}): {snippet}")
+            lines.append("- Phân tích ưu/nhược điểm, điều kiện áp dụng và các trường hợp biên liên quan.")
+            lines.append("- Ví dụ thực tế và liên hệ mở rộng trong bối cảnh hệ thống thực tiễn.")
+        else:
+            lines = [f"[{style_label}] Bố cục trình bày vấn đáp (chờ giảng viên hiệu đính):"]
+            if snippets:
+                lines.append(f"- Khái niệm (theo {snippets[0][0]}): {snippets[0][1]}")
+            for source, snippet in snippets[1:]:
+                lines.append(f"- Cơ chế / Nguyên lý (theo {source}): {snippet}")
+            lines.append("- Ví dụ minh họa ngắn: Liên hệ 1 tình huống cụ thể để trình bày miệng mạch lạc.")
         sample_answer = "\n".join(lines)
     else:
-        sample_answer = _generate_tailored_sample_answer(question)
+        base_answer = _generate_tailored_sample_answer(question)
+        if effective_style == "short":
+            short_lines = [line for line in base_answer.splitlines() if line.strip()][:3]
+            sample_answer = f"[{style_label}]\n" + "\n".join(short_lines)
+        elif effective_style == "detailed":
+            sample_answer = (
+                f"[{style_label}]\n{base_answer}\n"
+                "- Phân tích sâu ưu/nhược điểm, các trường hợp biên và liên hệ mở rộng thực tiễn."
+            )
+        else:
+            sample_answer = f"[{style_label}]\n{base_answer}"
 
     suggested_criteria: list[dict[str, Any]] = []
     if include_rubric:
@@ -110,6 +124,7 @@ def suggest_reference_answer(
     question: str,
     topic: Optional[str] = None,
     reference_answer: Optional[str] = None,
+    answer_style: Optional[str] = DEFAULT_ANSWER_STYLE,
     top_k: int = 4,
     search_mode: str = "hybrid",
     include_rubric: bool = False,
@@ -119,6 +134,8 @@ def suggest_reference_answer(
     llm_model: Optional[str] = None,
 ) -> dict[str, Any]:
     """Truy xuất RAG và nhờ AI khởi tạo bản nháp Đáp án mẫu (+ tùy chọn Rubric) cho giảng viên duyệt."""
+    effective_style = normalize_answer_style(answer_style)
+    style_profile = ANSWER_STYLE_PROFILES[effective_style]
     normalized_course = normalize_course_id(course_id)
     effective_provider = resolve_course_embedding_provider(normalized_course, embedding_provider)
     effective_reranker = resolve_course_reranker_provider(normalized_course, reranker_provider)
@@ -236,9 +253,11 @@ def suggest_reference_answer(
             question=question,
             active_chunks=active_chunks,
             include_rubric=include_rubric,
+            answer_style=effective_style,
         )
         return {
             "course_id": normalized_course,
+            "answer_style": effective_style,
             "sample_answer": sample_answer,
             "suggested_criteria": suggested_criteria,
             "rag_references": retrieved_chunks,
@@ -257,10 +276,7 @@ def suggest_reference_answer(
     schema_properties: dict[str, Any] = {
         "sample_answer": {
             "type": "STRING",
-            "description": (
-                "Đáp án mẫu chuẩn học thuật bằng văn bản thuần (gạch đầu dòng '- ' cho từng ý chính, "
-                "120-260 từ, bám sát giáo trình được cung cấp, tuyệt đối không chứa thẻ HTML)"
-            ),
+            "description": style_profile["schema_desc"],
         }
     }
     required_fields = ["sample_answer"]
@@ -297,7 +313,7 @@ def suggest_reference_answer(
         else ""
     )
     rubric_instruction = (
-        "3. Kèm `suggested_criteria` gồm 3-4 tiêu chí chấm điểm rõ ràng bám sát Đáp án mẫu (nếu có) "
+        "4. Kèm `suggested_criteria` gồm 3-4 tiêu chí chấm điểm rõ ràng bám sát Đáp án mẫu (nếu có) "
         "và ngữ cảnh giáo trình, mỗi tiêu chí nêu rõ các ý bắt buộc phải có và cách chia điểm, tổng `max_score` ĐÚNG BẰNG 10.0.\n"
         if include_rubric
         else ""
@@ -307,15 +323,19 @@ def suggest_reference_answer(
         "Bạn là trợ lý học thuật AI hỗ trợ Giảng viên đại học biên soạn đề thi vấn đáp (mô hình Human-in-the-loop).\n"
         f"Học phần: {normalized_course}\n"
         f"Chủ đề: {topic or 'Chưa ghi rõ'}\n"
+        f"Mức độ đáp án yêu cầu: {style_profile['label']} (`{effective_style}`)\n"
         f"Câu hỏi phát vấn:\n{question}\n\n"
         f"{ref_block}"
         f"{rag_block}"
         "YÊU CẦU:\n"
-        "1. Soạn bản nháp `sample_answer` đầy đủ, chính xác, mạch lạc, bám sát các đoạn giáo trình ở trên nếu có.\n"
+        "1. Soạn bản nháp `sample_answer` chính xác, bám sát các đoạn giáo trình ở trên nếu có, "
+        "và TUÂN THỦ NGHIÊM NGẶT mức độ đáp án sau:\n"
+        f"{style_profile['prompt_guidance']}\n"
         "2. Trình bày bằng VĂN BẢN THUẦN (xuống dòng bằng `- ` cho từng luận điểm/ý chính), "
-        "TUYỆT ĐỐI KHÔNG dùng thẻ HTML (`<ul>`, `<li>`, `<p>`, `<br>`, `<b>`).\n"
+        "TUYỆT ĐỐI KHÔNG dùng thẻ HTML (`<ul>`, `<li>`, `<p>`, `<br>`, `<b>`) hoặc cú pháp Markdown đậm/nghiêng (`**`, `##`).\n"
+        "3. Không chèn lời chào mở đầu hay giải thích meta ngoài nội dung đáp án.\n"
         f"{rubric_instruction}"
-        "4. Chỉ trả về JSON đúng theo schema."
+        "5. Chỉ trả về JSON đúng theo schema."
     )
 
     try:
@@ -342,12 +362,14 @@ def suggest_reference_answer(
                 question=question,
                 active_chunks=active_chunks,
                 include_rubric=include_rubric,
+                answer_style=effective_style,
             )
             if include_rubric and not suggested_criteria:
                 suggested_criteria = fallback_criteria
 
         return {
             "course_id": normalized_course,
+            "answer_style": effective_style,
             "sample_answer": sample_answer,
             "suggested_criteria": suggested_criteria,
             "rag_references": retrieved_chunks,
@@ -368,9 +390,11 @@ def suggest_reference_answer(
             question=question,
             active_chunks=active_chunks,
             include_rubric=include_rubric,
+            answer_style=effective_style,
         )
         return {
             "course_id": normalized_course,
+            "answer_style": effective_style,
             "sample_answer": sample_answer,
             "suggested_criteria": suggested_criteria,
             "rag_references": retrieved_chunks,

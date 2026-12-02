@@ -4,8 +4,12 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
-from app.schemas.question_import_schema import QuestionExtractResponse
+from app.schemas.question_import_schema import (
+    QuestionExtractResponse,
+    RagQuestionGenerateRequest,
+)
 from app.services import question_extractor_service
+from app.services.rag.question_generator import generate_questions_from_rag
 
 router = APIRouter(prefix="/ai/questions", tags=["Question Batch Extraction"])
 
@@ -42,4 +46,35 @@ async def extract_questions_from_document(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post(
+    "/generate-from-rag",
+    response_model=QuestionExtractResponse,
+    status_code=status.HTTP_200_OK,
+    summary="AI tự động sinh bộ câu hỏi vấn đáp (+ đáp án mẫu & Rubric) trực tiếp từ kho tài liệu RAG của học phần",
+)
+def generate_questions_from_rag_endpoint(
+    request: RagQuestionGenerateRequest,
+) -> QuestionExtractResponse:
+    try:
+        return generate_questions_from_rag(
+            course_id=request.course_id,
+            topic=request.topic,
+            source_files=request.source_files,
+            num_questions=request.num_questions,
+            difficulty=request.difficulty,
+            answer_style=request.answer_style,
+            include_rubric=request.include_rubric,
+            embedding_provider=request.embedding_provider,
+            reranker_provider=request.reranker_provider,
+            llm_model=request.llm_model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Lỗi khi AI sinh bộ câu hỏi từ giáo trình RAG: {exc}",
+        ) from exc
 

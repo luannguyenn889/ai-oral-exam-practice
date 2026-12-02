@@ -251,15 +251,6 @@
   color: var(--color-text);
 }
 
-.criterion-missing {
-  list-style: none;
-  font-size: var(--text-xs);
-  color: var(--color-danger);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .feedback-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));

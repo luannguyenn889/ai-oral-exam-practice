@@ -1,6 +1,6 @@
 """Schema mô hình dữ liệu cho tính năng Bóc tách & Nhập câu hỏi thi vấn đáp hàng loạt."""
 
-from typing import List, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -53,6 +53,43 @@ class ExtractedQuestionItem(BaseModel):
         default=False,
         description="True nếu Rubric được AI đề xuất tự động (cần giảng viên rà soát và duyệt)",
     )
+    source_citations: List[str] = Field(
+        default_factory=list,
+        description="Danh sách nguồn giáo trình RAG (tên tài liệu, mục, trang) làm căn cứ sinh câu hỏi",
+    )
+
+
+class RagQuestionGenerateRequest(BaseModel):
+    course_id: str = Field(..., min_length=1, description="Mã học phần có kho giáo trình RAG")
+    topic: Optional[str] = Field(
+        default=None,
+        description="Chủ đề / chương kiến thức muốn tập trung (để trống để sinh trải đều toàn tài liệu)",
+    )
+    source_files: Optional[List[str]] = Field(
+        default=None,
+        description="Danh sách tên file tài liệu trong học phần cần dùng làm nguồn (để trống = tất cả)",
+    )
+    num_questions: int = Field(
+        default=5,
+        ge=1,
+        le=12,
+        description="Số lượng câu hỏi vấn đáp cần AI khởi tạo (1-12)",
+    )
+    difficulty: Literal["mixed", "easy", "medium", "hard"] = Field(
+        default="mixed",
+        description="Phân bổ độ khó: mixed (kết hợp), easy, medium, hard",
+    )
+    answer_style: Literal["short", "presentation", "detailed"] = Field(
+        default="presentation",
+        description="Mức độ đáp án mẫu đi kèm: short, presentation, detailed",
+    )
+    include_rubric: bool = Field(
+        default=True,
+        description="Tự động gợi ý Rubric thang 10.0đ cho từng câu hỏi",
+    )
+    embedding_provider: Optional[Literal["local", "e5-small", "gemini"]] = Field(default=None)
+    reranker_provider: Optional[Literal["minilm", "bge-m3"]] = Field(default=None)
+    llm_model: Optional[str] = Field(default=None)
 
 
 class QuestionExtractResponse(BaseModel):
