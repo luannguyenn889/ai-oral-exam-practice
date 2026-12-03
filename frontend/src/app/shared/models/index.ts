@@ -307,3 +307,46 @@ export interface DriveDocument {
   courseId: string;
   createdAt: string;
 }
+
+
+export type StudentHintLevel = 'keywords' | 'outline';
+
+export interface StudentHintResponse {
+  courseId: string;
+  hintLevel: StudentHintLevel;
+  keywords: string[];
+  outlineSteps: string[];
+  studyReferences?: string[];
+  notice: string;
+  llmModel: string;
+  warnings?: string[];
+}
+
+
+export interface RagChatCitation {
+  source: string;
+  sectionTitle?: string;
+  pageStart?: number | null;
+  pageEnd?: number | null;
+  snippet?: string;
+}
+
+export interface RagChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  citations?: RagChatCitation[];
+  usedRag?: boolean;
+  courseId?: string | null;
+  timestamp: string;
+  isError?: boolean;
+}
+
+export interface RagChatResponse {
+  reply: string;
+  citations: RagChatCitation[];
+  usedRag: boolean;
+  courseId?: string | null;
+  llmModel: string;
+  warnings?: string[];
+}

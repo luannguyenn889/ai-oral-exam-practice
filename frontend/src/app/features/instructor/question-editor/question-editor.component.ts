@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { PracticeApi } from '../../../data-access/api/practice.api';
 import { AiRagService } from '../../../core/services/ai-rag.service';
+import { AiChatBridgeService } from '../../../core/services/ai-chat-bridge.service';
+import { Subscription } from 'rxjs';
 import { AnswerStyleOption, Course, Question, RagChunkResult } from '../../../shared/models';
 import { ToastService } from '../../../core/services/toast.service';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -30,7 +32,9 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private practiceApi = inject(PracticeApi);
   private aiRagService = inject(AiRagService);
+  private aiChatBridge = inject(AiChatBridgeService);
   private toastService = inject(ToastService);
+  private chatBridgeSub: Subscription | null = null;
   private authService = inject(AuthService);
 
   isEditMode = false;
@@ -181,9 +185,24 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopAiTimer();
+    this.chatBridgeSub?.unsubscribe();
   }
 
   ngOnInit(): void {
+    this.chatBridgeSub = this.aiChatBridge.apply$.subscribe((payload) => {
+      const cleaned = cleanHtmlToPlainText(payload.text);
+      if (!cleaned) return;
+      if (payload.target === 'content') {
+        this.content = cleaned;
+        this.toastService.success('Đã chèn nội dung từ Trợ lý AI vào Câu hỏi phát vấn.');
+      } else {
+        this.sampleAnswer = cleaned;
+        this.answerReviewStatus = 'ai_draft';
+        this.approvedAt = '';
+        this.toastService.success('Đã áp dụng nội dung từ Trợ lý AI vào Đáp án mẫu. Giảng viên vui lòng rà soát và duyệt.');
+      }
+    });
+
     this.questionId = this.route.snapshot.paramMap.get('questionId');
     this.isEditMode = !!this.questionId;
 

@@ -15,7 +15,7 @@
         class="recorder-header__back"
       >
         <span class="material-symbols-outlined">arrow_back</span>
-        Quay lại danh sách câu hỏi ({{ question.courseId }})
+        Quay lại danh sách câu hỏi ({{ displayCourseCode }})
       </a>
 
       <div class="step-indicator">
@@ -30,7 +30,7 @@
     <!-- Thẻ đề bài & Rubric -->
     <section class="card question-box">
       <div class="question-box__meta">
-        <span class="question-box__badge">{{ question.courseId }}</span>
+        <span class="question-box__badge" [title]="courseName || displayCourseCode">{{ displayCourseCode }}</span>
         @if (question.topic) {
           <span class="question-box__topic">{{ question.topic }}</span>
         }
@@ -63,6 +63,13 @@
         </div>
       }
     </section>
+
+    <!-- Gợi ý trả lời 2 cấp độ cho Sinh viên -->
+    <app-student-hint-box
+      [question]="question"
+      [courseCode]="courseCode"
+      [disabled]="isRecording || submitting"
+    ></app-student-hint-box>
 
     <!-- Khu vực thu âm / tải file âm thanh -->
     <section class="card mic-box">

@@ -1,0 +1,96 @@
+<section class="card hint-box">
+  <div class="hint-box__header">
+    <div class="hint-box__title-group">
+      <span class="material-symbols-outlined hint-box__icon">lightbulb</span>
+      <div>
+        <h2 class="hint-box__title">AI Gợi ý hướng trả lời (Trước khi thu âm)</h2>
+        <p class="hint-box__subtitle">
+          Chọn xem từ khóa hoặc dàn ý dẫn dắt để tự diễn đạt bằng lời của bạn — không làm lộ đáp án mẫu.
+        </p>
+      </div>
+    </div>
+
+    <button
+      type="button"
+      class="btn btn--secondary btn--sm"
+      [disabled]="disabled"
+      (click)="toggleExpand()"
+    >
+      <span class="material-symbols-outlined">
+        {{ isExpanded ? 'expand_less' : 'tips_and_updates' }}
+      </span>
+      {{ isExpanded ? 'Thu gọn gợi ý' : 'Xem gợi ý trả lời' }}
+    </button>
+  </div>
+
+  @if (isExpanded) {
+    <div class="hint-box__body">
+      <div class="hint-level-tabs" role="tablist" aria-label="Chọn cấp độ gợi ý">
+        <button
+          type="button"
+          class="hint-level-btn"
+          [class.hint-level-btn--active]="activeLevel === 'keywords'"
+          [disabled]="loading"
+          (click)="selectLevel('keywords')"
+        >
+          <span class="material-symbols-outlined">label</span>
+          Cấp 1: Gợi ý nhẹ (Từ khóa cốt lõi)
+        </button>
+        <button
+          type="button"
+          class="hint-level-btn"
+          [class.hint-level-btn--active]="activeLevel === 'outline'"
+          [disabled]="loading"
+          (click)="selectLevel('outline')"
+        >
+          <span class="material-symbols-outlined">format_list_numbered</span>
+          Cấp 2: Gợi ý vừa (Dàn ý các bước nói)
+        </button>
+      </div>
+
+      @if (loading) {
+        <div class="hint-loading">
+          <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
+          <span>AI đang chuẩn bị gợi ý {{ activeLevel === 'keywords' ? 'từ khóa' : 'dàn ý trình bày' }}...</span>
+        </div>
+      } @else if (currentHint) {
+        @if (currentHint.keywords.length > 0) {
+          <div class="hint-section">
+            <div class="hint-section__label">Từ khóa / Thuật ngữ nên nhắc tới:</div>
+            <div class="hint-keyword-list">
+              @for (kw of currentHint.keywords; track kw) {
+                <span class="hint-keyword-pill">{{ kw }}</span>
+              }
+            </div>
+          </div>
+        }
+
+        @if (activeLevel === 'outline' && currentHint.outlineSteps.length > 0) {
+          <div class="hint-section">
+            <div class="hint-section__label">Khung dàn ý trình bày miệng gợi ý:</div>
+            <ol class="hint-outline-list">
+              @for (step of currentHint.outlineSteps; track step) {
+                <li>{{ step }}</li>
+              }
+            </ol>
+          </div>
+        }
+
+        @if (currentHint.studyReferences && currentHint.studyReferences.length > 0) {
+          <div class="hint-study-refs">
+            <span class="material-symbols-outlined">menu_book</span>
+            <span>Nên xem lại trong giáo trình:</span>
+            @for (loc of currentHint.studyReferences; track loc) {
+              <span class="hint-study-ref-pill">{{ loc }}</span>
+            }
+          </div>
+        }
+
+        <p class="hint-notice">
+          <span class="material-symbols-outlined">info</span>
+          {{ currentHint.notice }}
+        </p>
+      }
+    </div>
+  }
+</section>

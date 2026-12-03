@@ -268,3 +268,31 @@ export interface RawQuestionGenerateResponse {
     source_citations?: string[];
   }[];
 }
+
+
+export interface RawStudentHintResponse {
+  course_id: string;
+  hint_level: 'keywords' | 'outline';
+  keywords: string[];
+  outline_steps: string[];
+  study_references?: string[];
+  notice: string;
+  llm_model: string;
+  warnings?: string[];
+}
+
+
+export interface RawRagChatResponse {
+  reply: string;
+  citations: {
+    source: string;
+    section_title?: string;
+    page_start?: number | null;
+    page_end?: number | null;
+    snippet?: string;
+  }[];
+  used_rag: boolean;
+  course_id?: string | null;
+  llm_model: string;
+  warnings?: string[];
+}

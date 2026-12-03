@@ -332,23 +332,106 @@ def test_generate_questions_from_rag():
     assert empty_resp.status_code == 400
 
 
+def test_student_hint_two_levels():
+    """Kiểm tra Mục 5: Gợi ý trả lời 2 cấp độ (keywords & outline) cho Sinh viên."""
+    kw_resp = client.post(
+        "/ai/rag/student-hint",
+        json={
+            "course_id": "IT2030",
+            "question": "Phân biệt Verification và Validation trong kiểm thử phần mềm.",
+            "topic": "Kiểm thử phần mềm",
+            "rubric": [
+                {"name": "Định nghĩa Verification", "description": "Kiểm tra theo đặc tả"},
+                {"name": "Định nghĩa Validation", "description": "Kiểm tra nhu cầu người dùng"},
+            ],
+            "hint_level": "keywords",
+            "llm_model": "mock",
+        },
+    )
+    assert kw_resp.status_code == 200
+    kw_data = kw_resp.json()
+    assert kw_data["hint_level"] == "keywords"
+    assert len(kw_data["keywords"]) >= 2
+    assert kw_data["outline_steps"] == []
+
+    outline_resp = client.post(
+        "/ai/rag/student-hint",
+        json={
+            "course_id": "IT2030",
+            "question": "Phân biệt Verification và Validation trong kiểm thử phần mềm.",
+            "topic": "Kiểm thử phần mềm",
+            "rubric": [
+                {"name": "Định nghĩa Verification", "description": "Kiểm tra theo đặc tả"},
+                {"name": "Định nghĩa Validation", "description": "Kiểm tra nhu cầu người dùng"},
+            ],
+            "hint_level": "outline",
+            "llm_model": "mock",
+        },
+    )
+    assert outline_resp.status_code == 200
+    outline_data = outline_resp.json()
+    assert outline_data["hint_level"] == "outline"
+    assert len(outline_data["keywords"]) >= 2
+    assert len(outline_data["outline_steps"]) >= 3
+
+
+def test_rag_chat_assistant_roles():
+    """Kiểm tra Trợ lý Chatbot AI kết hợp RAG theo vai trò Sinh viên & Giảng viên."""
+    course_code = _resolve_sample_course_id()
+    student_resp = client.post(
+        "/ai/rag/chat",
+        json={
+            "message": "Giải thích ngắn gọn khái niệm kiểm thử phần mềm.",
+            "user_role": "student",
+            "course_id": course_code,
+            "use_rag": True,
+            "in_exam_room": False,
+            "llm_model": "mock",
+        },
+    )
+    assert student_resp.status_code == 200
+    s_data = student_resp.json()
+    assert len(s_data["reply"].strip()) > 10
+    assert s_data["used_rag"] is True
+    assert len(s_data["citations"]) >= 1
+
+    instructor_resp = client.post(
+        "/ai/rag/chat",
+        json={
+            "message": "Đề xuất 2 câu hỏi phụ về mô hình Thác nước.",
+            "user_role": "instructor",
+            "course_id": None,
+            "use_rag": False,
+            "llm_model": "mock",
+        },
+    )
+    assert instructor_resp.status_code == 200
+    i_data = instructor_resp.json()
+    assert i_data["used_rag"] is False
+    assert "giảng viên" in i_data["reply"].lower()
+
+
 if __name__ == "__main__":
-    print("1/8 Testing /ai/health...")
+    print("1/10 Testing /ai/health...")
     test_health_endpoint()
-    print("2/8 Testing clean_oral_query & chunk_text...")
+    print("2/10 Testing clean_oral_query & chunk_text...")
     test_clean_oral_query_and_chunking()
-    print("3/8 Testing RAG indexing, status & Hybrid Search (IT2030)...")
+    print("3/10 Testing RAG indexing, status & Hybrid Search (IT2030)...")
     test_rag_index_status_and_hybrid_search()
-    print("4/8 Testing Transcriptions & Evaluations contract...")
+    print("4/10 Testing Transcriptions & Evaluations contract...")
     test_transcriptions_and_evaluations_contract()
-    print("5/8 Testing HITL suggest-answer with RAG...")
+    print("5/10 Testing HITL suggest-answer with RAG...")
     test_hitl_suggest_reference_answer()
-    print("6/8 Testing HITL suggest-answer 3 styles...")
+    print("6/10 Testing HITL suggest-answer 3 styles...")
     test_hitl_suggest_reference_answer_styles()
-    print("7/8 Testing Grading grounded error citations...")
+    print("7/10 Testing Grading grounded error citations...")
     test_grading_grounded_error_citations_and_query_isolation()
-    print("8/8 Testing Generate questions from RAG...")
+    print("8/10 Testing Generate questions from RAG...")
     test_generate_questions_from_rag()
+    print("9/10 Testing Student hint two levels...")
+    test_student_hint_two_levels()
+    print("10/10 Testing RAG Chat assistant roles...")
+    test_rag_chat_assistant_roles()
     print("ALL TESTS PASSED SUCCESSFULLY!")
 
 

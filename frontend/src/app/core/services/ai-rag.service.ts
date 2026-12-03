@@ -8,10 +8,13 @@ import {
   Evaluation,
   Question,
   QuestionExtractResult,
+  RagChatResponse,
   RagChunkResult,
   RagSearchResponse,
   RagStatus,
   RagSuggestAnswerResponse,
+  StudentHintLevel,
+  StudentHintResponse,
 } from '../../shared/models';
 import {
   AiLlmModelOption,
@@ -25,10 +28,12 @@ import {
   RawCourseRagConfigResponse,
   RawEvaluationResponse,
   RawQuestionGenerateResponse,
+  RawRagChatResponse,
   RawRagIndexJob,
   RawRagIndexResponse,
   RawRagSearchResponse,
   RawRagStatus,
+  RawStudentHintResponse,
   RawSuggestAnswerResponse,
   RerankerProviderOption,
   SttPipelineResult,
@@ -38,8 +43,10 @@ import {
   mapEvaluationResponse,
   mapIndexJob,
   mapQuestionGenerateResponse,
+  mapRagChatResponse,
   mapRagSearchResponse,
   mapRagStatus,
+  mapStudentHintResponse,
   mapSuggestAnswerResponse,
 } from './ai-rag.mappers';
 
@@ -456,7 +463,12 @@ export class AiRagService {
       this.pdfBinaryCache.set(cleanUrl, cached);
       return of(cached);
     }
-    return this.http.get(cleanUrl, { responseType: 'arraybuffer' }).pipe(
+    return this.http
+      .get(cleanUrl, {
+        responseType: 'arraybuffer',
+        headers: { 'Cache-Control': 'no-cache' },
+      })
+      .pipe(
       tap((buffer) => {
         this.pdfBinaryCache.set(cleanUrl, buffer);
         if (this.pdfBinaryCache.size > this.pdfBinaryCacheMax) {
@@ -665,6 +677,46 @@ export class AiRagService {
         include_rubric: params.includeRubric ?? true,
       })
       .pipe(map(mapQuestionGenerateResponse));
+  }
+
+  getStudentHint(params: {
+    courseId: string;
+    question: string;
+    topic?: string;
+    referenceAnswer?: string;
+    rubric?: { name: string; description: string }[];
+    hintLevel: StudentHintLevel;
+  }): Observable<StudentHintResponse> {
+    return this.http
+      .post<RawStudentHintResponse>(`${this.aiUrl}/ai/rag/student-hint`, {
+        course_id: params.courseId,
+        question: params.question,
+        topic: params.topic || null,
+        reference_answer: params.referenceAnswer || null,
+        rubric: params.rubric || [],
+        hint_level: params.hintLevel,
+      })
+      .pipe(map(mapStudentHintResponse));
+  }
+
+  chatWithAssistant(params: {
+    message: string;
+    history?: { role: 'user' | 'assistant'; content: string }[];
+    userRole: 'student' | 'instructor' | 'admin';
+    courseId?: string | null;
+    useRag?: boolean;
+    inExamRoom?: boolean;
+  }): Observable<RagChatResponse> {
+    return this.http
+      .post<RawRagChatResponse>(`${this.aiUrl}/ai/rag/chat`, {
+        message: params.message,
+        history: (params.history || []).slice(-8),
+        user_role: params.userRole,
+        course_id: params.courseId || null,
+        use_rag: params.useRag ?? true,
+        in_exam_room: params.inExamRoom ?? false,
+      })
+      .pipe(map(mapRagChatResponse));
   }
 
   transcribeUploadedAudio(

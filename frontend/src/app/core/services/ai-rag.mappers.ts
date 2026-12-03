@@ -2,20 +2,24 @@ import {
   AiHealthStatus,
   Evaluation,
   QuestionExtractResult,
+  RagChatResponse,
   RagChunkResult,
   RagSearchResponse,
   RagStatus,
   RagSuggestAnswerResponse,
+  StudentHintResponse,
 } from '../../shared/models';
 import {
   RagIndexJobStatus,
   RawAiHealth,
   RawEvaluationResponse,
   RawQuestionGenerateResponse,
+  RawRagChatResponse,
   RawRagChunkItem,
   RawRagIndexJob,
   RawRagSearchResponse,
   RawRagStatus,
+  RawStudentHintResponse,
   RawSuggestAnswerResponse,
 } from './ai-rag.models';
 
@@ -220,5 +224,37 @@ export function mapQuestionGenerateResponse(
       aiGeneratedRubric: Boolean(q.ai_generated_rubric),
       sourceCitations: q.source_citations || [],
     })),
+  };
+}
+
+
+export function mapStudentHintResponse(res: RawStudentHintResponse): StudentHintResponse {
+  return {
+    courseId: res.course_id,
+    hintLevel: res.hint_level === 'outline' ? 'outline' : 'keywords',
+    keywords: res.keywords || [],
+    outlineSteps: res.outline_steps || [],
+    studyReferences: res.study_references || [],
+    notice: res.notice || '',
+    llmModel: res.llm_model || '',
+    warnings: res.warnings || [],
+  };
+}
+
+
+export function mapRagChatResponse(res: RawRagChatResponse): RagChatResponse {
+  return {
+    reply: res.reply || '',
+    citations: (res.citations || []).map((c) => ({
+      source: c.source || 'Giáo trình',
+      sectionTitle: c.section_title || '',
+      pageStart: c.page_start ?? null,
+      pageEnd: c.page_end ?? null,
+      snippet: c.snippet || '',
+    })),
+    usedRag: Boolean(res.used_rag),
+    courseId: res.course_id ?? null,
+    llmModel: res.llm_model || '',
+    warnings: res.warnings || [],
   };
 }
