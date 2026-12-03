@@ -6,11 +6,18 @@ import { ToastService } from '../../../core/services/toast.service';
 import { Question } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
+import { StudentHintBoxComponent } from './student-hint-box/student-hint-box.component';
 
 @Component({
   selector: 'app-practice-recorder',
   standalone: true,
-  imports: [CommonModule, RouterModule, SkeletonComponent, ErrorStateComponent],
+  imports: [
+    CommonModule,
+    RouterModule,
+    SkeletonComponent,
+    ErrorStateComponent,
+    StudentHintBoxComponent,
+  ],
   templateUrl: './practice-recorder.component.html',
   styleUrl: './practice-recorder.component.css',
 })
@@ -22,6 +29,8 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
 
   questionId = '';
   question: Question | null = null;
+  courseCode = '';
+  courseName = '';
   loading = true;
   error: string | null = null;
 
@@ -78,6 +87,10 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
     }
   }
 
+  get displayCourseCode(): string {
+    return this.courseCode || this.question?.courseId || '';
+  }
+
   loadQuestion(): void {
     this.loading = true;
     this.error = null;
@@ -85,10 +98,27 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
       next: (q) => {
         this.question = q;
         this.loading = false;
+        this.resolveCourseLabel(q.courseId);
       },
       error: () => {
         this.error = 'Không tìm thấy câu hỏi yêu cầu. Vui lòng quay lại ngân hàng câu hỏi.';
         this.loading = false;
+      },
+    });
+  }
+
+  private resolveCourseLabel(courseId: string): void {
+    if (!courseId) return;
+    this.practiceApi.getCourses().subscribe({
+      next: (courses) => {
+        const matched = courses.find((c) => c.id === courseId || c.code === courseId);
+        if (matched) {
+          this.courseCode = matched.code;
+          this.courseName = matched.name;
+        }
+      },
+      error: () => {
+        // Giữ fallback courseId nếu không tải được danh sách môn học
       },
     });
   }

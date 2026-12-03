@@ -34,8 +34,10 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     ports:
       - "8000:8000"
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     volumes:
       - ./ai-service/data:/app/data
+      - ./ai-service/app:/app/app
 
   # Chay khi truyen: docker compose --profile app up -d (hoac --profile full)
   backend:

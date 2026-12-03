@@ -294,7 +294,8 @@ def preview_course_document_as_pdf(course_id: str, filename: str) -> FileRespons
         path=str(pdf_path),
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}"
+            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}",
+            "Cache-Control": "no-store",
         },
     )
 
@@ -310,7 +311,8 @@ def download_or_open_course_document(course_id: str, filename: str) -> FileRespo
         path=str(target_path),
         media_type=media_type,
         headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}"
+            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}",
+            "Cache-Control": "no-store",
         },
     )
 
