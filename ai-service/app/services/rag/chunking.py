@@ -44,7 +44,7 @@ from app.services.rag.text_structure import (
 
 CHUNKING_STRATEGIES = ("recursive", "semantic", "legacy")
 DEFAULT_CHUNKING_STRATEGY = "recursive"
-CHUNKING_VERSION = "v4"
+CHUNKING_VERSION = "v5"
 
 CHUNKING_STRATEGY_LABELS = {
     "recursive": "Heading-aware Recursive Chunking (750 chars, sentence overlap)",
@@ -378,53 +378,99 @@ def _strip_section_header(text: str) -> str:
     return cleaned
 
 
+def _normalize_for_page_match(text: str) -> str:
+    """Chuẩn hóa đồng nhất nội dung trang gốc và nội dung chunk (nối gạch nối, bỏ số trang đứng riêng, gộp dấu câu)."""
+    if not text:
+        return ""
+    s = text.replace("\r\n", "\n").replace("\r", "\n")
+    s = re.sub(r"([A-Za-zÀ-ỹ])-\s*\n\s*([a-zà-ỹ])", r"\1\2", s)
+    lines = [ln.strip() for ln in s.split("\n") if ln.strip() and not re.fullmatch(r"\d{1,4}", ln.strip())]
+    joined = " ".join(lines).lower()
+    joined = re.sub(r"[^\wÀ-ỹ]+", " ", joined)
+    return re.sub(r"\s+", " ", joined).strip()
+
+
+def _build_page_probes(norm_body: str) -> tuple[list[str], list[str]]:
+    """Tạo danh sách chuỗi neo ở đầu/giữa và cuối chunk (tối thiểu 18 ký tự) để dò số trang bền vững."""
+    n = len(norm_body)
+    if n < 18:
+        return ([norm_body] if n >= 10 else []), ([norm_body] if n >= 10 else [])
+
+    head_probes: list[str] = []
+    for start, length in ((0, 44), (0, 28), (min(24, max(0, n - 28)), 30), (n // 2, 28)):
+        seg = norm_body[start : start + length].strip()
+        if len(seg) >= 18 and seg not in head_probes:
+            head_probes.append(seg)
+
+    tail_probes: list[str] = []
+    for length in (40, 26):
+        seg = norm_body[-length:].strip()
+        if len(seg) >= 18 and seg not in tail_probes:
+            tail_probes.append(seg)
+
+    return head_probes, tail_probes
+
+
 def _attach_page_numbers(
     chunks: list[dict[str, Any]],
     page_entries: Optional[list[tuple[int, str]]],
 ) -> list[dict[str, Any]]:
-    """Ánh xạ gần đúng số trang/slide bắt đầu và kết thúc cho từng chunk theo thứ tự xuất hiện."""
+    """Ánh xạ số trang/slide bắt đầu và kết thúc cho từng chunk theo thứ tự tăng dần của tài liệu."""
     if not chunks or not page_entries:
         return chunks
 
     normalized_pages = [
-        (page_num, re.sub(r"\s+", " ", page_text).strip())
+        (page_num, _normalize_for_page_match(page_text))
         for page_num, page_text in page_entries
         if page_text and page_text.strip()
     ]
+    normalized_pages = [(p, t) for p, t in normalized_pages if t]
     if not normalized_pages:
         return chunks
 
     cursor = 0
     total_pages = len(normalized_pages)
+
+    def _find_in_range(probes: list[str], start_i: int, end_i: int) -> Optional[int]:
+        for probe in probes:
+            for idx in range(start_i, end_i):
+                if probe in normalized_pages[idx][1]:
+                    return idx
+        return None
+
     for chunk in chunks:
-        body = re.sub(r"\s+", " ", _strip_section_header(str(chunk.get("text", "")))).strip()
-        if len(body) < 20:
+        body = _normalize_for_page_match(_strip_section_header(str(chunk.get("text", ""))))
+        if len(body) < 12:
             continue
-        head_probe = body[:48]
-        tail_probe = body[-48:] if len(body) >= 48 else head_probe
 
-        start_page: Optional[int] = None
-        end_page: Optional[int] = None
-        for idx in range(cursor, total_pages):
-            p_num, p_text = normalized_pages[idx]
-            if head_probe[:32] in p_text:
-                start_page = p_num
-                cursor = idx
-                break
-        if start_page is None:
-            for idx in range(0, total_pages):
-                p_num, p_text = normalized_pages[idx]
-                if head_probe[:28] in p_text:
-                    start_page = p_num
-                    cursor = idx
-                    break
+        head_probes, tail_probes = _build_page_probes(body)
+        if not head_probes:
+            continue
 
-        if start_page is not None:
+        near_forward_end = min(total_pages, cursor + 30)
+        matched_idx = _find_in_range(head_probes, cursor, near_forward_end)
+        if matched_idx is None and near_forward_end < total_pages:
+            matched_idx = _find_in_range(head_probes, near_forward_end, total_pages)
+
+        if matched_idx is not None:
+            cursor = matched_idx
+        else:
+            # Chỉ dò ngược tối đa 5 trang gần nhất (xử lý overlap cuối trang) để không kéo giật lùi cursor về đầu sách
+            near_back_start = max(0, cursor - 5)
+            matched_idx = _find_in_range(head_probes, near_back_start, cursor)
+            if matched_idx is None and near_back_start > 0:
+                matched_idx = _find_in_range(head_probes[:1], 0, near_back_start)
+
+        if matched_idx is not None:
+            start_page = normalized_pages[matched_idx][0]
             end_page = start_page
-            for idx in range(cursor, min(total_pages, cursor + 4)):
-                p_num, p_text = normalized_pages[idx]
-                if tail_probe[-32:] in p_text:
-                    end_page = p_num
+            tail_end_limit = min(total_pages, matched_idx + 5)
+            for tail_probe in tail_probes:
+                for idx in range(tail_end_limit - 1, matched_idx - 1, -1):
+                    if tail_probe in normalized_pages[idx][1]:
+                        end_page = max(start_page, normalized_pages[idx][0])
+                        break
+                if end_page > start_page:
                     break
             chunk["page_start"] = start_page
             chunk["page_end"] = end_page

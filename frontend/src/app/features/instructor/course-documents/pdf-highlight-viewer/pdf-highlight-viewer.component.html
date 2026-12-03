@@ -59,7 +59,9 @@
           {{
             excerptHighlightedOnPage
               ? 'Đã tô vàng trực tiếp trên trang'
-              : 'Không khớp đoạn này ở trang ' + currentPage
+              : !pageHasTextLayer
+                ? 'Trang ảnh scan (không có lớp chữ để tô vàng)'
+                : 'Không khớp đoạn này ở trang ' + currentPage
           }}
         </span>
       }

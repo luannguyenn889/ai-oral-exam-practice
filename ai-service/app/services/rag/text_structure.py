@@ -12,7 +12,11 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from app.services.rag.noise_filter import is_allowed_uppercase_heading, is_plausible_heading_line
+from app.services.rag.noise_filter import (
+    is_allowed_uppercase_heading,
+    is_plausible_heading_line,
+    is_toc_section_title,
+)
 
 _HEADING_TOP_EXPLICIT_RE = re.compile(
     r"^(?:chương|phần|chapter|part|unit)\s+(?:[\dIVXLivxl]+|[A-Z](?=[:.\-–)\s]|$))\b.*$",
@@ -22,6 +26,13 @@ _HEADING_SUB_EXPLICIT_RE = re.compile(
     r"^(?:mục|bài|section)\s+(?:[\dIVXLivxl]+|[A-Z](?=[:.\-–)\s]|$))\b.*$",
     re.IGNORECASE,
 )
+_EXPLICIT_HEADING_PROSE_CLAUSE_RE = re.compile(
+    r"^(?:chương|phần|chapter|part|unit|mục|bài|section)\s+(?:[\dIVXLivxl]+|[A-Z])"
+    r"(?:,\s+[a-zà-ỹ]|\s+(?:is|are|was|were|has|have|had|can|will|may|should|covers?|introduces?|discusses?|explains?|describes?|presents?|shows?|focuses?|provides?|examines?|deals?|and|or|to|of|in|on|with|for|là|có|được|trình\s+bày|giới\s+thiệu|mô\s+tả|phân\s+tích|đề\s+cập|và|hoặc|của|trong)\b)",
+    re.IGNORECASE,
+)
+_PROSE_SENTENCE_END_RE = re.compile(r"[a-zà-ỹ]{2,}[.?!](?:\s|$)")
+_TOC_DOTS_RE = re.compile(r"(?:\.{4,}|(?:\.\s){4,})\s*\d{1,4}\b")
 _HEADING_MULTI_NUMBERED_RE = re.compile(r"^(?:[IVX]{1,4}\.|(?:\d{1,2}\.){1,3}\d{1,2}\.?)\s+\S+")
 _HEADING_SINGLE_NUMBERED_RE = re.compile(r"^\d{1,2}\.\s+(.+)$")
 _PROSE_START_RE = re.compile(
@@ -58,10 +69,17 @@ def _detect_heading_level(line: str) -> Optional[int]:
     if m_md:
         return len(m_md.group(1))
 
-    if _HEADING_TOP_EXPLICIT_RE.match(s):
+    if is_toc_section_title(s):
         return 1
+
+    if _HEADING_TOP_EXPLICIT_RE.match(s):
+        if len(s) <= 95 and not s.endswith(".") and not _EXPLICIT_HEADING_PROSE_CLAUSE_RE.match(s):
+            return 1
+        return None
     if _HEADING_SUB_EXPLICIT_RE.match(s):
-        return 2
+        if len(s) <= 95 and not s.endswith(".") and not _EXPLICIT_HEADING_PROSE_CLAUSE_RE.match(s):
+            return 2
+        return None
 
     if _HEADING_MULTI_NUMBERED_RE.match(s) and len(s) <= 95 and not s.endswith("."):
         prefix_token = s.split()[0].rstrip(".")
@@ -104,11 +122,35 @@ def _format_breadcrumb(heading_stack: list[tuple[int, str]], max_chars: int = 14
     return crumb[:max_chars].strip()
 
 
+def _has_real_prose_body(body: str) -> bool:
+    """Kiểm tra một khối nội dung có phải văn bản kiến thức thật (có câu văn hoàn chỉnh) hay chỉ là liệt kê mục lục."""
+    if not body or len(body) < 120:
+        return False
+    if len(_TOC_DOTS_RE.findall(body)) >= 2:
+        return False
+    return bool(_PROSE_SENTENCE_END_RE.search(body))
+
+
 def _split_into_sections(text: str) -> list[tuple[str, str]]:
     """Tách văn bản thành các vùng (breadcrumb_title, section_body) theo ngăn xếp tiêu đề đa cấp."""
     sections: list[tuple[str, str]] = []
     heading_stack: list[tuple[int, str]] = []
     current_lines: list[str] = []
+    in_toc_block = False
+
+    def flush_section() -> None:
+        nonlocal in_toc_block
+        body = "\n".join(current_lines).strip()
+        if not body:
+            return
+        if in_toc_block and _has_real_prose_body(body):
+            in_toc_block = False
+            while heading_stack and is_toc_section_title(heading_stack[0][1]):
+                heading_stack.pop(0)
+        crumb = _format_breadcrumb(heading_stack)
+        if in_toc_block and not is_toc_section_title(crumb):
+            crumb = f"CONTENTS > {crumb}" if crumb else "CONTENTS"
+        sections.append((crumb, body))
 
     for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         stripped = raw_line.strip()
@@ -120,21 +162,26 @@ def _split_into_sections(text: str) -> list[tuple[str, str]]:
             continue
         h_level = _detect_heading_level(stripped)
         if h_level is not None:
-            body = "\n".join(current_lines).strip()
-            if body:
-                sections.append((_format_breadcrumb(heading_stack), body))
+            flush_section()
             clean_title = re.sub(r"^#{1,4}\s*", "", stripped).strip()
-            while heading_stack and heading_stack[-1][0] >= h_level:
-                heading_stack.pop()
-            heading_stack.append((h_level, clean_title))
+            if is_toc_section_title(clean_title):
+                in_toc_block = True
+                heading_stack = [(1, clean_title)]
+            elif in_toc_block:
+                # Giữ tiêu đề gốc Mục lục ở vị trí 0 cho tới khi thực sự gặp đoạn văn kiến thức thật
+                while len(heading_stack) > 1 and heading_stack[-1][0] >= h_level:
+                    heading_stack.pop()
+                heading_stack.append((h_level, clean_title))
+            else:
+                while heading_stack and heading_stack[-1][0] >= h_level:
+                    heading_stack.pop()
+                heading_stack.append((h_level, clean_title))
             current_lines = []
         else:
             current_lines.append(stripped)
 
-    tail_body = "\n".join(current_lines).strip()
-    if tail_body:
-        sections.append((_format_breadcrumb(heading_stack), tail_body))
-    elif heading_stack and not sections:
+    flush_section()
+    if not sections and heading_stack:
         crumb = _format_breadcrumb(heading_stack)
         sections.append((crumb, crumb))
 
