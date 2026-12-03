@@ -216,3 +216,88 @@ class RagSuggestAnswerResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+HintLevel = Literal["keywords", "outline"]
+
+
+class StudentHintRubricItem(BaseModel):
+    name: str
+    description: str = ""
+
+
+class StudentHintRequest(BaseModel):
+    course_id: str = Field(default="default", description="Mã học phần")
+    question: str = Field(..., min_length=3, description="Nội dung câu hỏi phát vấn")
+    topic: Optional[str] = Field(default=None, description="Chủ đề câu hỏi")
+    reference_answer: Optional[str] = Field(
+        default=None,
+        description="Đáp án mẫu (chỉ dùng phía server để rút trích từ khóa/dàn ý, không trả nguyên văn cho SV)",
+    )
+    rubric: list[StudentHintRubricItem] = Field(default_factory=list)
+    hint_level: HintLevel = Field(
+        default="keywords",
+        description="'keywords' (Gợi ý nhẹ: từ khóa cốt lõi) hoặc 'outline' (Gợi ý vừa: dàn ý các bước nói)",
+    )
+    llm_model: Optional[str] = Field(default=None)
+
+
+class StudentHintResponse(BaseModel):
+    course_id: str
+    hint_level: HintLevel
+    keywords: list[str] = Field(default_factory=list)
+    outline_steps: list[str] = Field(default_factory=list)
+    study_references: list[str] = Field(
+        default_factory=list,
+        description="Vị trí tài liệu (tên file, mục, trang) để SV tự ôn lại khi chưa có đáp án mẫu",
+    )
+    notice: str
+    llm_model: str
+    warnings: list[str] = Field(default_factory=list)
+
+
+ChatRole = Literal["student", "instructor", "admin"]
+
+
+class ChatMessageItem(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=3000)
+
+
+class RagChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=3000, description="Tin nhắn mới của người dùng")
+    history: list[ChatMessageItem] = Field(
+        default_factory=list,
+        description="Lịch sử hội thoại gần nhất (tối đa 8 lượt)",
+    )
+    user_role: ChatRole = Field(
+        default="student",
+        description="Vai trò người dùng để điều chỉnh phong cách trợ lý ('student' hoặc 'instructor')",
+    )
+    course_id: Optional[str] = Field(
+        default=None,
+        description="Mã học phần để tra cứu kho giáo trình RAG (để trống nếu hỏi tự do)",
+    )
+    use_rag: bool = Field(default=True, description="Bật tra cứu kho giáo trình RAG")
+    in_exam_room: bool = Field(
+        default=False,
+        description="True nếu SV đang ở phòng thu âm luyện nói (chế độ chỉ gợi mở, không giải hộ)",
+    )
+    llm_model: Optional[str] = Field(default=None)
+
+
+class RagChatCitation(BaseModel):
+    source: str
+    section_title: str = ""
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+    snippet: str = ""
+
+
+class RagChatResponse(BaseModel):
+    reply: str
+    citations: list[RagChatCitation] = Field(default_factory=list)
+    used_rag: bool = False
+    course_id: Optional[str] = None
+    llm_model: str
+    warnings: list[str] = Field(default_factory=list)
+
+

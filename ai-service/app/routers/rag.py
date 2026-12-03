@@ -22,6 +22,8 @@ from app.routers.rag_documents import (
     upload_and_index_document,
 )
 from app.schemas.rag_schema import (
+    RagChatRequest,
+    RagChatResponse,
     RagChunkResult,
     RagIndexJobResponse,
     RagIndexRequest,
@@ -31,9 +33,13 @@ from app.schemas.rag_schema import (
     RagStatusResponse,
     RagSuggestAnswerRequest,
     RagSuggestAnswerResponse,
+    StudentHintRequest,
+    StudentHintResponse,
     SuggestedRubricCriterion,
 )
 from app.services import rag_service
+from app.services.rag.chat import chat_with_rag_assistant
+from app.services.rag.student_hint import generate_student_hint
 
 router = APIRouter(prefix="/ai/rag", tags=["rag"])
 router.include_router(documents_router)
@@ -196,6 +202,50 @@ def suggest_reference_answer_endpoint(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Lỗi khi AI khởi tạo bản nháp đáp án từ RAG: {exc}"
+        ) from exc
+
+
+@router.post("/student-hint", response_model=StudentHintResponse)
+def student_hint_endpoint(request: StudentHintRequest) -> StudentHintResponse:
+    """Sinh gợi ý 2 cấp độ (từ khóa / dàn ý) giúp sinh viên ôn luyện nói mà không lộ đáp án mẫu."""
+    try:
+        result = generate_student_hint(
+            course_id=request.course_id,
+            question=request.question,
+            topic=request.topic,
+            reference_answer=request.reference_answer,
+            rubric=[item.model_dump() for item in request.rubric],
+            hint_level=request.hint_level,
+            llm_model=request.llm_model,
+        )
+        return StudentHintResponse(**result)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve)) from ve
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Lỗi khi AI tạo gợi ý trả lời: {exc}"
+        ) from exc
+
+
+@router.post("/chat", response_model=RagChatResponse)
+def rag_chat_endpoint(request: RagChatRequest) -> RagChatResponse:
+    """Trợ lý Chatbot AI kết hợp Hybrid RAG, thích ứng theo vai trò Sinh viên / Giảng viên."""
+    try:
+        result = chat_with_rag_assistant(
+            message=request.message,
+            history=[item.model_dump() for item in request.history],
+            user_role=request.user_role,
+            course_id=request.course_id,
+            use_rag=request.use_rag,
+            in_exam_room=request.in_exam_room,
+            llm_model=request.llm_model,
+        )
+        return RagChatResponse(**result)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve)) from ve
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Lỗi khi xử lý hội thoại AI: {exc}"
         ) from exc
 
 

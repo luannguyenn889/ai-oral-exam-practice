@@ -1,19 +1,234 @@
 <section class="ai-chat" aria-label="Trợ lý AI">
   @if (isOpen) {
-    <div class="ai-chat__panel">
-      <div class="ai-chat__heading">
-        <div>
-          <strong>Trợ lý AI</strong>
-          <span>Hỗ trợ ôn luyện vấn đáp</span>
+    <div
+      class="ai-chat__panel"
+      [class.ai-chat__panel--expanded]="isExpanded"
+      role="dialog"
+      [attr.aria-label]="assistantTitle"
+    >
+      <!-- Header xanh dương nhạt đồng bộ toàn hệ thống -->
+      <header class="ai-chat__header">
+        <div class="ai-chat__brand">
+          <span class="ai-chat__mark" aria-hidden="true">
+            <span class="material-symbols-outlined">school</span>
+          </span>
+          <div class="ai-chat__titles">
+            <h2 class="ai-chat__title">{{ assistantTitle }}</h2>
+            <p class="ai-chat__subtitle">{{ assistantSubtitle }}</p>
+          </div>
         </div>
-        <button type="button" class="ai-chat__close" (click)="toggle()" aria-label="Đóng trợ lý">×</button>
+
+        <div class="ai-chat__header-actions">
+          <button
+            type="button"
+            class="ai-chat__icon-btn"
+            [disabled]="sending || messages.length === 0"
+            (click)="clearConversation()"
+            aria-label="Cuộc trò chuyện mới"
+            title="Cuộc trò chuyện mới"
+          >
+            <span class="material-symbols-outlined">edit_square</span>
+          </button>
+          <button
+            type="button"
+            class="ai-chat__icon-btn"
+            (click)="toggleExpand()"
+            [attr.aria-label]="isExpanded ? 'Thu gọn khung trò chuyện' : 'Mở rộng khung trò chuyện'"
+            [title]="isExpanded ? 'Thu gọn' : 'Mở rộng'"
+          >
+            <span class="material-symbols-outlined">
+              {{ isExpanded ? 'close_fullscreen' : 'open_in_full' }}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="ai-chat__icon-btn"
+            (click)="toggle()"
+            aria-label="Đóng trợ lý"
+            title="Đóng"
+          >
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Thanh chọn học phần & Status Badge Giáo trình RAG -->
+      <div class="ai-chat__context-bar">
+        <div class="ai-chat__course-wrap">
+          <span class="material-symbols-outlined ai-chat__context-icon" aria-hidden="true">menu_book</span>
+          <select
+            class="ai-chat__course-select"
+            [(ngModel)]="selectedCourseCode"
+            aria-label="Chọn học phần tra cứu giáo trình"
+          >
+            <option value="">Hỏi đáp tổng quát</option>
+            @for (c of courses; track c.id) {
+              <option [value]="c.code">{{ c.code }} — {{ c.name }}</option>
+            }
+          </select>
+        </div>
+
+        <button
+          type="button"
+          class="ai-chat__rag-badge"
+          [class.ai-chat__rag-badge--ready]="isRagReady"
+          [disabled]="!selectedCourseCode"
+          (click)="toggleRag()"
+          [attr.aria-pressed]="isRagReady"
+          [title]="
+            isRagReady
+              ? 'Đang bật tra cứu kho giáo trình RAG (bấm để tắt)'
+              : selectedCourseCode
+                ? 'Đang tắt RAG (bấm để bật tra cứu giáo trình)'
+                : 'Chọn học phần để bật tra cứu giáo trình RAG'
+          "
+        >
+          <span class="ai-chat__rag-dot" aria-hidden="true"></span>
+          <span>{{ isRagReady ? 'Giáo trình RAG' : 'RAG tắt' }}</span>
+        </button>
       </div>
-      <p>Giao diện trò chuyện sẽ được kết nối với AI service ở bước tiếp theo.</p>
+
+      @if (!isInstructor && inExamRoom) {
+        <div class="ai-chat__guard-bar" role="note">
+          <span class="material-symbols-outlined" aria-hidden="true">shield</span>
+          <span>Đang trong phòng thu âm: trợ lý chỉ gợi mở ý, không giải hộ đáp án.</span>
+        </div>
+      }
+
+      <!-- Luồng tin nhắn có gradient fade mép trên/dưới & scrollbar mảnh -->
+      <div class="ai-chat__messages-wrap">
+        <div
+          #messagesContainer
+          class="ai-chat__messages"
+          role="log"
+          aria-live="polite"
+          (scroll)="onMessagesScroll()"
+        >
+          @if (messages.length === 0) {
+            <div class="ai-chat__empty">
+              <div class="ai-chat__empty-intro">
+                <span class="ai-chat__empty-icon" aria-hidden="true">
+                  <span class="material-symbols-outlined">auto_awesome</span>
+                </span>
+                <p class="ai-chat__empty-lead">
+                  @if (isInstructor) {
+                    Hỏi nhanh kiến thức trong kho tài liệu môn học, nhờ đề xuất câu hỏi phụ hoặc tư vấn chia điểm Rubric.
+                  } @else {
+                    Đặt câu hỏi về bài học, gửi thử ý trả lời để nhận góp ý nhanh hoặc luyện phản xạ vấn đáp.
+                  }
+                </p>
+              </div>
+
+              <div class="ai-chat__prompts">
+                @for (item of quickPrompts; track item.label) {
+                  <button
+                    type="button"
+                    class="ai-chat__prompt-btn"
+                    [disabled]="sending"
+                    (click)="useQuickPrompt(item.prompt)"
+                  >
+                    <span class="ai-chat__prompt-head">
+                      <span class="material-symbols-outlined ai-chat__prompt-icon" aria-hidden="true">
+                        {{ item.icon }}
+                      </span>
+                      <span class="ai-chat__prompt-label">{{ item.label }}</span>
+                    </span>
+                    <span class="ai-chat__prompt-preview">{{ item.prompt }}</span>
+                  </button>
+                }
+              </div>
+            </div>
+          } @else {
+            @for (msg of messages; track msg.id; let idx = $index) {
+              <app-ai-chat-message
+                [message]="msg"
+                [selectedCourseCode]="selectedCourseCode"
+                [isInstructor]="isInstructor"
+                [inQuestionEditor]="inQuestionEditor"
+                [sending]="sending"
+                [isCopied]="copiedMessageId === msg.id"
+                (copy)="copyReply($event)"
+                (applyToEditor)="onApplyToEditor($event)"
+                (condense)="condenseReply()"
+                (regenerate)="regenerateForMessage(idx)"
+                (makeHarder)="makeHarder()"
+                (previewCitation)="openCitationPreview($event)"
+              />
+            }
+
+            @if (sending) {
+              <div class="ai-chat__typing" aria-label="Trợ lý đang soạn câu trả lời">
+                <span class="ai-chat__typing-dot"></span>
+                <span class="ai-chat__typing-dot"></span>
+                <span class="ai-chat__typing-dot"></span>
+              </div>
+            }
+          }
+          <div #messagesEnd></div>
+        </div>
+
+        <!-- Nút cuộn xuống căn giữa ngay phía trên thanh nhập liệu -->
+        @if (showScrollToBottom) {
+          <button
+            type="button"
+            class="ai-chat__scroll-bottom"
+            (click)="scrollToBottom()"
+            aria-label="Cuộn xuống cuối cuộc trò chuyện"
+            title="Cuộn xuống cuối"
+          >
+            <span class="material-symbols-outlined">arrow_downward</span>
+          </button>
+        }
+      </div>
+
+      <!-- Khung nhập liệu gọn, tự giãn chiều cao, nút gửi đặt trong góc phải -->
+      <footer class="ai-chat__composer">
+        <div class="ai-chat__input-box">
+          <textarea
+            #composerInput
+            class="ai-chat__input"
+            rows="1"
+            [(ngModel)]="draft"
+            [disabled]="sending"
+            (input)="autoResizeInput($event)"
+            (keydown)="onComposerKeydown($event)"
+            [placeholder]="
+              isInstructor
+                ? 'Nhập yêu cầu tra cứu giáo trình hoặc biên soạn...'
+                : 'Nhập câu hỏi ôn tập hoặc gửi thử ý trả lời...'
+            "
+            aria-label="Nội dung tin nhắn gửi trợ lý AI"
+          ></textarea>
+          <button
+            type="button"
+            class="ai-chat__send-btn"
+            [disabled]="sending || !draft.trim()"
+            (click)="sendMessage()"
+            aria-label="Gửi tin nhắn"
+            title="Gửi (Enter)"
+          >
+            <span class="material-symbols-outlined">arrow_upward</span>
+          </button>
+        </div>
+      </footer>
     </div>
   }
 
-  <button type="button" class="ai-chat__toggle" (click)="toggle()" [attr.aria-expanded]="isOpen">
-    <span class="material-symbols-outlined">{{ isOpen ? 'close' : 'chat' }}</span>
-    <span class="ai-chat__toggle-label">{{ isOpen ? 'Đóng' : 'Hỏi AI' }}</span>
-  </button>
+  @if (!isOpen) {
+    <button
+      type="button"
+      class="ai-chat__toggle"
+      (click)="toggle()"
+      aria-expanded="false"
+    >
+      <span class="material-symbols-outlined">forum</span>
+      <span class="ai-chat__toggle-label">Hỏi trợ lý AI</span>
+    </button>
+  }
 </section>
+
+<app-rag-chunk-preview-modal
+  [courseCode]="inspectingCourseCode"
+  [chunk]="inspectingChunk"
+  (closed)="closeCitationPreview()"
+/>
