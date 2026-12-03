@@ -3,7 +3,7 @@
 
 **Tên đề tài NCKH:** Xây dựng phần mềm hỗ trợ ôn luyện thi vấn đáp sử dụng trí tuệ nhân tạo  
 **Tên hệ thống:** AI Oral Exam Practice  
-**Phiên bản:** 2.0  
+**Phiên bản:** 2.1 *(Cập nhật đồng bộ các tính năng mở rộng thực tế, lưu ý kiến trúc chuyển tiếp và đề xuất mở rộng theo bài toán)*  
 **Đơn vị quản lý chuyên môn:** Khoa Công nghệ thông tin – Trường Đại học Quy Nhơn  
 **Thời gian thực hiện đề tài:** Từ ngày 01/06/2026 đến ngày 31/03/2027  
 **Hướng dẫn bởi:** ThS. Vũ Sơn Lâm  
@@ -27,6 +27,7 @@
   - [1.6 Tài liệu tham khảo](#16-tài-liệu-tham-khảo)
   - [1.7 Quy ước tài liệu](#17-quy-ước-tài-liệu)
   - [1.8 Tổng quan hệ thống](#18-tổng-quan-hệ-thống)
+    - [1.8.1 Lưu ý kiến trúc triển khai thực tế và lộ trình chuẩn hóa](#181-lưu-ý-kiến-trúc-triển-khai-thực-tế-và-lộ-trình-chuẩn-hóa)
 - [2. YÊU CẦU CHỨC NĂNG](#2-yêu-cầu-chức-năng)
   - [2.1 Các tác nhân](#21-các-tác-nhân)
   - [2.2 Các chức năng của hệ thống](#22-các-chức-năng-của-hệ-thống)
@@ -80,14 +81,15 @@
 | 2 | Bảng 1.2 | Phân khúc người dùng mục tiêu |
 | 3 | Bảng 1.3 | Mục tiêu nghiên cứu và triển khai SMART |
 | 4 | Bảng 1.4 | Từ điển thuật ngữ và các từ viết tắt trong hệ thống |
-| 5 | Bảng 2.1 | Ma trận mô tả chi tiết vai trò và quyền hạn của các tác nhân |
-| 6 | Bảng 2.2 | Danh mục yêu cầu chức năng của Quản trị viên (Admin) |
-| 7 | Bảng 2.3 | Danh mục yêu cầu chức năng của Giảng viên (Instructor) |
-| 8 | Bảng 2.4 | Danh mục yêu cầu chức năng của Sinh viên (Student) |
-| 9 | Bảng 2.5 | Danh mục Quy tắc nghiệp vụ (Business Rules) |
-| 10 | Bảng 4.1 | Danh mục yêu cầu phi chức năng (NFR) |
-| 11 | Bảng A.1 | Ma trận truy vết 8 nội dung nghiên cứu trong Thuyết minh đề tài NCKH |
-| 12 | Bảng B.1 | Ví dụ mẫu bộ tiêu chí Chỉ dẫn chấm điểm (Rubric) học phần Cơ sở dữ liệu |
+| 5 | Bảng 1.5 | So sánh kiến trúc triển khai giai đoạn Prototype và kiến trúc chuẩn hóa mục tiêu |
+| 6 | Bảng 2.1 | Ma trận mô tả chi tiết vai trò và quyền hạn của các tác nhân |
+| 7 | Bảng 2.2 | Danh mục yêu cầu chức năng của Quản trị viên (Admin) |
+| 8 | Bảng 2.3 | Danh mục yêu cầu chức năng của Giảng viên (Instructor) |
+| 9 | Bảng 2.4 | Danh mục yêu cầu chức năng của Sinh viên (Student) |
+| 10 | Bảng 2.5 | Danh mục Quy tắc nghiệp vụ (Business Rules) |
+| 11 | Bảng 4.1 | Danh mục yêu cầu phi chức năng (NFR) |
+| 12 | Bảng A.1 | Ma trận truy vết 8 nội dung nghiên cứu trong Thuyết minh đề tài NCKH |
+| 13 | Bảng B.1 | Ví dụ mẫu bộ tiêu chí Chỉ dẫn chấm điểm (Rubric) học phần Cơ sở dữ liệu |
 
 ### Danh mục hình ảnh
 
@@ -195,12 +197,18 @@ Hệ thống được định vị là một **ứng dụng Web (Web Application
 2. **Các phân hệ chức năng cốt lõi:**
    - Quản lý tài khoản, xác thực (JWT, tùy chọn Google OAuth2) và phân quyền theo vai trò (`student`, `instructor`, `admin`).
    - Quản lý học phần, ghi danh sinh viên, ngân hàng câu hỏi vấn đáp có quản lý phiên bản (`QuestionVersion`), đáp án tham chiếu, tài liệu giáo trình tham khảo và bộ chỉ dẫn chấm điểm (`RubricVersion`, `RubricCriterion`).
-   - Phòng luyện tập vấn đáp: ghi âm trực tiếp qua trình duyệt, đếm giờ, nghe lại, ghi lại, tải lên tệp âm thanh lưu trữ an toàn.
-   - Chuyển đổi giọng nói thành văn bản tiếng Việt (STT – Whisper hoặc API tương đương), cho phép sinh viên kiểm tra, chỉnh sửa lỗi nhận dạng và xác nhận Transcript.
-   - Phân tích nội dung ngữ nghĩa, chấm điểm tự động theo từng tiêu chí Rubric bằng LLM (Gemini / OpenAI GPT hoặc tương đương), trả về dẫn chứng, điểm mạnh, lỗi sai/ý thiếu và gợi ý cải thiện.
-   - Lưu lịch sử phiên luyện tập, theo dõi tiến bộ qua nhiều lần thử.
+   - Phòng luyện tập vấn đáp: ghi âm trực tiếp qua trình duyệt (hoặc tải lên tệp âm thanh có sẵn để luyện tập/kiểm thử), đếm giờ, nghe lại, ghi lại, tải lên tệp âm thanh lưu trữ an toàn; hỗ trợ **Hộp gợi ý ôn tập đa cấp** (`keywords` / `outline`) sinh từ AI và kho giáo trình.
+   - Chuyển đổi giọng nói thành văn bản tiếng Việt (STT – Whisper hoặc API tương đương), tích hợp bước **tự động hiệu đính chính tả & chuẩn hóa thuật ngữ chuyên ngành CNTT bằng LLM** theo ngữ cảnh đề bài, cho phép sinh viên kiểm tra, chỉnh sửa và xác nhận Transcript.
+   - Kho tài liệu giáo trình tham khảo ứng dụng **Hybrid RAG (ChromaDB Dense + BM25 Sparse + RRF)** tích hợp nhận dạng quang học **OCR** (tiếng Việt/tiếng Anh), xem trước tài liệu, công cụ kiểm thử tìm kiếm và **đồng bộ tài liệu từ Google Drive**.
+   - Phân tích nội dung ngữ nghĩa, chấm điểm tự động theo từng tiêu chí Rubric bằng LLM (Gemini / OpenAI GPT hoặc tương đương), trả về dẫn chứng, điểm mạnh, lỗi sai/ý thiếu kèm **trích dẫn đoạn giáo trình nguồn**, gợi ý cải thiện và hỗ trợ **đọc phản hồi bằng giọng nói (TTS)**.
+   - Lưu lịch sử phiên luyện tập, theo dõi tiến bộ qua nhiều lần thử; cung cấp màn hình **Phân tích lỗ hổng kiến thức lớp học** cho giảng viên (câu hỏi yếu, tiêu chí đạt thấp, chủ đề yếu, ý thiếu phổ biến, nhận định sư phạm).
    - Chức năng đối soát nghiên cứu: quản lý đồng thuận nghiên cứu của sinh viên, hàng đợi chấm mẫu độc lập (Blind Review) của giảng viên, thống kê chỉ số độ lệch **MAE**, quản lý phiên bản Prompt và xuất dữ liệu nghiên cứu đã khử định danh.
-   - Quản trị vận hành và giám sát trạng thái AI Service.
+   - Quản trị vận hành, giám sát trạng thái AI Service, **xoay vòng đa khóa API AI (Key Rotation & Failover)** để tối ưu hạn mức và nhật ký kiểm toán hệ thống.
+3. **Các chức năng mở rộng đề xuất cho bài toán (Định hướng nâng cao / Phase 2):**
+   - **Thi thử vấn đáp theo bộ đề nhiều câu hỏi (Mock Oral Exam):** Rút ngẫu nhiên liên tiếp 2–3 câu hỏi trong một ca thi hoàn chỉnh (tắt gợi ý) để mô phỏng sát kỳ thi kết thúc học phần.
+   - **Câu hỏi phụ đào sâu kiểu Socratic (AI Follow-up Question):** Sinh 1–2 câu hỏi phụ đánh trực tiếp vào các ý sinh viên trả lời còn thiếu/mơ hồ (kế thừa phương pháp *Socratic Mind* [3]).
+   - **Sinh câu hỏi & Rubric nháp từ giáo trình RAG:** Tự động khởi tạo bản nháp câu hỏi, đáp án mẫu và Rubric thang 10 ở trạng thái `ai_draft` chờ giảng viên phê duyệt (Human-in-the-loop).
+   - **Từ điển thuật ngữ chuyên ngành học phần (Domain Glossary):** Cho phép giảng viên khai báo danh sách thuật ngữ CNTT trọng tâm của môn học để làm ngữ cảnh định hướng cho STT, giảm trực tiếp tỷ lệ lỗi từ `WER`.
 
 #### Hạng mục nằm ngoài phạm vi (Out-of-Scope)
 
@@ -230,6 +238,12 @@ Hệ thống được định vị là một **ứng dụng Web (Web Application
 | **Transcript** | Văn bản được chuyển đổi từ bản ghi âm câu trả lời vấn đáp của sinh viên |
 | **HITL** | Human-in-the-loop – Cơ chế có con người tham gia kiểm duyệt trong vòng lặp AI (sinh viên duyệt Transcript; giảng viên duyệt Rubric và chấm đối chiếu) |
 | **RAG** | Retrieval-Augmented Generation – Kỹ thuật truy xuất ngữ cảnh từ giáo trình môn học hỗ trợ đối chiếu kiến thức bổ sung |
+| **RRF** | Reciprocal Rank Fusion – Công thức dung hợp thứ hạng kết hợp tìm kiếm ngữ nghĩa (Dense Vector) và từ khóa (BM25) trong Hybrid RAG |
+| **OCR** | Optical Character Recognition – Nhận dạng ký tự quang học (Tesseract hỗ trợ tiếng Việt `vie` và tiếng Anh `eng`) để trích xuất văn bản từ giáo trình dạng ảnh scan |
+| **TTS** | Text-to-Speech – Công nghệ chuyển đổi văn bản thành giọng nói để đọc phản hồi đánh giá AI cho sinh viên |
+| **Socratic Follow-up** | Kỹ thuật hỏi đáp dẫn dắt đặt câu hỏi phụ đào sâu vào phần sinh viên trả lời còn thiếu hoặc chưa rõ |
+| **Key Rotation / Failover** | Cơ chế xoay vòng đa khóa API (Round-Robin) và tự động chuyển khóa dự phòng kèm thời gian chờ (Cooldown) khi gặp lỗi giới hạn hạn mức (`429`) |
+| **Audit Log** | Nhật ký kiểm toán ghi nhận lịch sử thao tác quản trị và thay đổi cấu hình mô hình/Prompt AI |
 | **MAE** | Mean Absolute Error – Độ lệch trung bình tuyệt đối giữa điểm AI chấm và điểm giảng viên chấm, dùng để kiểm chứng độ chính xác |
 | **WER / CER** | Word Error Rate / Character Error Rate – Tỷ lệ lỗi từ / lỗi ký tự của bước nhận dạng giọng nói tiếng Việt |
 | **Blind Review** | Chấm mù / Chấm đối chiếu độc lập – Chế độ ẩn điểm AI khi giảng viên chấm mẫu để tránh thiên lệch chủ quan |
@@ -335,6 +349,20 @@ stateDiagram-v2
 
 *[Hình 1.2: Sơ đồ vòng đời trạng thái của một Phiên luyện tập vấn đáp]*
 
+#### 1.8.1 Lưu ý kiến trúc triển khai thực tế và lộ trình chuẩn hóa
+
+Trong quá trình phát triển cuốn chiếu theo phương pháp **Agile** (nêu tại mục Cách tiếp cận nghiên cứu của Thuyết minh), hệ thống được phân định rõ giữa **Kiến trúc giai đoạn Prototype / Thử nghiệm nhanh** và **Kiến trúc chuẩn hóa mục tiêu cho Pilot Test / Triển khai chính thức** nhằm tối ưu tốc độ kiểm thử thuật toán AI nhưng vẫn đảm bảo tính toàn vẹn, bảo mật và tái lập khoa học:
+
+*Bảng 1.5: So sánh kiến trúc triển khai giai đoạn Prototype và kiến trúc chuẩn hóa mục tiêu*
+
+| Khía cạnh kiến trúc | Giai đoạn Prototype / Phát triển cuốn chiếu | Giai đoạn Chuẩn hóa Pilot Test / Production (Mục tiêu SRS) |
+|---|---|---|
+| **Ranh giới giao tiếp AI Service** | Frontend Angular được phép gọi trực tiếp một số endpoint nội bộ của FastAPI (`:8000` qua cấu hình CORS cục bộ như `/ai/transcriptions/*`, `/ai/evaluations`, `/ai/rag/*`, `/ai/config`) để tăng tốc thử nghiệm độc lập pipeline STT/RAG/LLM. | Toàn bộ lưu lượng từ trình duyệt đi **100% qua Spring Boot Backend (`/api/**`)**; Backend kiểm tra JWT/RBAC rồi chuyển tiếp sang FastAPI nội bộ kèm khóa dịch vụ `X-Internal-Service-Key` (`NFR-11`). |
+| **Lược đồ lưu trữ phiên luyện tập** | Lưu gọn trên bảng `practice_records` (gồm `transcript`, `audio_url`, `total_score`, `evaluation_json`, `instructor_score`, `instructor_notes`) để hoàn thiện nhanh luồng đầu–cuối. | Tách đầy đủ các bảng chuẩn hóa (`practice_sessions`, `audio_assets`, `transcription_runs`, `evaluation_runs`, `evaluation_criterion_scores`, `human_reviews`, `human_review_criterion_scores`, `research_consents`) để tính tự động `WER`, `MAE` theo từng tiêu chí và tái lập nhiều lần chạy (`NFR-20`). |
+| **Lưu trữ tệp âm thanh** | Lưu tệp cục bộ tại thư mục riêng tư `data/audio/` của Backend và kiểm soát stream qua JWT (`/api/practice-records/audio/{fileName}`). | Lưu tại Private Object Storage (MinIO / S3-compatible hoặc phân vùng lưu trữ riêng) kèm mã băm `SHA-256` và tác vụ nền tự xóa theo `expires_at` (`NFR-13`). |
+| **Quản lý hạn mức API AI** | Hỗ trợ xoay vòng đa khóa `GEMINI_API_KEYS` (Round-Robin + Cooldown 60s/300s khi gặp lỗi `429 / RESOURCE_EXHAUSTED`) trong `ai-service` để tiết kiệm kinh phí NCKH. | Tiếp tục duy trì cơ chế đa khóa kèm ghi nhật ký mức tiêu thụ token/lượt gọi và cảnh báo ngưỡng chi phí trên giao diện quản trị (`FR-A-17`, `NFR-21`). |
+| **Kho giáo trình tham khảo (Hybrid RAG)** | Tích hợp hoàn chỉnh ChromaDB (Dense Vector) + BM25 (Sparse) + công thức dung hợp thứ hạng RRF (k = 60), OCR Tesseract (`vie` + `eng`) và đồng bộ từ Google Drive (`/api/drive/upload`). | Chuẩn hóa kiểm soát quyền truy cập kho tài liệu theo từng học phần và khóa cứng nguyên tắc ưu tiên Đáp án mẫu + Rubric giảng viên cao hơn ngữ cảnh RAG (`BR-16`). |
+
 ---
 
 ## 2. YÊU CẦU CHỨC NĂNG
@@ -376,6 +404,8 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | 14 | **FR-A-14** | Báo cáo & Dữ liệu nghiên cứu | Xem biểu đồ hoạt động theo mốc thời gian | Khi quản trị viên chọn khoảng thời gian (tháng/năm hoặc đợt Pilot Test) trên trang báo cáo, hệ thống SHALL lọc dữ liệu và trực quan hóa số lượng phiên luyện tập, độ trễ trung bình STT/LLM và số tài khoản hoạt động dưới dạng biểu đồ cột/đường. |
 | 15 | **FR-A-15** | Báo cáo & Dữ liệu nghiên cứu | Xuất báo cáo thống kê & Dữ liệu nghiên cứu khử định danh | Khi quản trị viên yêu cầu kết xuất dữ liệu phục vụ báo cáo NCKH, hệ thống SHALL xuất tệp CSV/JSON/Excel chỉ bao gồm các phiên có trạng thái đồng thuận hợp lệ (`research_consents`), đồng thời thay thế mọi thông tin định danh cá nhân (PII) bằng mã giả danh (`participant_code`). |
 | 16 | **FR-A-16** | Hỗ trợ vận hành | Phát thông báo hệ thống & Tiếp nhận phản ánh lỗi | Khi quản trị viên truy cập mục Hỗ trợ vận hành, hệ thống SHALL hiển thị cảnh báo lỗi vận hành/sao lưu hoặc yêu cầu hỗ trợ từ người dùng, cho phép phản hồi trực tiếp và biên soạn gửi thông báo hệ thống đến toàn bộ tài khoản đang hoạt động. |
+| 17 | **FR-A-17** | Giám sát & Cấu hình AI | Quản lý đa khóa API AI & Hạn mức sử dụng *(Mở rộng đã tích hợp)* | Khi hệ thống vận hành AI Service với nhiều API Key dự phòng (`GEMINI_API_KEYS`), hệ thống SHALL tự động phân phối xoay vòng (Round-Robin), kích hoạt chuyển khóa dự phòng kèm thời gian nghỉ (Cooldown) khi gặp lỗi quá hạn mức (`429 / RESOURCE_EXHAUSTED`) và hiển thị trạng thái số khóa đang cấu hình trên trang quản trị mà không lộ giá trị khóa. |
+| 18 | **FR-A-18** | Giám sát & An toàn | Xem nhật ký kiểm toán hệ thống (Audit Log) *(Đề xuất mở rộng)* | Khi quản trị viên truy cập mục Nhật ký kiểm toán, hệ thống SHOULD hiển thị lịch sử các thao tác quan trọng (phân quyền, khóa tài khoản, đổi mô hình LLM, đổi phiên bản Prompt, xuất dữ liệu nghiên cứu) kèm người thực hiện và dấu thời gian phục vụ truy vết thực nghiệm. |
 
 #### 2.2.2 Chức năng của Giảng viên (Instructor)
 
@@ -401,6 +431,10 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | 16 | **FR-I-16** | Theo dõi & Chấm đối chiếu | Chấm điểm đối chiếu độc lập (Blind Review) và gắn nhận xét | Khi giảng viên thực hiện chấm mẫu cho một phiên luyện tập, hệ thống SHALL cung cấp tùy chọn ẩn điểm AI (Blind Review), cho phép giảng viên nhập điểm theo đúng từng tiêu chí của `RubricVersion` đã dùng kèm nhận xét chuyên môn và lưu bản ghi `DanhGiaDoiChieuGiangVien`. |
 | 17 | **FR-I-17** | Đánh giá thực nghiệm (NCKH) | Xem thống kê đối soát AI – Giảng viên (MAE) | Khi giảng viên truy cập màn hình Phân tích đối soát của học phần, hệ thống SHALL tự động tính và hiển thị số lượng mẫu đã đối chiếu, độ lệch trung bình tuyệt đối (**MAE**) tổng điểm và theo từng tiêu chí, sai lệch lớn nhất và danh sách các trường hợp chênh lệch cao để phân tích nguyên nhân. |
 | 18 | **FR-I-18** | Đánh giá thực nghiệm (NCKH) | Thử nghiệm đánh giá lại theo phiên bản Prompt/Model mới | Khi giảng viên/nghiên cứu viên chọn một tập phiên mẫu đã xác nhận Transcript và chọn `prompt_version` hoặc `model_version` mới, hệ thống SHALL kích hoạt lượt chạy đánh giá mới (`LuotDanhGiaAI` mới, không ghi đè lượt cũ) để so sánh sự cải thiện của chỉ số MAE. |
+| 19 | **FR-I-19** | Quản lý câu hỏi & học liệu | Đồng bộ giáo trình Google Drive & OCR tài liệu scan *(Mở rộng đã tích hợp)* | Khi giảng viên đồng bộ tệp giáo trình từ Google Drive hoặc tải lên tệp PDF/ảnh scan, hệ thống SHALL tự động nhận dạng văn bản bằng OCR (Tesseract tiếng Việt `vie` và tiếng Anh `eng`), lập chỉ mục vào kho Hybrid RAG (ChromaDB + BM25 + RRF) và cho phép xem trước tài liệu. |
+| 20 | **FR-I-20** | Phân tích sư phạm | Phân tích lỗ hổng kiến thức lớp học *(Mở rộng đã tích hợp)* | Khi giảng viên truy cập trang Phân tích học tập của học phần phụ trách, hệ thống SHALL tổng hợp dữ liệu các phiên luyện tập để hiển thị top câu hỏi có điểm thấp nhất, tiêu chí Rubric đạt thấp, chủ đề yếu, các ý thiếu lặp lại nhiều nhất và sinh nhận định gợi ý giảng dạy. |
+| 21 | **FR-I-21** | Quản lý câu hỏi & học liệu | Sinh câu hỏi vấn đáp & bản nháp Rubric từ giáo trình RAG *(Đề xuất mở rộng)* | Khi giảng viên chọn một chương hoặc chủ đề trong kho giáo trình của học phần và yêu cầu sinh đề, hệ thống SHOULD ứng dụng Hybrid RAG và LLM để khởi tạo bản nháp câu hỏi vấn đáp, đáp án tham chiếu và Rubric thang 10 ở trạng thái `ai_draft` chờ giảng viên kiểm duyệt và phê duyệt. |
+| 22 | **FR-I-22** | Quản lý câu hỏi & học liệu | Quản lý từ điển thuật ngữ chuyên ngành học phần *(Đề xuất mở rộng)* | Khi giảng viên khai báo danh sách thuật ngữ chuyên ngành trọng tâm của học phần (ví dụ: *Normalization, ACID, Deadlock, B-Tree*), hệ thống SHOULD nạp bộ từ điển này làm ngữ cảnh gợi ý cho pipeline STT và bước hiệu đính chính tả AI nhằm giảm tỷ lệ lỗi từ (`WER`). |
 
 #### 2.2.3 Chức năng của Sinh viên (Student)
 
@@ -414,9 +448,9 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | 4 | **FR-S-04** | Quản lý học phần & Câu hỏi | Xem danh sách học phần đã ghi danh | Sau khi đăng nhập thành công, hệ thống SHALL hiển thị danh sách các học phần đang mở mà sinh viên đã được ghi danh kèm thống kê số câu hỏi hiện có và các phiên luyện tập gần nhất. |
 | 5 | **FR-S-05** | Quản lý học phần & Câu hỏi | Lọc và chọn câu hỏi ôn luyện | Khi sinh viên truy cập một học phần đã ghi danh, hệ thống SHALL hiển thị danh sách các câu hỏi đang mở (`is_active = true`), cho phép tìm kiếm/lọc theo chủ đề, độ khó hoặc bấm nút "Rút câu hỏi ngẫu nhiên" để mô phỏng bốc thăm đề vấn đáp thực tế. |
 | 6 | **FR-S-06** | Luyện tập & Ghi âm | Khởi tạo phiên luyện tập vấn đáp | Khi sinh viên chọn một câu hỏi hợp lệ và nhấn "Bắt đầu luyện tập", hệ thống SHALL tạo một phiên luyện tập mới ở trạng thái `draft`, chụp cố định `question_version_id` và `rubric_version_id` hiện hành; chặn tạo phiên nếu câu hỏi chưa có Rubric hợp lệ. |
-| 7 | **FR-S-07** | Luyện tập & Ghi âm | Kiểm tra Microphone và Ghi âm câu trả lời | Khi sinh viên vào phòng luyện tập, hệ thống SHALL yêu cầu quyền truy cập Microphone của trình duyệt, hỗ trợ thao tác Bắt đầu, Tạm dừng/Tiếp tục và Dừng ghi âm giọng nói tiếng Việt kèm đồng hồ đếm thời gian trực tiếp và cảnh báo nhẹ khi gần đạt khung thời lượng gợi ý 5–7 phút. |
+| 7 | **FR-S-07** | Luyện tập & Ghi âm | Kiểm tra Microphone, Ghi âm hoặc Chọn tệp âm thanh có sẵn | Khi sinh viên vào phòng luyện tập, hệ thống SHALL yêu cầu quyền truy cập Microphone của trình duyệt, hỗ trợ thao tác Bắt đầu, Tạm dừng/Tiếp tục và Dừng ghi âm giọng nói tiếng Việt kèm đồng hồ đếm thời gian trực tiếp và cảnh báo nhẹ khi gần đạt khung thời lượng gợi ý 5–7 phút; đồng thời cho phép tải lên tệp âm thanh ghi sẵn hợp lệ để luyện tập/kiểm thử. |
 | 8 | **FR-S-08** | Luyện tập & Ghi âm | Nghe lại, Ghi lại hoặc Hủy phiên | Sau khi dừng ghi âm, hệ thống SHALL cho phép sinh viên phát lại bản ghi âm để tự kiểm tra chất lượng âm thanh, chọn "Ghi lại" nếu chưa đạt yêu cầu hoặc "Hủy phiên" (`cancelled`) trước khi gửi lên máy chủ. |
-| 9 | **FR-S-09** | Luyện tập & Ghi âm | Tải lên tệp âm thanh an toàn | Khi sinh viên nhấn "Gửi bài ghi âm", hệ thống SHALL kiểm tra định dạng (`webm`, `wav`, `mp3`, `m4a`), dung lượng (≤ 25 MB) và thời lượng hợp lệ (> 3 giây và ≤ 10 phút), tính mã băm SHA-256, lưu vào Private Object Storage, chuyển phiên sang `uploaded` và hỗ trợ thử lại nếu gián đoạn mạng. |
+| 9 | **FR-S-09** | Luyện tập & Ghi âm | Tải lên tệp âm thanh an toàn | Khi sinh viên nhấn "Gửi bài ghi âm", hệ thống SHALL kiểm tra định dạng (`webm`, `wav`, `mp3`, `m4a`, `ogg`), dung lượng (≤ 25 MB) và thời lượng hợp lệ (> 3 giây và ≤ 10 phút), tính mã băm SHA-256, lưu vào vùng lưu trữ riêng tư, chuyển phiên sang `uploaded` và hỗ trợ thử lại nếu gián đoạn mạng. |
 | 10 | **FR-S-10** | Chuyển đổi STT | Tự động chuyển giọng nói tiếng Việt sang văn bản | Ngay sau khi tệp âm thanh được lưu thành công, hệ thống SHALL chuyển trạng thái phiên sang `transcribing`, gọi Dịch vụ AI (STT Whisper/API) để nhận dạng giọng nói tiếng Việt, lưu kết quả vào `LuotChuyenDoiSTT` (giữ nguyên `raw_transcript`) và cho phép thử lại nếu xảy ra lỗi STT. |
 | 11 | **FR-S-11** | Chuyển đổi STT | Xem, chỉnh sửa và xác nhận Transcript | Khi bước STT hoàn tất (`transcript_review`), hệ thống SHALL hiển thị văn bản nhận dạng để sinh viên đọc lại, chỉnh sửa lỗi chính tả hoặc thuật ngữ chuyên ngành CNTT và nhấn "Xác nhận & Chấm điểm"; hệ thống SHALL cảnh báo và chặn gửi chấm nếu văn bản rỗng hoặc quá ngắn. |
 | 12 | **FR-S-12** | Chấm điểm & Phản hồi AI | Chấm điểm tự động theo Rubric bằng LLM | Khi sinh viên xác nhận Transcript, hệ thống SHALL chuyển phiên sang `grading`, gửi câu hỏi, đáp án mẫu, Rubric và `transcript_text` sang Dịch vụ AI để chấm điểm ngữ nghĩa, kiểm chứng tính hợp lệ của JSON trả về (điểm tiêu chí không âm, không vượt `max_score`, khớp tổng điểm) và lưu kết quả vào `LuotDanhGiaAI`. |
@@ -424,6 +458,11 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | 14 | **FR-S-14** | Lịch sử & Tiến bộ | Xem danh sách lịch sử luyện tập cá nhân | Khi sinh viên truy cập mục Lịch sử luyện tập, hệ thống SHALL hiển thị toàn bộ các phiên luyện tập của chính sinh viên đó (sắp xếp mới nhất trước) kèm bộ lọc theo học phần, câu hỏi và trạng thái phiên. |
 | 15 | **FR-S-15** | Lịch sử & Tiến bộ | Xem lại chi tiết phiên luyện tập cũ | Khi sinh viên chọn một phiên đã hoàn tất trong lịch sử, hệ thống SHALL hiển thị đầy đủ đề bài đúng phiên bản lúc làm, Transcript đã xác nhận, phản hồi chi tiết của AI, nhận xét đối chiếu của giảng viên (nếu có) và trình phát audio (nếu tệp chưa hết hạn lưu trữ). |
 | 16 | **FR-S-16** | Lịch sử & Tiến bộ | So sánh tiến bộ qua nhiều lần thử và Luyện lại | Khi sinh viên xem lại một câu hỏi đã luyện tập nhiều lần, hệ thống SHALL hiển thị bảng/biểu đồ xu hướng điểm số qua các lần thử theo thời gian và cung cấp nút "Luyện lại câu hỏi này" để khởi tạo nhanh phiên mới. |
+| 17 | **FR-S-17** | Chuyển đổi STT | Tự động hiệu đính chính tả & chuẩn hóa thuật ngữ CNTT *(Mở rộng đã tích hợp)* | Sau khi STT tạo văn bản thô hoặc khi sinh viên nhấn "Hiệu đính bằng AI" tại màn hình duyệt Transcript, hệ thống SHALL gọi LLM chuẩn hóa chính tả và thuật ngữ chuyên ngành CNTT dựa theo ngữ cảnh câu hỏi và Rubric, đồng thời giữ nguyên bản `raw_transcript` gốc để so sánh đối chiếu. |
+| 18 | **FR-S-18** | Luyện tập & Hỗ trợ | Xem gợi ý ôn tập đa cấp (Hint Box) *(Mở rộng đã tích hợp)* | Khi sinh viên đang chuẩn bị trả lời ở chế độ ôn luyện thông thường và mở Hộp gợi ý, hệ thống SHALL cung cấp gợi ý phân cấp gồm Mức 1 (Từ khóa trọng tâm – `keywords`) và Mức 2 (Dàn ý các bước trình bày – `outline`) sinh từ AI và giáo trình mà không tiết lộ nguyên văn đáp án mẫu. |
+| 19 | **FR-S-19** | Chấm điểm & Phản hồi AI | Nghe phản hồi AI bằng giọng nói (TTS) & Xem trích dẫn giáo trình *(Mở rộng đã tích hợp)* | Tại màn hình Kết quả đánh giá, hệ thống SHALL cung cấp nút đọc to nhận xét/gợi ý cải thiện bằng giọng nói (TTS) và hiển thị các đoạn trích dẫn giáo trình nguồn (`rag_references`) gắn trực tiếp với từng lỗi sai hoặc ý thiếu để sinh viên ôn lại đúng phần kiến thức gốc. |
+| 20 | **FR-S-20** | Mô phỏng thi thật | Thi thử vấn đáp theo bộ đề nhiều câu hỏi *(Đề xuất mở rộng)* | Khi sinh viên chọn chế độ "Thi thử mô phỏng (Mock Exam)" của một học phần, hệ thống SHOULD rút ngẫu nhiên bộ 2–3 câu hỏi liên tiếp, tắt hoàn toàn Hộp gợi ý, giới hạn tổng thời gian làm bài và tổng hợp bảng điểm chung của cả ca thi sau khi hoàn tất. |
+| 21 | **FR-S-21** | Tương tác Socratic | Trả lời câu hỏi phụ đào sâu (Socratic Follow-up) *(Đề xuất mở rộng)* | Sau khi AI hoàn tất chấm câu trả lời chính và phát hiện các ý còn thiếu hoặc giải thích chưa rõ, hệ thống SHOULD cho phép sinh viên chọn "Trả lời câu hỏi phụ" do AI tự sinh theo phương pháp Socratic để rèn phản xạ trước câu hỏi vấn đáp mở rộng của giảng viên. |
 
 ### 2.3 Business Rules
 
@@ -447,6 +486,10 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | **BR-14** | Tệp âm thanh của sinh viên được lưu trong vùng lưu trữ riêng tư (Private Object Storage), không cấp đường dẫn công khai vĩnh viễn và tự động bị dọn dẹp sau khi hết thời hạn lưu trữ (`expires_at`, mặc định 90 ngày hoặc theo kế hoạch Pilot Test). | Bảo mật |
 | **BR-15** | Người dùng chỉ được chỉnh sửa thông tin cá nhân của chính mình; sau 5 lần nhập sai mật khẩu liên tiếp, tài khoản bị tạm khóa đăng nhập trong 30 giây nhằm chống tấn công vét cạn (Brute-force). | Bảo mật |
 | **BR-16** | Khi chấm điểm có kết hợp tài liệu giáo trình tham khảo (RAG), **Đáp án mẫu và Chỉ dẫn chấm điểm (Rubric) của giảng viên luôn có trọng số ưu tiên cao nhất**; đoạn trích RAG chỉ đóng vai trò bổ trợ nếu sinh viên diễn đạt mở rộng hợp lệ và bị bỏ qua nếu mâu thuẫn với đáp án giảng viên. | Quy trình |
+| **BR-17** | Khi áp dụng bước hiệu đính chính tả & thuật ngữ CNTT bằng AI sau STT, hệ thống luôn lưu tách biệt `raw_transcript` (đầu ra thô STT), `corrected_transcript` (sau AI hiệu đính) và `transcript_text` (sau sinh viên xác nhận) để đo chính xác tác động của bước hiệu đính lên WER/MAE. | Quy trình |
+| **BR-18** | Hộp gợi ý ôn tập (Hint Box) chỉ cung cấp từ khóa hoặc dàn ý gợi mở, không tiết lộ nguyên văn đáp án mẫu; khi sinh viên bật chế độ "Thi thử mô phỏng (Mock Exam)", Hộp gợi ý bị khóa hoàn toàn. | Quy trình |
+| **BR-19** | Mọi câu hỏi và Rubric được AI khởi tạo tự động từ kho giáo trình RAG hoặc tệp nhập hàng loạt phải mang trạng thái bản nháp (`ai_draft`) và chỉ hiển thị cho sinh viên sau khi giảng viên kiểm duyệt, hiệu đính và phê duyệt chính thức (Human-in-the-loop). | Ràng buộc |
+| **BR-20** | Cơ chế đa khóa API AI (Round-Robin + Cooldown) phải tự động cô lập tạm thời khóa gặp lỗi hạn mức (`429 / RESOURCE_EXHAUSTED`) hoặc lỗi xác thực và chuyển sang khóa dự phòng để không làm gián đoạn phiên luyện tập của sinh viên. | Quy trình |
 
 ### 2.4 Biểu đồ Use Case tổng quan
 
@@ -529,12 +572,14 @@ flowchart LR
     A_AI["Giám sát & Cấu hình AI"]
     A11["UC_A_11: Kiểm tra trạng thái AI Service"]
     A12["UC_A_12: Cấu hình LLM & Prompt mặc định"]
+    A17["UC_A_17: Quản lý đa khóa API AI & Hạn mức"]
 
     A_RPT["Báo cáo & Hỗ trợ vận hành"]
     A13["UC_A_13: Xem thống kê tổng quan"]
     A14["UC_A_14: Xem biểu đồ theo mốc thời gian"]
     A15["UC_A_15: Xuất báo cáo & Dữ liệu NCKH khử định danh"]
     A16["UC_A_16: Phát thông báo & Xử lý phản ánh lỗi"]
+    A18["UC_A_18: Xem nhật ký kiểm toán hệ thống"]
   end
 
   Admin --- A01
@@ -556,13 +601,16 @@ flowchart LR
 
   A11 --> A_AI
   A12 --> A_AI
+  A17 --> A_AI
   A11 --- AI
   A12 --- AI
+  A17 --- AI
 
   A13 --> A_RPT
   A14 -.->|"extend"| A13
   A15 -.->|"extend"| A_RPT
   A16 --> A_RPT
+  A18 --> A_RPT
 ```
 
 *[Hình 2.2: Biểu đồ Use Case phân rã tác nhân Quản trị viên]*
@@ -583,15 +631,20 @@ flowchart LR
     S05["UC_S_05: Lọc / Rút ngẫu nhiên câu hỏi"]
 
     S06["UC_S_06: Khởi tạo phiên luyện tập"]
-    S07["UC_S_07: Kiểm tra Mic & Ghi âm câu trả lời"]
+    S07["UC_S_07: Ghi âm / Chọn tệp âm thanh trả lời"]
     S08["UC_S_08: Nghe lại, Ghi lại hoặc Hủy phiên"]
     S09["UC_S_09: Tải lên tệp âm thanh"]
+    S18["UC_S_18: Xem gợi ý ôn tập đa cấp (Hint Box)"]
+    S20["UC_S_20: Thi thử theo bộ đề nhiều câu (Mock Exam)"]
 
     S10["UC_S_10: Chuyển giọng nói sang văn bản (STT)"]
+    S17["UC_S_17: Hiệu đính chính tả & Thuật ngữ CNTT (AI)"]
     S11["UC_S_11: Xem, chỉnh sửa & xác nhận Transcript"]
 
     S12["UC_S_12: Chấm điểm tự động theo Rubric (LLM)"]
     S13["UC_S_13: Xem điểm chi tiết, lỗi sai & gợi ý"]
+    S19["UC_S_19: Nghe phản hồi TTS & Xem trích dẫn RAG"]
+    S21["UC_S_21: Trả lời câu hỏi phụ Socratic"]
 
     S14["UC_S_14: Xem danh sách lịch sử luyện tập"]
     S15["UC_S_15: Xem lại chi tiết phiên cũ"]
@@ -603,21 +656,29 @@ flowchart LR
   Student --- S03
   Student --- S04
   Student --- S06
+  Student --- S20
   Student --- S11
   Student --- S14
 
   S05 -.->|"extend"| S04
   S06 -.->|"include"| S07
   S08 -.->|"extend"| S07
+  S18 -.->|"extend"| S07
   S07 -.->|"include"| S09
   S09 -.->|"include"| S10
+  S17 -.->|"extend"| S11
   S11 -.->|"include"| S12
   S12 -.->|"include"| S13
+  S19 -.->|"extend"| S13
+  S21 -.->|"extend"| S13
   S15 -.->|"extend"| S14
   S16 -.->|"extend"| S15
 
   S10 --- AI
+  S17 --- AI
+  S18 --- AI
   S12 --- AI
+  S21 --- AI
 ```
 
 *[Hình 2.3: Biểu đồ Use Case phân rã tác nhân Sinh viên]*
@@ -644,18 +705,22 @@ flowchart LR
     I08["UC_I_08: Bật/tắt & Tìm kiếm câu hỏi"]
     I09["UC_I_09: Quản lý giáo trình tham khảo (RAG)"]
     I10["UC_I_10: Nhập hàng loạt câu hỏi & Duyệt nháp"]
+    I19["UC_I_19: Đồng bộ Google Drive & OCR giáo trình"]
+    I21["UC_I_21: Sinh câu hỏi & Rubric nháp từ RAG"]
+    I22["UC_I_22: Quản lý từ điển thuật ngữ học phần"]
 
     I_RUB["Quản lý Chỉ dẫn chấm điểm (Rubric)"]
     I11["UC_I_11: Thiết lập Rubric theo tiêu chí"]
     I12["UC_I_12: Cập nhật Rubric theo phiên bản"]
     I13["UC_I_13: Xem trước cấu trúc gửi AI"]
 
-    I_REV["Theo dõi & Đối soát NCKH"]
+    I_REV["Theo dõi, Phân tích & Đối soát NCKH"]
     I14["UC_I_14: Xem danh sách phiên luyện tập"]
     I15["UC_I_15: Xem chi tiết bài làm sinh viên"]
     I16["UC_I_16: Chấm đối chiếu độc lập (Blind Review)"]
     I17["UC_I_17: Xem thống kê đối soát MAE"]
     I18["UC_I_18: Chạy đánh giá lại theo Prompt/Model mới"]
+    I20["UC_I_20: Phân tích lỗ hổng kiến thức lớp học"]
   end
 
   Instructor --- I01
@@ -674,6 +739,9 @@ flowchart LR
   I08 --> I_QST
   I09 --> I_QST
   I10 --> I_QST
+  I19 -.->|"extend"| I09
+  I21 --> I_QST
+  I22 --> I_QST
 
   I11 --> I_RUB
   I12 --> I_RUB
@@ -684,10 +752,13 @@ flowchart LR
   I16 -.->|"extend"| I15
   I17 --> I_REV
   I18 -.->|"extend"| I17
+  I20 --> I_REV
 
   I09 --- AI
   I10 --- AI
   I18 --- AI
+  I19 --- AI
+  I21 --- AI
 ```
 
 *[Hình 2.4: Biểu đồ Use Case phân rã tác nhân Giảng viên]*
@@ -924,6 +995,38 @@ classDiagram
     -String ghiChuTieuChi
   }
 
+  class TaiLieuGiaoTrinh {
+    -UUID id
+    -String tenTep
+    -String nguonTaiLen
+    -boolean daChayOCR
+    -int soLuongChunk
+    -Instant ngayLapChiMuc
+  }
+
+  class TuDienThuatNgu {
+    -UUID id
+    -String thuatNguChuan
+    -List~String~ cachDocBienThe
+    -String moTaNgan
+  }
+
+  class CauHoiPhuSocratic {
+    -UUID id
+    -String noiDungCauHoiPhu
+    -String lyDoSinhCauHoi
+    -String transcriptTraLoiPhu
+    -String nhanXetBoSung
+  }
+
+  class NhatKyKiemToan {
+    -UUID id
+    -UUID nguoiThucHienId
+    -String hanhDong
+    -String chiTietThayDoi
+    -Instant thoiDiem
+  }
+
   NguoiDung <|-- QuanTriVien
   NguoiDung <|-- GiangVien
   NguoiDung <|-- SinhVien
@@ -933,6 +1036,8 @@ classDiagram
 
   GiangVien "1..*" o-- "0..*" HocPhan
   HocPhan "1" o-- "0..*" GhiDanhHocPhan
+  HocPhan "1" o-- "0..*" TaiLieuGiaoTrinh
+  HocPhan "1" o-- "0..*" TuDienThuatNgu
   GhiDanhHocPhan "0..*" --> "1" SinhVien
 
   HocPhan "1" o-- "0..*" CauHoi
@@ -946,6 +1051,8 @@ classDiagram
   PhienLuyenTap "1" *-- "0..*" LuotChuyenDoiSTT
   PhienLuyenTap "1" *-- "0..*" LuotDanhGiaAI
   PhienLuyenTap "1" *-- "0..*" DanhGiaDoiChieu
+  PhienLuyenTap "1" *-- "0..*" CauHoiPhuSocratic
+  QuanTriVien "1" --> "0..*" NhatKyKiemToan
 
   LuotChuyenDoiSTT "0..*" --> "1" TepAmThanh
   LuotDanhGiaAI "1" *-- "1..*" DiemTieuChiAI
@@ -1017,11 +1124,11 @@ classDiagram
   - *Phương thức:* `kiemTraDinhDangHopLe(): boolean`, `daHetHanLuuTru(): boolean`.
 
 - **Lớp `LuotChuyenDoiSTT` (Lượt chuyển đổi giọng nói – bảng `transcription_runs`)**
-  - *Thuộc tính:* `id: UUID`, `trangThai: String`, `nhaCungCap: String`, `phienBanMoHinh: String`, `ngonNgu: String`, `rawTranscript: String`, `thoiGianXuLyMs: long`, `maLoi: String`, `thoiDiemBatDau: Instant`, `thoiDiemHoanTat: Instant`.
+  - *Thuộc tính:* `id: UUID`, `trangThai: String`, `nhaCungCap: String`, `phienBanMoHinh: String`, `ngonNgu: String`, `rawTranscript: String`, `correctedTranscript: String`, `thoiGianXuLyMs: long`, `maLoi: String`, `thoiDiemBatDau: Instant`, `thoiDiemHoanTat: Instant`.
   - *Phương thức:* `tinhTyLeLoiTu(banHieuChinh: String): double`.
 
 - **Lớp `LuotDanhGiaAI` (Lượt chấm điểm AI – bảng `evaluation_runs`)**
-  - *Thuộc tính:* `id: UUID`, `trangThai: String`, `nhaCungCap: String`, `phienBanMoHinh: String`, `phienBanPrompt: String`, `tongDiem: BigDecimal`, `diemToiDa: BigDecimal`, `diemManh: List<String>`, `goiYCaiThien: List<String>`, `ghiChuKhongChacChan: List<String>`, `canGiangVienRaSoat: boolean`, `thoiGianXuLyMs: long`, `thoiDiemHoanTat: Instant`.
+  - *Thuộc tính:* `id: UUID`, `trangThai: String`, `nhaCungCap: String`, `phienBanMoHinh: String`, `phienBanPrompt: String`, `tongDiem: BigDecimal`, `diemToiDa: BigDecimal`, `diemManh: List<String>`, `goiYCaiThien: List<String>`, `ghiChuKhongChacChan: List<String>`, `trichDanGiaoTrinhRAG: List<String>`, `canGiangVienRaSoat: boolean`, `thoiGianXuLyMs: long`, `thoiDiemHoanTat: Instant`.
   - *Phương thức:* `kiemChungDauRaJson(): boolean`.
 
 - **Lớp `DiemTieuChiAI` (Điểm từng tiêu chí do AI chấm – bảng `evaluation_criterion_scores`)**
@@ -1033,6 +1140,18 @@ classDiagram
 
 - **Lớp `DiemTieuChiGiangVien` (Điểm tiêu chí giảng viên chấm – bảng `human_review_criterion_scores`)**
   - *Thuộc tính:* `id: UUID`, `diemGiangVien: BigDecimal`, `ghiChuTieuChi: String`.
+
+- **Lớp `TaiLieuGiaoTrinh` (Kho tài liệu giáo trình Hybrid RAG – thư mục & chỉ mục theo học phần)**
+  - *Thuộc tính:* `id: UUID`, `tenTep: String`, `nguonTaiLen: String` (`upload`/`google_drive`), `daChayOCR: boolean`, `soLuongChunk: int`, `ngayLapChiMuc: Instant`.
+
+- **Lớp `TuDienThuatNgu` (Từ điển thuật ngữ chuyên ngành học phần – hỗ trợ giảm WER)**
+  - *Thuộc tính:* `id: UUID`, `thuatNguChuan: String`, `cachDocBienThe: List<String>`, `moTaNgan: String`.
+
+- **Lớp `CauHoiPhuSocratic` (Câu hỏi phụ đào sâu theo phương pháp Socratic)**
+  - *Thuộc tính:* `id: UUID`, `noiDungCauHoiPhu: String`, `lyDoSinhCauHoi: String`, `transcriptTraLoiPhu: String`, `nhanXetBoSung: String`.
+
+- **Lớp `NhatKyKiemToan` (Nhật ký kiểm toán quản trị & cấu hình AI – bảng `audit_logs`)**
+  - *Thuộc tính:* `id: UUID`, `nguoiThucHienId: UUID`, `hanhDong: String`, `chiTietThayDoi: String`, `thoiDiem: Instant`.
 
 #### 2.6.2 Giải thích các mối quan hệ
 
@@ -1768,6 +1887,61 @@ flowchart TD
 | **Luồng thay thế / Luồng lỗi** | **2a. Câu hỏi mới chỉ có 01 lần hoàn tất:** Hệ thống thông báo *"Hoàn tất thêm ít nhất một lần luyện tập nữa để xem biểu đồ so sánh tiến bộ"*. |
 | **Hậu điều kiện** | Sinh viên đánh giá được mức độ tiến bộ của bản thân và có thể bắt đầu ngay lượt luyện tập mới. |
 
+#### UC_S_17 – Tự động hiệu đính chính tả và chuẩn hóa thuật ngữ CNTT (AI)
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_S_17 – Tự động hiệu đính chính tả và chuẩn hóa thuật ngữ CNTT (AI) |
+| **Tác nhân chính** | Sinh viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Phiên luyện tập đang ở trạng thái `transcript_review` và đã có bản `raw_transcript` từ bước STT. |
+| **Luồng sự kiện chính** | 1. Ngay sau bước STT (hoặc khi sinh viên bấm nút "Hiệu đính thuật ngữ bằng AI" trên màn hình duyệt Transcript), hệ thống gửi `raw_transcript` kèm nội dung câu hỏi, tóm tắt Rubric và từ điển thuật ngữ học phần (nếu có) sang AI Service.<br/>2. LLM hiệu đính các lỗi chính tả nhận dạng tiếng Việt và chuẩn hóa thuật ngữ chuyên ngành CNTT mà không tự ý thêm kiến thức mới ngoài ý sinh viên đã nói.<br/>3. Hệ thống lưu `corrected_transcript` tách biệt với `raw_transcript` (BR-17) và hiển thị để sinh viên so sánh, chỉnh sửa tiếp trước khi xác nhận. |
+| **Luồng thay thế / Luồng lỗi** | **2a. AI Service lỗi hoặc quá timeout:** Hệ thống giữ nguyên `raw_transcript` để sinh viên tự sửa thủ công và hiển thị cảnh báo nhẹ. |
+| **Hậu điều kiện** | Văn bản câu trả lời được chuẩn hóa thuật ngữ chuyên ngành rõ ràng trong khi bản gốc STT vẫn được bảo toàn. |
+
+#### UC_S_18 – Xem gợi ý ôn tập đa cấp (Hint Box)
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_S_18 – Xem gợi ý ôn tập đa cấp (Hint Box) |
+| **Tác nhân chính** | Sinh viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Sinh viên đang ở Phòng luyện tập vấn đáp theo chế độ ôn luyện thông thường (không phải chế độ Mock Exam). |
+| **Luồng sự kiện chính** | 1. Sinh viên nhấn mở "Hộp gợi ý ôn tập".<br/>2. Sinh viên chọn Mức 1 ("Từ khóa trọng tâm" – `keywords`) hoặc Mức 2 ("Dàn ý các bước trình bày" – `outline`).<br/>3. Hệ thống gửi câu hỏi, chủ đề và tóm tắt Rubric sang AI Service để sinh gợi ý ngắn gọn tương ứng (có lưu cache cục bộ trong phiên để tránh gọi lặp).<br/>4. Hệ thống hiển thị danh sách từ khóa hoặc dàn ý từng bước mà không tiết lộ nguyên văn đáp án mẫu (BR-18). |
+| **Luồng thay thế / Luồng lỗi** | **1a. Sinh viên đang ở chế độ Thi thử mô phỏng (Mock Exam):** Nút Hộp gợi ý bị vô hiệu hóa hoàn toàn.<br/>**3a. AI Service ngoại tuyến:** Hệ thống thông báo *"Không thể tải gợi ý lúc này, bạn vẫn có thể tiếp tục ghi âm bình thường"*. |
+| **Hậu điều kiện** | Sinh viên có định hướng cấu trúc câu trả lời trước khi bắt đầu ghi âm. |
+
+#### UC_S_19 – Nghe phản hồi AI bằng giọng nói (TTS) và Xem trích dẫn giáo trình nguồn
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_S_19 – Nghe phản hồi AI bằng giọng nói (TTS) và Xem trích dẫn giáo trình nguồn |
+| **Tác nhân chính** | Sinh viên |
+| **Tiền điều kiện** | 1. Sinh viên đang xem màn hình Kết quả đánh giá của một phiên đã hoàn tất (`completed`). |
+| **Luồng sự kiện chính** | 1. Sinh viên nhấn nút "Nghe phản hồi AI" → trình duyệt kích hoạt bộ tổng hợp giọng nói (TTS) đọc to nhận xét tổng quan, điểm mạnh và gợi ý cải thiện; sinh viên có thể bấm "Dừng đọc" bất cứ lúc nào.<br/>2. Tại danh sách lỗi sai / ý thiếu, sinh viên mở mục "Trích dẫn giáo trình tham khảo (`rag_references`)".<br/>3. Hệ thống hiển thị tên tài liệu nguồn, vị trí đoạn trích và nội dung kiến thức chuẩn từ kho Hybrid RAG của học phần để sinh viên ôn tập ngay. |
+| **Luồng thay thế / Luồng lỗi** | **1a. Trình duyệt không hỗ trợ giọng đọc tiếng Việt:** Hệ thống thông báo và giữ nguyên phần hiển thị văn bản.<br/>**2a. Học phần chưa có giáo trình RAG:** Hệ thống chỉ hiển thị nhận xét theo Đáp án mẫu và Rubric của giảng viên. |
+| **Hậu điều kiện** | Sinh viên tiếp thu phản hồi trực quan qua cả kênh thính giác và tài liệu nguồn chính thống. |
+
+#### UC_S_20 – Thi thử vấn đáp theo bộ đề nhiều câu hỏi (Mock Oral Exam) *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_S_20 – Thi thử vấn đáp theo bộ đề nhiều câu hỏi (Mock Oral Exam) |
+| **Tác nhân chính** | Sinh viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Sinh viên đã đăng nhập vào học phần có ít nhất 2 câu hỏi đang mở đã có Rubric hợp lệ. |
+| **Luồng sự kiện chính** | 1. Sinh viên chọn chức năng "Thi thử mô phỏng (Mock Exam)" và chọn số câu hỏi (2–3 câu).<br/>2. Hệ thống rút ngẫu nhiên bộ câu hỏi không trùng lặp, khóa hoàn toàn Hộp gợi ý (BR-18) và khởi chạy đồng hồ tổng cho cả ca thi.<br/>3. Sinh viên trả lời ghi âm lần lượt từng câu hỏi, duyệt Transcript và nộp toàn bộ ca thi.<br/>4. AI Service chấm từng câu theo Rubric tương ứng; hệ thống tổng hợp bảng điểm trung bình cả ca thi và lưu thành một tổ hợp phiên luyện tập. |
+| **Luồng thay thế / Luồng lỗi** | **1a. Học phần không đủ số câu hỏi hợp lệ:** Hệ thống thông báo số câu khả dụng tối đa.<br/>**3a. Hết thời gian tổng ca thi:** Hệ thống tự động dừng ghi âm câu hiện tại và chuyển sang bước xử lý các câu đã trả lời. |
+| **Hậu điều kiện** | Sinh viên trải nghiệm trọn vẹn áp lực thời gian của một ca thi vấn đáp cuối kỳ và nhận báo cáo điểm tổng hợp. |
+
+#### UC_S_21 – Trả lời câu hỏi phụ đào sâu theo phương pháp Socratic *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_S_21 – Trả lời câu hỏi phụ đào sâu theo phương pháp Socratic |
+| **Tác nhân chính** | Sinh viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Phiên luyện tập chính đã hoàn tất chấm điểm và AI phát hiện còn tiêu chí chưa đạt tối đa hoặc ý giải thích mơ hồ. |
+| **Luồng sự kiện chính** | 1. Tại màn hình Kết quả, sinh viên chọn nút "Luyện trả lời câu hỏi phụ (Socratic)".<br/>2. Hệ thống gửi câu hỏi gốc, Transcript đã nộp và danh sách ý thiếu sang AI Service để sinh 1–2 câu hỏi phụ đánh trực tiếp vào lỗ hổng kiến thức đó.<br/>3. Sinh viên ghi âm câu trả lời ngắn (1–2 phút) cho câu hỏi phụ.<br/>4. Hệ thống thực hiện STT, đánh giá mức độ khắc phục lỗ hổng và hiển thị nhận xét bổ sung (không làm thay đổi điểm gốc của phiên chính). |
+| **Luồng thay thế / Luồng lỗi** | **1a. Câu trả lời chính đã đạt điểm tuyệt đối ở mọi tiêu chí:** AI gợi ý câu hỏi mở rộng ứng dụng thực tế hoặc thông báo sinh viên đã nắm vững kiến thức. |
+| **Hậu điều kiện** | Bản ghi `CauHoiPhuSocratic` được lưu kèm phiên luyện tập giúp rèn luyện tư duy phản biện trước câu hỏi xoáy. |
+
 ---
 
 ### 3.2 Đặc tả chi tiết các Use Case cho tác nhân Giảng viên (Instructor)
@@ -1970,6 +2144,50 @@ flowchart TD
 | **Luồng thay thế / Luồng lỗi** | **3a. Một số phiên gặp lỗi timeout hoặc quá hạn mức API:** Hệ thống ghi nhận lỗi riêng cho từng phiên bị lỗi và vẫn hiển thị kết quả của các phiên thành công. |
 | **Hậu điều kiện** | Các lượt đánh giá thử nghiệm mới được lưu song song giúp đánh giá khoa học hiệu quả của hướng dẫn viết Prompt. |
 
+#### UC_I_19 – Đồng bộ giáo trình từ Google Drive và OCR tài liệu scan
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_I_19 – Đồng bộ giáo trình từ Google Drive và OCR tài liệu scan |
+| **Tác nhân chính** | Giảng viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Giảng viên đã đăng nhập và chọn một học phần phụ trách.<br/>2. AI Service đang hoạt động và có gói dữ liệu Tesseract OCR (`vie`, `eng`). |
+| **Luồng sự kiện chính** | 1. Tại mục Tài liệu giáo trình của học phần, giảng viên chọn tệp tải lên từ Google Drive (`/api/drive/upload`) hoặc tệp PDF scan cục bộ.<br/>2. Backend chuyển tiếp tệp sang AI Service (`/ai/rag/upload`).<br/>3. Nếu phát hiện trang PDF không có lớp văn bản gốc (PDF scan/ảnh), AI Service tự động chạy OCR tiếng Việt/tiếng Anh để trích xuất văn bản.<br/>4. AI Service tách đoạn (chunking), lập chỉ mục Hybrid RAG (ChromaDB + BM25) và trả kết quả tổng số chunk về cho giảng viên xem trước. |
+| **Luồng thay thế / Luồng lỗi** | **3a. Ảnh scan quá mờ không nhận dạng được chữ hoặc tệp hỏng:** Hệ thống thông báo lỗi rõ ràng và không đưa đoạn rỗng vào chỉ mục. |
+| **Hậu điều kiện** | Tài liệu giáo trình (kể cả bản scan) được đồng bộ và lập chỉ mục thành công vào kho tri thức của học phần. |
+
+#### UC_I_20 – Phân tích lỗ hổng kiến thức lớp học (Learning Gap Analytics)
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_I_20 – Phân tích lỗ hổng kiến thức lớp học (Learning Gap Analytics) |
+| **Tác nhân chính** | Giảng viên |
+| **Tiền điều kiện** | 1. Giảng viên đã đăng nhập và học phần phụ trách đã có các phiên luyện tập hoàn tất. |
+| **Luồng sự kiện chính** | 1. Giảng viên truy cập màn hình "Phân tích học tập" (`/instructor/analytics`) và chọn học phần muốn phân tích.<br/>2. Hệ thống tổng hợp điểm hiệu lực (ưu tiên điểm giảng viên chốt nếu đã hậu kiểm, ngược lại lấy điểm AI) cùng chi tiết từng tiêu chí và danh sách ý thiếu của mọi phiên.<br/>3. Hệ thống hiển thị: điểm trung bình lớp, tỷ lệ đạt, bảng **Câu hỏi yếu nhất**, bảng **Tiêu chí Rubric đạt thấp**, bảng **Chủ đề yếu**, **Top ý thiếu phổ biến** và các nhận định sư phạm gợi ý trọng tâm cần ôn tập trên lớp. |
+| **Luồng thay thế / Luồng lỗi** | **2a. Học phần chưa có dữ liệu phiên luyện tập:** Hệ thống hiển thị trạng thái trống kèm hướng dẫn mời sinh viên tham gia luyện tập. |
+| **Hậu điều kiện** | Giảng viên nắm rõ điểm yếu phổ biến của sinh viên trong lớp để điều chỉnh nội dung giảng dạy. |
+
+#### UC_I_21 – Sinh câu hỏi vấn đáp và bản nháp Rubric từ giáo trình RAG *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_I_21 – Sinh câu hỏi vấn đáp và bản nháp Rubric từ giáo trình RAG |
+| **Tác nhân chính** | Giảng viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Học phần phụ trách đã có ít nhất một tài liệu giáo trình được lập chỉ mục trong kho Hybrid RAG. |
+| **Luồng sự kiện chính** | 1. Giảng viên chọn chức năng "Sinh câu hỏi từ giáo trình", chọn tài liệu/chủ đề, số lượng câu và mức độ khó mong muốn.<br/>2. AI Service truy xuất các đoạn kiến thức trọng tâm qua Hybrid RAG và gọi LLM đề xuất câu hỏi vấn đáp, đáp án tham chiếu, Rubric thang 10.0 kèm đoạn trích dẫn nguồn ở trạng thái bản nháp (`ai_draft`).<br/>3. Hệ thống hiển thị danh sách bản nháp để giảng viên kiểm tra, loại bỏ đoạn nhiễu, hiệu đính chuyên môn và nhấn "Phê duyệt lưu chính thức" (BR-19). |
+| **Luồng thay thế / Luồng lỗi** | **2a. Chủ đề không tìm thấy ngữ cảnh đủ rõ trong giáo trình:** Hệ thống cảnh báo và yêu cầu giảng viên chọn chủ đề khác hoặc tải thêm giáo trình. |
+| **Hậu điều kiện** | Bộ câu hỏi và Rubric đã qua kiểm duyệt của giảng viên được lưu vào ngân hàng câu hỏi, tiết kiệm đáng kể thời gian biên soạn. |
+
+#### UC_I_22 – Quản lý từ điển thuật ngữ chuyên ngành học phần *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_I_22 – Quản lý từ điển thuật ngữ chuyên ngành học phần |
+| **Tác nhân chính** | Giảng viên |
+| **Tiền điều kiện** | 1. Giảng viên đã đăng nhập và chọn học phần phụ trách. |
+| **Luồng sự kiện chính** | 1. Giảng viên mở mục "Từ điển thuật ngữ chuyên ngành" của học phần.<br/>2. Giảng viên thêm, sửa hoặc xóa các mục thuật ngữ gồm: Thuật ngữ chuẩn (ví dụ: `Normalization`, `Primary Key`, `Deadlock`), các cách đọc phiên âm dễ bị nhận dạng nhầm và mô tả ngắn.<br/>3. Hệ thống lưu danh sách `TuDienThuatNgu` gắn với học phần.<br/>4. Khi sinh viên luyện tập học phần đó, hệ thống tự động nạp danh sách thuật ngữ vào prompt ngữ cảnh của bước STT và bước hiệu đính chính tả AI (UC_S_17). |
+| **Luồng thay thế / Luồng lỗi** | **2a. Thuật ngữ bị trùng lặp trong cùng học phần:** Hệ thống cảnh báo và yêu cầu cập nhật mục hiện có. |
+| **Hậu điều kiện** | Bộ từ điển thuật ngữ giúp nâng cao độ chính xác nhận dạng tiếng nói chuyên ngành CNTT và giảm WER. |
+
 ---
 
 ### 3.3 Đặc tả chi tiết các Use Case cho tác nhân Quản trị viên (Admin)
@@ -2150,6 +2368,28 @@ flowchart TD
 | **Luồng thay thế / Luồng lỗi** | **3a. Tiêu đề hoặc nội dung thông báo/phản hồi bị bỏ trống:** Hệ thống báo lỗi *"Vui lòng nhập đầy đủ tiêu đề và nội dung"* và giữ nguyên form. |
 | **Hậu điều kiện** | Phản hồi hỗ trợ được cập nhật trạng thái hoặc thông báo diện rộng được gửi thành công tới người dùng. |
 
+#### UC_A_17 – Quản lý đa khóa API AI và Hạn mức sử dụng
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_A_17 – Quản lý đa khóa API AI và Hạn mức sử dụng |
+| **Tác nhân chính** | Quản trị viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Quản trị viên đã đăng nhập vào Bảng điều khiển quản trị.<br/>2. AI Service đã được cấu hình các biến môi trường khóa API (`GEMINI_API_KEYS`, `GROQ_API_KEY`). |
+| **Luồng sự kiện chính** | 1. Quản trị viên truy cập mục "Giám sát AI Service".<br/>2. Hệ thống truy vấn AI Service hiển thị số lượng khóa API đã nạp (`gemini_keys_count`), trạng thái hoạt động/nghỉ chờ (Cooldown) của vòng xoay Round-Robin và thống kê số lượt gọi STT/LLM.<br/>3. Khi một khóa chạm giới hạn tốc độ (`429 / RESOURCE_EXHAUSTED`), AI Service tự động đưa khóa đó vào Cooldown (60 giây) và chuyển sang khóa dự phòng tiếp theo (BR-20). |
+| **Luồng thay thế / Luồng lỗi** | **3a. Toàn bộ các khóa đều hết hạn mức hoặc sai khóa xác thực:** Hệ thống hiển thị cảnh báo đỏ trên trang quản trị và ghi nhận mã lỗi cụ thể để quản trị viên cập nhật tệp `.env`. |
+| **Hậu điều kiện** | Hệ thống duy trì khả năng phục vụ liên tục trong giới hạn kinh phí đề tài mà không làm lộ giá trị khóa bí mật ra giao diện. |
+
+#### UC_A_18 – Xem nhật ký kiểm toán hệ thống (Audit Log) *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_A_18 – Xem nhật ký kiểm toán hệ thống (Audit Log) |
+| **Tác nhân chính** | Quản trị viên |
+| **Tiền điều kiện** | 1. Quản trị viên đã đăng nhập thành công. |
+| **Luồng sự kiện chính** | 1. Quản trị viên truy cập mục "Nhật ký kiểm toán (Audit Log)".<br/>2. Hệ thống hiển thị danh sách bản ghi `NhatKyKiemToan` sắp xếp mới nhất trước gồm: Thời điểm, Tài khoản thực hiện, Loại hành động (Phân quyền, Khóa/Mở khóa, Đổi LLM Model, Đổi Prompt Version, Xuất dữ liệu NCKH) và Chi tiết thay đổi.<br/>3. Quản trị viên có thể lọc theo khoảng thời gian, loại hành động hoặc tài khoản thực hiện. |
+| **Luồng thay thế / Luồng lỗi** | **2a. Không có bản ghi khớp bộ lọc:** Hệ thống hiển thị *"Không có nhật ký nào trong khoảng thời gian đã chọn"*. |
+| **Hậu điều kiện** | Mọi tác động quản trị và thay đổi cấu hình thực nghiệm đều được truy vết minh bạch. |
+
 ---
 
 ## 4. YÊU CẦU PHI CHỨC NĂNG
@@ -2168,7 +2408,7 @@ flowchart TD
 | **NFR-08** | AI Quality | Khi chấm lặp lại cùng một Transcript trên cùng `RubricVersion`, `model_version` và `prompt_version` (với tham số `temperature` thấp `0.0–0.2`), độ lệch điểm tổng giữa các lần chạy SHOULD ≤ 0.5 điểm trên thang 10. | Độ lệch lặp lại ≤ 0.5 điểm |
 | **NFR-09** | Scalability | Trong các đợt thử nghiệm tập trung (Pilot Test) tại phòng thực hành Khoa CNTT – ĐH Quy Nhơn, hệ thống SHALL đáp ứng ổn định tối thiểu 30 người dùng truy cập và nộp bài đồng thời (CCU) mà không lỗi dịch vụ hay mất tệp ghi âm. | ≥ 30 CCU ổn định (mở rộng ≥ 100 CCU) |
 | **NFR-10** | Security | Khi lưu trữ thông tin đăng nhập và khóa bí mật, hệ thống SHALL băm mật khẩu người dùng bằng BCrypt/Argon2 và nạp toàn bộ `JWT_SECRET`, API Key AI (Gemini/OpenAI/Groq), thông tin DB qua biến môi trường (tuyệt đối không commit lên Git). | BCrypt/Argon2; 0 secret lộ trong mã nguồn |
-| **NFR-11** | Security | Khi giao tiếp giữa các dịch vụ, hệ thống SHALL buộc trình duyệt chỉ gọi qua Spring Boot Backend (`/api/**`) với JWT hợp lệ và HTTPS (TLS 1.2+ ở môi trường triển khai), còn kết nối Backend → FastAPI AI Service SHALL được bảo vệ bằng mạng nội bộ và khóa dịch vụ `X-Internal-Service-Key`. | 100% API qua Backend; Không lộ AI Service ra Internet |
+| **NFR-11** | Security | Khi giao tiếp giữa các dịch vụ ở giai đoạn chuẩn hóa triển khai (xem Mục 1.8.1), hệ thống SHALL buộc trình duyệt chỉ gọi qua Spring Boot Backend (`/api/**`) với JWT hợp lệ và HTTPS (TLS 1.2+), còn kết nối Backend → FastAPI AI Service SHALL được bảo vệ bằng mạng nội bộ và khóa dịch vụ `X-Internal-Service-Key`. | 100% API qua Backend (Pilot/Prod); Không lộ AI Service ra Internet |
 | **NFR-12** | Security | Khi người dùng nhập sai mật khẩu 5 lần liên tiếp, hệ thống SHALL tạm khóa đăng nhập trong 30 giây; khi quét lỗ hổng Web cơ bản theo chuẩn OWASP Top 10, hệ thống SHALL không tồn tại lỗ hổng mức High/Critical. | Khóa 30s / 5 lần sai; 0 lỗi High/Critical |
 | **NFR-13** | Privacy & Ethics | Khi lưu trữ và truy xuất tệp ghi âm giọng nói của sinh viên, hệ thống SHALL lưu tại Private Object Storage (không lưu binary trong PostgreSQL, không cấp URL công khai vĩnh viễn) và tự động xóa tệp sau khi hết thời hạn `expires_at` (mặc định 90 ngày). | 100% audio lưu riêng tư; Tự xóa đúng `expires_at` |
 | **NFR-14** | Privacy & Ethics | Khi truy xuất hoặc xuất dữ liệu phục vụ NCKH, hệ thống SHALL thực thi ACL chặt chẽ (sinh viên chỉ xem phiên của mình, giảng viên chỉ xem học phần phụ trách) và chỉ xuất các phiên có đồng thuận `research_consents = GRANTED` sau khi đã khử toàn bộ PII sang `participant_code`. | 0 vi phạm cô lập dữ liệu; 100% khử PII khi xuất |
@@ -2177,20 +2417,22 @@ flowchart TD
 | **NFR-17** | Usability | Khi sinh viên đã đăng nhập muốn luyện tập, hệ thống SHALL cho phép chọn câu hỏi và bắt đầu ghi âm trong tối đa 03 thao tác nhấp chuột (3-clicks rule), đồng thời mọi màn hình kết quả SHALL hiển thị rõ thông báo minh bạch vai trò hỗ trợ ôn luyện của AI. | ≤ 3 bước nhấp chuột; 100% kết quả có nhãn AI tham khảo |
 | **NFR-18** | Compatibility | Giao diện Web Angular SHALL hiển thị chuẩn xác bố cục, hoạt động ổn định tính năng ghi âm Web Audio/MediaRecorder API (tần số lấy mẫu ≥ 16 kHz) trên 2 phiên bản mới nhất của Google Chrome, Microsoft Edge và Mozilla Firefox trên màn hình Desktop/Laptop (≥ 1280×720) và tương thích Responsive cơ bản trên máy tính bảng. | Chrome, Edge, Firefox (2 ver mới nhất); Mic ≥ 16 kHz |
 | **NFR-19** | Maintainability | Mã nguồn hệ thống SHALL được tổ chức theo kiến trúc 3 dịch vụ độc lập (Angular, Spring Boot, FastAPI) và áp dụng **Adapter Pattern** trong AI Service (`STTAdapter`, `LLMAdapter`) để thay đổi nhà cung cấp/mô hình AI theo ngân sách 4.500.000 VNĐ mà không sửa mã nguồn nghiệp vụ Backend. | Kiến trúc 3-service; Adapter Pattern cho STT & LLM |
-| **NFR-20** | Reproducibility | Để đảm bảo tính tái lập khoa học của đề tài NCKH, hệ thống SHALL quản lý lược đồ PostgreSQL bằng migration có kiểm soát (Flyway) và lưu bất biến toàn bộ phiên bản câu hỏi, phiên bản Rubric, `raw_transcript`, `model_version`, `prompt_version` cho từng lượt chạy. | 100% lượt chạy truy vết được version & tái lập được |
+| **NFR-20** | Reproducibility | Để đảm bảo tính tái lập khoa học của đề tài NCKH, hệ thống SHALL quản lý lược đồ PostgreSQL bằng migration có kiểm soát (Flyway) và lưu bất biến toàn bộ phiên bản câu hỏi, phiên bản Rubric, `raw_transcript`, `corrected_transcript`, `model_version`, `prompt_version` cho từng lượt chạy. | 100% lượt chạy truy vết được version & tái lập được |
+| **NFR-21** | Reliability (AI Resilience) | Khi gọi dịch vụ LLM bên ngoài bằng cấu hình đa khóa (`GEMINI_API_KEYS`), AI Service SHALL thực hiện phân phối xoay vòng (Round-Robin) và tự động chuyển sang khóa dự phòng kèm thời gian nghỉ (Cooldown 60 giây với lỗi `429`, 300 giây với lỗi xác thực) trong vòng < 1 giây. | Tự động Failover < 1 giây; Cooldown 60s/300s |
+| **NFR-22** | AI Quality (RAG & OCR) | Khi lập chỉ mục tài liệu giáo trình tham khảo, phân hệ Hybrid RAG SHALL kết hợp tìm kiếm ngữ nghĩa (Dense Vector) và từ khóa (BM25) theo công thức RRF (k = 60) với độ trễ truy xuất ≤ 2 giây/truy vấn, đồng thời hỗ trợ OCR tiếng Việt (`vie`) và tiếng Anh (`eng`) cho tài liệu PDF dạng ảnh scan. | Truy xuất RAG ≤ 2 giây; Hỗ trợ OCR `vie` + `eng` |
 
 ---
 
 ## 5. KẾT LUẬN
 
-Tài liệu Đặc tả Yêu cầu Phần mềm (SRS) phiên bản 2.0 cho đề tài Nghiên cứu khoa học sinh viên **"Xây dựng phần mềm hỗ trợ ôn luyện thi vấn đáp sử dụng trí tuệ nhân tạo"** (AI Oral Exam Practice) đã được phân tích, chuẩn hóa và hoàn thiện theo cấu trúc tiêu chuẩn IEEE Std 830-1998 và khung quy chuẩn IREB, đồng thời bám sát tuyệt đối mục tiêu, phạm vi, phương pháp nghiên cứu và 08 nội dung thực hiện trong bản Thuyết minh đề tài tại Khoa Công nghệ thông tin – Trường Đại học Quy Nhơn.
+Tài liệu Đặc tả Yêu cầu Phần mềm (SRS) phiên bản 2.1 cho đề tài Nghiên cứu khoa học sinh viên **"Xây dựng phần mềm hỗ trợ ôn luyện thi vấn đáp sử dụng trí tuệ nhân tạo"** (AI Oral Exam Practice) đã được phân tích, chuẩn hóa và cập nhật đồng bộ theo tiêu chuẩn IEEE Std 830-1998 và khung quy chuẩn IREB, vừa bám sát mục tiêu, phạm vi và 08 nội dung nghiên cứu trong bản Thuyết minh đề tài tại Khoa Công nghệ thông tin – Trường Đại học Quy Nhơn, vừa phản ánh đầy đủ các tính năng mở rộng thực tế và lộ trình chuyển tiếp kiến trúc.
 
 Tài liệu đã đặc tả rõ ràng:
-- Bối cảnh, định vị sản phẩm, mục tiêu SMART và phạm vi dữ liệu tiếng Việt (5–7 phút trong phòng học/phòng lab ít tạp âm).
-- Hệ thống yêu cầu chức năng đầy đủ cho 03 tác nhân con người (16 yêu cầu Quản trị viên, 18 yêu cầu Giảng viên, 16 yêu cầu Sinh viên), 16 quy tắc nghiệp vụ cốt lõi, hệ thống sơ đồ Use Case, Sơ đồ lớp, Wireframe giao diện, Sơ đồ hoạt động (Activity Diagram) và 50 bảng đặc tả Use Case chi tiết.
-- 20 yêu cầu phi chức năng có chỉ số đo lường cụ thể (WER, MAE, hiệu năng STT/LLM, bảo mật, đạo đức nghiên cứu và tính tái lập).
+- Bối cảnh, định vị sản phẩm, mục tiêu SMART, phạm vi dữ liệu tiếng Việt (5–7 phút trong phòng học/phòng lab ít tạp âm) và bảng so sánh lộ trình kiến trúc Prototype → Pilot Test/Production (Mục 1.8.1).
+- Hệ thống yêu cầu chức năng đầy đủ cho 03 tác nhân con người (**61 yêu cầu chức năng**: 18 Quản trị viên, 22 Giảng viên, 21 Sinh viên — phân biệt rõ nhóm MVP cốt lõi, nhóm mở rộng đã tích hợp thực tế và nhóm đề xuất mở rộng theo bài toán), **20 quy tắc nghiệp vụ cốt lõi**, hệ thống sơ đồ Use Case, Sơ đồ lớp, Wireframe giao diện, Sơ đồ hoạt động (Activity Diagram) và **61 bảng đặc tả Use Case chi tiết**.
+- **22 yêu cầu phi chức năng** có chỉ số đo lường cụ thể (WER, MAE, hiệu năng STT/LLM/RAG, khả năng chịu lỗi đa khóa API, bảo mật, đạo đức nghiên cứu và tính tái lập).
 
-Tài liệu SRS v2.0 này là căn cứ kỹ thuật và học thuật chính thức cho các giai đoạn thiết kế chi tiết, phát triển ứng dụng cuốn chiếu (Agile), triển khai Pilot Test, đối soát MAE với giảng viên và viết báo cáo tổng kết đề tài NCKH.
+Tài liệu SRS v2.1 này là căn cứ kỹ thuật và học thuật chính thức cho các giai đoạn hoàn thiện ứng dụng cuốn chiếu (Agile), chuẩn hóa kiến trúc cho Pilot Test, đối soát MAE với giảng viên và viết báo cáo tổng kết đề tài NCKH.
 
 > **Gia Lai, tháng 6 năm 2026**  
 > **Sinh viên chịu trách nhiệm chính (Nhóm trưởng):** Trần Minh Vương  
@@ -2204,13 +2446,13 @@ Tài liệu SRS v2.0 này là căn cứ kỹ thuật và học thuật chính th
 
 | TT | Nội dung nghiên cứu (theo Thuyết minh) | Thành viên thực hiện | Ngày công | Mã yêu cầu SRS tương ứng | Sản phẩm kiểm chứng |
 |---:|---|---|---:|---|---|
-| 1 | Khảo sát, phân tích yêu cầu và thiết kế kiến trúc hệ thống | Trần Minh Vương, Trương Thị Thùy Trang, Nguyễn Hồ Thế Luân | 3 | Toàn bộ Mục 1, Mục 2, Mục 3, `NFR-19` | Tài liệu SRS (`docs/SRS.md`), kiến trúc 3-service, sơ đồ UML & Wireframe |
-| 2 | Xây dựng và chuẩn hóa cơ sở dữ liệu (câu hỏi, đáp án mẫu). Xây dựng một số "Chỉ dẫn chấm điểm" mẫu | Trương Thị Uyên Trang, Trương Thị Thùy Trang, Hà Thị Minh Tâm | 4 | `FR-I-02..13`, `BR-01..03`, Phụ lục B | Schema PostgreSQL, bộ câu hỏi + đáp án mẫu + Rubric học phần Khoa CNTT |
-| 3 | Phát triển pipeline AI | Hà Thị Minh Tâm, Trương Thị Uyên Trang, Nguyễn Hồ Thế Luân, Trần Minh Vương | 6 | `FR-S-10`, `FR-S-12`, `FR-I-09..10`, `NFR-02..08`, `NFR-19` | FastAPI AI Service tích hợp STT tiếng Việt (Whisper) + LLM chấm điểm JSON chuẩn |
-| 4 | Nghiên cứu và xây dựng tài liệu hướng dẫn viết prompt chấm điểm | Hà Thị Minh Tâm, Trương Thị Thùy Trang | 3 | `FR-A-12`, `FR-I-11..13`, `FR-I-18`, `BR-16`, Phụ lục B | Tài liệu hướng dẫn viết Rubric/Prompt chấm điểm & các phiên bản `prompt_version` |
-| 5 | Thiết kế và phát triển ứng dụng (Front-end) | Trương Thị Thùy Trang, Nguyễn Hồ Thế Luân, Trần Minh Vương | 3 | Mục 2.7, `FR-S-04..08`, `FR-S-11`, `FR-S-13..16`, `NFR-17..18` | Ứng dụng Web Angular hoàn chỉnh theo vai trò tích hợp ghi âm trình duyệt |
-| 6 | Thiết kế và phát triển ứng dụng (Back-end) | Trần Minh Vương, Trương Thị Thùy Trang, Trương Thị Uyên Trang | 5 | `FR-A-01..11`, `FR-S-01..03`, `FR-S-09`, `NFR-01`, `NFR-10..16`, `NFR-20` | Spring Boot REST API, bảo mật JWT/RBAC, PostgreSQL & Private Object Storage |
-| 7 | Xây dựng cơ chế đối chiếu, kiểm thử, đánh giá và hoàn thiện sản phẩm | Cả 5 thành viên | 2 | `FR-I-14..18`, `FR-A-13..15`, `BR-13`, `NFR-05..06`, `NFR-09` | Chức năng chấm đối chiếu Blind Review, thống kê MAE, báo cáo Pilot Test |
+| 1 | Khảo sát, phân tích yêu cầu và thiết kế kiến trúc hệ thống | Trần Minh Vương, Trương Thị Thùy Trang, Nguyễn Hồ Thế Luân | 3 | Toàn bộ Mục 1 (gồm 1.8.1), Mục 2, Mục 3, `NFR-19` | Tài liệu SRS (`docs/SRS.md`), kiến trúc 3-service, sơ đồ UML & Wireframe |
+| 2 | Xây dựng và chuẩn hóa cơ sở dữ liệu (câu hỏi, đáp án mẫu). Xây dựng một số "Chỉ dẫn chấm điểm" mẫu | Trương Thị Uyên Trang, Trương Thị Thùy Trang, Hà Thị Minh Tâm | 4 | `FR-I-02..13`, `FR-I-21..22`, `BR-01..03`, `BR-19`, Phụ lục B | Schema PostgreSQL, bộ câu hỏi + đáp án mẫu + Rubric + từ điển thuật ngữ CNTT |
+| 3 | Phát triển pipeline AI | Hà Thị Minh Tâm, Trương Thị Uyên Trang, Nguyễn Hồ Thế Luân, Trần Minh Vương | 6 | `FR-S-10`, `FR-S-12`, `FR-S-17..18`, `FR-S-21`, `FR-I-09..10`, `FR-I-19`, `FR-A-17`, `NFR-02..08`, `NFR-19`, `NFR-21..22` | FastAPI AI Service (STT Whisper + Hiệu đính thuật ngữ + Hybrid RAG/OCR + LLM đa khóa) |
+| 4 | Nghiên cứu và xây dựng tài liệu hướng dẫn viết prompt chấm điểm | Hà Thị Minh Tâm, Trương Thị Thùy Trang | 3 | `FR-A-12`, `FR-I-11..13`, `FR-I-18`, `BR-16..17`, Phụ lục B | Tài liệu hướng dẫn viết Rubric/Prompt chấm điểm & các phiên bản `prompt_version` |
+| 5 | Thiết kế và phát triển ứng dụng (Front-end) | Trương Thị Thùy Trang, Nguyễn Hồ Thế Luân, Trần Minh Vương | 3 | Mục 2.7, `FR-S-04..08`, `FR-S-11`, `FR-S-13..20`, `FR-I-20`, `NFR-17..18` | Ứng dụng Web Angular hoàn chỉnh theo vai trò (ghi âm, Hint Box, TTS, Analytics) |
+| 6 | Thiết kế và phát triển ứng dụng (Back-end) | Trần Minh Vương, Trương Thị Thùy Trang, Trương Thị Uyên Trang | 5 | `FR-A-01..11`, `FR-A-18`, `FR-S-01..03`, `FR-S-09`, `NFR-01`, `NFR-10..16`, `NFR-20` | Spring Boot REST API, bảo mật JWT/RBAC, PostgreSQL & Private Object Storage |
+| 7 | Xây dựng cơ chế đối chiếu, kiểm thử, đánh giá và hoàn thiện sản phẩm | Cả 5 thành viên | 2 | `FR-I-14..18`, `FR-I-20`, `FR-A-13..15`, `BR-13`, `NFR-05..06`, `NFR-09` | Chức năng chấm đối chiếu Blind Review, thống kê MAE & lỗ hổng lớp học, báo cáo Pilot Test |
 | 8 | Viết báo cáo tổng kết đề tài | Trần Minh Vương, Trương Thị Uyên Trang, Trương Thị Thùy Trang, Hà Thị Minh Tâm | 2 | Toàn bộ tài liệu SRS & kết quả thực nghiệm | Báo cáo tổng kết đề tài NCKH & Tài liệu hướng dẫn sử dụng |
 
 ---
