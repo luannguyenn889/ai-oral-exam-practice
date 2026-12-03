@@ -21,11 +21,17 @@ _LOW_VALUE_SECTION_RE = re.compile(
     r"^(?:"
     r"index|author index|subject index|name index|"
     r"references|bibliography|further reading|recommended reading|works cited|"
-    r"table of contents|contents|list of figures|list of tables|"
+    r"table of contents|contents|contents at a glance|brief contents|detailed contents|"
+    r"list of figures|list of tables|"
     r"acknowledg(?:e)?ments?|copyright|"
-    r"mục lục|chỉ mục|tài liệu tham khảo|danh mục tài liệu tham khảo|"
+    r"mục lục|mục lục tóm tắt|chỉ mục|tài liệu tham khảo|danh mục tài liệu tham khảo|"
     r"danh mục hình vẽ|danh mục bảng biểu|lời cảm ơn|lời cam đoan|trang bìa"
     r")$",
+    re.IGNORECASE,
+)
+
+_TOC_SECTION_RE = re.compile(
+    r"^(?:table of contents|contents|contents at a glance|brief contents|detailed contents|mục lục|mục lục tóm tắt)$",
     re.IGNORECASE,
 )
 
@@ -42,12 +48,16 @@ _COLLAPSED_LOW_VALUE_SECTIONS = frozenset(
         "workscited",
         "tableofcontents",
         "contents",
+        "contentsataglance",
+        "briefcontents",
+        "detailedcontents",
         "listoffigures",
         "listoftables",
         "acknowledgements",
         "acknowledgments",
         "copyright",
         "mụclục",
+        "mụclụctómtắt",
         "chỉmục",
         "tàiliệuthamkhảo",
         "danhmụctàiliệuthamkhảo",
@@ -61,6 +71,8 @@ _COLLAPSED_LOW_VALUE_SECTIONS = frozenset(
 
 _TOC_DOT_LEADER_RE = re.compile(r"(?:\.{4,}|(?:\.\s){4,}|_{5,}|-{5,})\s*\d{1,4}\b")
 _TOC_LINE_END_PAGE_RE = re.compile(r"^.+\s{2,}\d{1,4}\s*$")
+_TOC_HIER_NUM_RE = re.compile(r"(?:^|\s)(?:\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)(?=\s+[A-Za-zÀ-ỹ])")
+_TOC_CHAPTER_ENTRY_RE = re.compile(r"(?:^|\s)(?:chapter|part|unit|chương|phần)\s+\d{1,2}\b", re.IGNORECASE)
 _COMMA_PAGE_NUM_RE = re.compile(r",\s*\d{1,4}(?:[-–]\d{1,4})?(?=[,\s.;\]]|$)")
 _PAGE_TOKEN_RE = re.compile(r"^\d{1,4}(?:[-–]\d{1,4})?[,.;\]]?$")
 _AUTHOR_INITIAL_RE = re.compile(r"\b[A-Z]\.(?:\s*[A-Z]\.)?")
@@ -112,10 +124,28 @@ _FALSE_HEADING_META_RE = re.compile(
 )
 
 
-def is_low_value_section_title(section_title: str) -> bool:
-    """Kiểm tra tên mục cuối breadcrumb có phải mục phi nội dung (Index, References, Mục lục...)."""
+def is_toc_section_title(section_title: str) -> bool:
+    """Kiểm tra tiêu đề mục (hoặc gốc breadcrumb) có phải tiêu đề Mục lục / Contents không."""
     if not section_title:
         return False
+    for part in section_title.split(">"):
+        cleaned = part.strip()
+        if not cleaned:
+            continue
+        if _TOC_SECTION_RE.match(cleaned):
+            return True
+        collapsed = re.sub(r"[^a-zà-ỹ]", "", cleaned.lower())
+        if collapsed in {"tableofcontents", "contents", "contentsataglance", "briefcontents", "detailedcontents", "mụclục", "mụclụctómtắt"}:
+            return True
+    return False
+
+
+def is_low_value_section_title(section_title: str) -> bool:
+    """Kiểm tra tên mục trong breadcrumb có phải mục phi nội dung (Index, References, Mục lục...)."""
+    if not section_title:
+        return False
+    if is_toc_section_title(section_title):
+        return True
     leaf_title = section_title.split(">")[-1].strip()
     if not leaf_title:
         return False
@@ -126,11 +156,13 @@ def is_low_value_section_title(section_title: str) -> bool:
 
 
 def is_plausible_heading_line(line: str) -> bool:
-    """Kiểm định sơ bộ dòng có hợp lệ làm tiêu đề mục không (chặn ISBN, chỉ mục số trang, comment code)."""
+    """Kiểm định sơ bộ dòng có hợp lệ làm tiêu đề mục không (chặn ISBN, chỉ mục số trang, dòng ngắt gạch nối, comment code)."""
     s = line.strip()
     if not s or len(s) > 120 or len(s) < 3:
         return False
-    if s.startswith(("|", "//", "/*", "#!", "{", "[")) or s.endswith(("?", ";", ",", "{", "}", "=")):
+    if s.startswith(("|", "//", "/*", "#!", "{", "[")) or s.endswith(("?", ";", ",", "{", "}", "=", "-")):
+        return False
+    if not s.startswith("#") and s[0].islower():
         return False
     if s.endswith(".") and not s.startswith("#") and (s == s.lower() or len(s.split()) <= 1):
         return False
@@ -276,6 +308,19 @@ def compute_noise_profile(
 
     best_score = 0.0
     noise_type = "clean"
+
+    # Nhận diện tổng quát đoạn Mục lục bị mất dấu chấm/số trang:
+    # chỉ liệt kê nhiều đầu mục đánh số phân cấp (3.1 ... 3.2 ... 3.3 ...) hoặc nhiều chương liên tiếp, không có câu văn hoàn chỉnh
+    hier_num_hits = len(_TOC_HIER_NUM_RE.findall(body))
+    chapter_entry_hits = len(_TOC_CHAPTER_ENTRY_RE.findall(body))
+    toc_entry_hits = max(hier_num_hits, chapter_entry_hits)
+    if code_hits == 0 and sentence_ends == 0 and toc_entry_hits >= 2:
+        tokens_per_entry = total_tokens / max(1, toc_entry_hits)
+        near_front = doc_position is not None and doc_position <= 0.10
+        if (toc_entry_hits >= 3 and tokens_per_entry <= 14.0) or (
+            near_front and toc_entry_hits >= 2 and tokens_per_entry <= 12.0
+        ):
+            return {"noise_score": 0.90, "noise_type": "toc", "is_noise": True}
 
     if (
         (comma_page_hits >= 7 and page_num_tokens >= 9 and page_num_ratio >= 0.14)

@@ -81,6 +81,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
   scale = 1.25;
   highlightBoxes: PdfHighlightBox[] = [];
   excerptHighlightedOnPage = false;
+  pageHasTextLayer = true;
 
   pageWidth = 0;
   pageHeight = 0;
@@ -251,9 +252,15 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
       this.fetchSub = null;
       if (seq !== this.loadSequence) return;
 
+      const baseUri = typeof document !== 'undefined' ? document.baseURI : '';
+      const pdfAssetBase = baseUri ? new URL('assets/pdfjs/', baseUri).toString() : '/assets/pdfjs/';
       const worker = this.createPdfWorker();
       const task = pdfjsLib.getDocument({
         data: new Uint8Array(pdfBuffer.slice(0)),
+        wasmUrl: `${pdfAssetBase}wasm/`,
+        cMapUrl: `${pdfAssetBase}cmaps/`,
+        cMapPacked: true,
+        standardFontDataUrl: `${pdfAssetBase}standard_fonts/`,
         ...(worker ? { worker } : {}),
       });
       this.loadingTask = task;
@@ -378,9 +385,12 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
       if (seq !== this.loadSequence) return;
       this.renderTask = null;
 
-      if (this.highlightExcerpt.trim()) {
+      const textItems = textContent.items as PdfTextItemLike[];
+      this.pageHasTextLayer = textItems.some((item) => Boolean(item?.str?.trim()));
+
+      if (this.highlightExcerpt.trim() && this.pageHasTextLayer) {
         const res = computePdfHighlightBoxes(
-          textContent.items as PdfTextItemLike[],
+          textItems,
           viewport,
           (m1, m2) => pdfjsLib.Util.transform(m1, m2),
           this.highlightExcerpt,

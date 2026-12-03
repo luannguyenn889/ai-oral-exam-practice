@@ -408,6 +408,76 @@ def test_multiformat_noise_filter_and_heading_validation() -> None:
     assert code_prof["noise_type"] == "code"
 
 
+def test_toc_without_page_numbers_is_filtered_and_real_chapters_kept():
+    """Mục lục mất số trang (chỉ liệt kê Chapter/X.Y) phải bị lọc sạch, còn nội dung chương thật giữ nguyên."""
+    doc_text = (
+        "CONTENTS\n"
+        "Chapter 1 Introduction\n"
+        "1.1 Overview of systems\n"
+        "1.2 Core principles\n"
+        "1.3 Case studies\n"
+        "Chapter 2 Agile Processes\n"
+        "2.1 Agile methods\n"
+        "2.2 Plan-driven and agile development\n"
+        "2.3 Extreme programming\n"
+        "2.4 Scaling agile methods\n\n"
+        "Chapter 2 Agile Processes\n"
+        "Agile development methods emerged to reduce documentation overhead and respond rapidly "
+        "to changing customer requirements through short iterative increments.\n"
+        "2.1 Agile methods\n"
+        "In agile methods, specification, design, and implementation are interleaved rather than "
+        "treated as separate sequential phases. Teams deliver working software frequently and gather "
+        "continuous feedback from stakeholders.\n"
+    )
+    chunks = rag_service.chunk_text(
+        doc_text,
+        source_name="textbook.pdf",
+        course_id="TEST",
+        strategy="recursive",
+    )
+    assert len(chunks) >= 1
+    for c in chunks:
+        assert "CONTENTS" not in c.get("section_title", "")
+        assert "2.3 Extreme programming" not in c["text"]
+    combined = " ".join(c["text"] for c in chunks)
+    assert "specification, design, and implementation are interleaved" in combined
+
+
+def test_false_prose_headings_rejected_and_page_mapping_monotonic():
+    """Chặn câu văn thường bắt đầu bằng 'Chapter N,' hoặc kết thúc bằng gạch nối '-' làm heading, và gắn trang đúng."""
+    page_entries = [
+        (5, "Preface overview of course organization and structure across semesters."),
+        (
+            12,
+            "Chapter 3 Architecture\n"
+            "3.1 Layered architecture\n"
+            "Chapter 5, developers often organize components into clean layers that sepa-\n"
+            "rate presentation, domain logic, and persistence concerns for maintainability.",
+        ),
+        (
+            13,
+            "Each layer only depends on the services provided by the layer immediately below it. "
+            "This isolation makes testing and replacing infrastructure modules straightforward.",
+        ),
+    ]
+    full_text = "\n\n".join(txt for _, txt in page_entries)
+    chunks = rag_service.chunk_text(
+        full_text,
+        source_name="arch.pdf",
+        course_id="TEST",
+        strategy="recursive",
+        page_entries=page_entries,
+    )
+    assert len(chunks) >= 1
+    for c in chunks:
+        assert "Chapter 5, developers" not in c.get("section_title", "")
+        assert not c.get("section_title", "").endswith("-")
+    arch_chunks = [c for c in chunks if "separate presentation" in c["text"]]
+    assert arch_chunks, "Expected hyphen-joined prose chunk to be present"
+    assert arch_chunks[0].get("page_start") == 12
+    assert arch_chunks[0].get("page_end") in (12, 13)
+
+
 if __name__ == "__main__":
     test_legacy_chunking_preserved()
     test_recursive_chunking_heading_aware()
@@ -418,4 +488,6 @@ if __name__ == "__main__":
     test_docx_interleaved_table_and_header_repeat()
     test_low_value_rag_chunk_filtering_at_index_and_query()
     test_multiformat_noise_filter_and_heading_validation()
-    print(">>> ALL 9 RAG CHUNKING TESTS PASSED! <<<")
+    test_toc_without_page_numbers_is_filtered_and_real_chapters_kept()
+    test_false_prose_headings_rejected_and_page_mapping_monotonic()
+    print(">>> ALL 11 RAG CHUNKING TESTS PASSED! <<<")
