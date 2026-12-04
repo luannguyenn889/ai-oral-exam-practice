@@ -23,6 +23,8 @@ export class AdminDashboardComponent implements OnInit {
   offlineError: string | null = null;
 
   availableLlmModels: AiLlmModelOption[] = [
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Thế hệ mới · Nhanh, chất lượng cao)' },
+    { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Thế hệ mới · Cân bằng tốc độ & chất lượng)' },
     { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Khuyên dùng · Quota cao, nhanh)' },
     { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Cân bằng chất lượng & tốc độ)' },
     { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Free Tier 20 req/ngày)' },

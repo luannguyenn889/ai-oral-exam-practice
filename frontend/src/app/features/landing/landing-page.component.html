@@ -1,0 +1,348 @@
+<div class="landing-shell">
+  <!-- 1. STICKY NAVBAR -->
+  <header class="navbar">
+    <nav class="navbar__inner" aria-label="Điều hướng chính">
+      <!-- Logo bên trái -->
+      <a href="#" class="brand">
+        <img
+          src="images/logo-qnu-it.png"
+          alt="Logo Khoa CNTT - ĐH Quy Nhơn"
+          class="brand__logo"
+        />
+        <div class="brand__text">
+          <span class="brand__name">AI Oral <span class="brand__accent">Exam Practice</span></span>
+          <span class="brand__sub">Khoa CNTT &bull; ĐH Quy Nhơn</span>
+        </div>
+      </a>
+
+      <!-- Menu ở giữa (Desktop) -->
+      <ul class="nav-links">
+        @for (link of navLinks; track link.label) {
+          <li>
+            <a [href]="link.href" class="nav-link">{{ link.label }}</a>
+          </li>
+        }
+      </ul>
+
+      <!-- CTA bên phải (Desktop) -->
+      <div class="nav-actions">
+        <a routerLink="/login" class="nav-login">Đăng nhập</a>
+        <a routerLink="/register" class="nav-cta">Bắt đầu ôn luyện</a>
+      </div>
+
+      <!-- Nút Hamburger (Mobile) -->
+      <button
+        type="button"
+        class="mobile-toggle"
+        (click)="toggleMobileMenu()"
+        [attr.aria-expanded]="isMobileMenuOpen()"
+        aria-controls="mobile-nav-menu"
+        [attr.aria-label]="isMobileMenuOpen() ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'"
+      >
+        @if (isMobileMenuOpen()) {
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        } @else {
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <line x1="4" x2="20" y1="6" y2="6" />
+            <line x1="4" x2="20" y1="12" y2="12" />
+            <line x1="4" x2="20" y1="18" y2="18" />
+          </svg>
+        }
+      </button>
+    </nav>
+
+    <!-- Mobile Dropdown Menu -->
+    @if (isMobileMenuOpen()) {
+      <div id="mobile-nav-menu" class="mobile-menu">
+        <ul class="mobile-menu__links">
+          @for (link of navLinks; track link.label) {
+            <li>
+              <a [href]="link.href" class="mobile-menu__link" (click)="closeMobileMenu()">
+                {{ link.label }}
+              </a>
+            </li>
+          }
+        </ul>
+
+        <div class="mobile-menu__actions">
+          <a routerLink="/login" class="mobile-menu__login" (click)="closeMobileMenu()">
+            Đăng nhập
+          </a>
+          <a routerLink="/register" class="mobile-menu__cta" (click)="closeMobileMenu()">
+            Bắt đầu ôn luyện
+          </a>
+        </div>
+      </div>
+    }
+  </header>
+
+  <!-- 2. HERO SECTION -->
+  <main>
+    <section class="hero">
+      <div class="hero__container">
+        <div class="hero__grid">
+          <!-- CỘT TRÁI: Nội dung & CTA -->
+          <div class="hero__content">
+            <div class="hero__badge">
+              <span class="hero__badge-dot" aria-hidden="true"></span>
+              <span>AI Oral Exam Practice &bull; Ôn luyện thi vấn đáp</span>
+            </div>
+
+            <h1 class="hero__title">
+              Luyện thi vấn đáp chủ động,
+              <span class="hero__highlight">chấm điểm chuẩn Rubric</span>
+            </h1>
+
+            <p class="hero__subtitle">
+              Chọn học phần, ghi âm câu trả lời trực tiếp, rà soát bản chép lời (Transcript) và
+              nhận đánh giá chi tiết từng tiêu chí Rubric cùng gợi ý cải thiện từ AI.
+            </p>
+
+            <div class="hero__cta-group">
+              <a routerLink="/login" class="btn-primary">
+                <span>Bắt đầu luyện tập</span>
+                <svg
+                  class="btn-primary__arrow"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14" />
+                  <path d="m12 5 7 7-7 7" />
+                </svg>
+              </a>
+
+              <a href="#workflow" class="btn-secondary">
+                <svg
+                  class="btn-secondary__icon"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+                <span>Xem quy trình ôn luyện</span>
+              </a>
+            </div>
+
+            <ul class="trust-list" aria-label="Điểm nổi bật hệ thống">
+              @for (item of trustItems; track item.id) {
+                <li class="trust-item">
+                  <svg
+                    class="trust-item__icon"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                  <span>{{ item.text }}</span>
+                </li>
+              }
+            </ul>
+          </div>
+
+          <!-- CỘT PHẢI: Visual & Floating Glass Card -->
+          <div class="hero__visual">
+            <div class="hero__glow" aria-hidden="true"></div>
+
+            <div class="visual-frame">
+              <div class="visual-frame__media">
+                <img
+                  src="images/aptiskey-hero-student.jpg"
+                  alt="Sinh viên ôn luyện thi vấn đáp cùng AI Oral Exam Practice"
+                  class="visual-frame__img"
+                  loading="eager"
+                />
+              </div>
+
+              <!-- Icon lơ lửng 1: Micro Ghi âm vấn đáp -->
+              <div class="floating-icon floating-icon--top" aria-hidden="true" title="Ghi âm vấn đáp">
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+              </div>
+
+              <!-- Icon lơ lửng 2: Rubric đánh giá -->
+              <div class="floating-icon floating-icon--mid" aria-hidden="true" title="Tiêu chí Rubric">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M9 11l3 3L22 4" />
+                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                </svg>
+              </div>
+
+              <!-- Floating Glass Card: AI Score -->
+              <div class="ai-score-card">
+                <div class="ai-score-card__header">
+                  <span class="ai-score-card__spark" aria-hidden="true">
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"
+                      />
+                    </svg>
+                  </span>
+                  <span>AI Chấm điểm Vấn đáp</span>
+                </div>
+
+                <div class="ai-score-card__score-row">
+                  <div class="ai-score-card__score">
+                    8.5<span class="ai-score-card__total">/10</span>
+                  </div>
+                  <span class="ai-score-card__level">Đạt Rubric</span>
+                </div>
+
+                <div
+                  class="ai-score-card__progress"
+                  role="progressbar"
+                  aria-valuenow="85"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-label="Điểm bài thi vấn đáp đạt 85%"
+                >
+                  <div class="ai-score-card__progress-fill"></div>
+                </div>
+
+                <p class="ai-score-card__status">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span>Đã rà soát Transcript &amp; Rubric</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. QUY TRÌNH ÔN LUYỆN 4 BƯỚC -->
+    <section id="workflow" class="workflow">
+      <div class="hero__container">
+        <div class="section-header">
+          <p class="section-header__eyebrow">QUY TRÌNH LUYỆN TẬP</p>
+          <h2 class="section-header__title">4 bước hoàn thành một phiên vấn đáp</h2>
+        </div>
+
+        <div class="workflow__grid">
+          @for (item of workflowSteps; track item.step) {
+            <article class="workflow-card">
+              <span class="workflow-card__step">{{ item.step }}</span>
+              <h3 class="workflow-card__title">{{ item.title }}</h3>
+              <p class="workflow-card__desc">{{ item.description }}</p>
+            </article>
+          }
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. DÀNH CHO SINH VIÊN & GIẢNG VIÊN -->
+    <section id="roles" class="roles-section">
+      <div class="hero__container">
+        <div class="roles__grid">
+          <article class="role-box">
+            <span class="role-box__tag">Sinh viên</span>
+            <h3 class="role-box__title">Tự tin trước kỳ thi vấn đáp</h3>
+            <p class="role-box__desc">
+              Luyện tập không giới hạn theo từng học phần, tự kiểm tra lại Transcript và xem rõ
+              bằng chứng chấm điểm theo từng tiêu chí.
+            </p>
+            <a routerLink="/login" class="role-box__link">Vào học với tài khoản Sinh viên &rarr;</a>
+          </article>
+
+          <article class="role-box">
+            <span class="role-box__tag role-box__tag--green">Giảng viên</span>
+            <h3 class="role-box__title">Chuẩn hóa câu hỏi &amp; Rubric</h3>
+            <p class="role-box__desc">
+              Quản lý ngân hàng câu hỏi theo học phần, thiết lập đáp án tham chiếu và thang điểm
+              Rubric để AI đánh giá nhất quán.
+            </p>
+            <a routerLink="/login" class="role-box__link">Đăng nhập cổng Giảng viên &rarr;</a>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>

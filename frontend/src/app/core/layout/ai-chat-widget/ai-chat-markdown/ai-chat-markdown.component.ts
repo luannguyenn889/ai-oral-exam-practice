@@ -3,8 +3,9 @@ import { Component, EventEmitter, Input, OnChanges, Output } from '@angular/core
 import { RagChatCitation } from '../../../../shared/models';
 
 interface InlineToken {
-  type: 'text' | 'bold' | 'italic' | 'code' | 'ref';
+  type: 'text' | 'bold' | 'italic' | 'code' | 'ref' | 'link';
   value: string;
+  href?: string;
   refIndex?: number;
   tooltip?: string;
 }
@@ -15,9 +16,13 @@ interface ListItemNode {
 }
 
 interface MarkdownBlock {
-  type: 'heading' | 'sectionTitle' | 'ul' | 'ol' | 'paragraph';
+  type: 'heading' | 'sectionTitle' | 'ul' | 'ol' | 'paragraph' | 'codeBlock' | 'table';
   tokens?: InlineToken[];
   items?: ListItemNode[];
+  language?: string;
+  code?: string;
+  headers?: InlineToken[][];
+  rows?: InlineToken[][][];
 }
 
 @Component({
@@ -62,6 +67,52 @@ interface MarkdownBlock {
               }
             </ol>
           }
+          @case ('codeBlock') {
+            <div class="ai-chat-md__code-block">
+              <div class="ai-chat-md__code-head">
+                <span class="ai-chat-md__code-lang">{{ block.language || 'code' }}</span>
+                <button
+                  type="button"
+                  class="ai-chat-md__code-copy"
+                  [class.ai-chat-md__code-copy--copied]="copiedBlockIdx === $index"
+                  (click)="copyCodeBlock(block.code || '', $index)"
+                  title="Sao chép đoạn mã"
+                >
+                  <span class="material-symbols-outlined" aria-hidden="true">
+                    {{ copiedBlockIdx === $index ? 'check' : 'content_copy' }}
+                  </span>
+                  <span>{{ copiedBlockIdx === $index ? 'Đã chép' : 'Sao chép' }}</span>
+                </button>
+              </div>
+              <pre class="ai-chat-md__pre"><code>{{ block.code }}</code></pre>
+            </div>
+          }
+          @case ('table') {
+            <div class="ai-chat-md__table-wrap">
+              <table class="ai-chat-md__table">
+                <thead>
+                  <tr>
+                    @for (cell of block.headers || []; track $index) {
+                      <th>
+                        <ng-container *ngTemplateOutlet="inlineTpl; context: { tokens: cell }" />
+                      </th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of block.rows || []; track $index) {
+                    <tr>
+                      @for (cell of row; track $index) {
+                        <td>
+                          <ng-container *ngTemplateOutlet="inlineTpl; context: { tokens: cell }" />
+                        </td>
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
           @default {
             <p class="ai-chat-md__p">
               <ng-container *ngTemplateOutlet="inlineTpl; context: { tokens: block.tokens || [] }" />
@@ -93,6 +144,16 @@ interface MarkdownBlock {
               [{{ tok.value }}]
             </button>
           }
+          @case ('link') {
+            <a
+              class="ai-chat-md__link"
+              [href]="tok.href"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ tok.value }}
+            </a>
+          }
           @default {
             <span>{{ tok.value }}</span>
           }
@@ -105,9 +166,9 @@ interface MarkdownBlock {
       .ai-chat-md {
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        font-size: 0.84375rem;
-        line-height: 1.58;
+        gap: 9px;
+        font-size: 0.855rem;
+        line-height: 1.62;
         color: inherit;
         word-break: break-word;
       }
@@ -124,15 +185,13 @@ interface MarkdownBlock {
         line-height: 1.4;
       }
 
-      /* Tiêu đề nhóm nổi bật (thay vì bullet phẳng cùng cấp với ý con) */
+      /* Tiêu đề nhóm tối giản (Swiss Minimalist — tránh hộp lồng hộp nặng nề) */
       .ai-chat-md__section-title {
-        margin: 4px 0 0 0;
-        padding: 4px 8px;
-        border-left: 3px solid #2563eb;
-        border-radius: 0 6px 6px 0;
-        background: #f0f7ff;
-        color: #1e3a8a;
-        font-size: 0.835rem;
+        margin: 4px 0 2px 0;
+        padding: 0 0 6px 0;
+        border-bottom: 1px solid #e2e8f0;
+        color: #0f172a;
+        font-size: 0.855rem;
         font-weight: 700;
         line-height: 1.42;
       }
@@ -146,7 +205,7 @@ interface MarkdownBlock {
         padding-left: 18px;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 8px;
       }
 
       .ai-chat-md__list--ordered {
@@ -219,6 +278,129 @@ interface MarkdownBlock {
         outline: 2px solid #2563eb;
         outline-offset: 1px;
       }
+
+      .ai-chat-md__link {
+        color: #1d4ed8;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+
+      .ai-chat-md__link:hover {
+        color: #1e40af;
+      }
+
+      /* Fenced code block */
+      .ai-chat-md__code-block {
+        border: 1px solid #dbe4f0;
+        border-radius: 10px;
+        background: #f8fafc;
+        overflow: hidden;
+      }
+
+      .ai-chat-md__code-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 10px;
+        background: #f1f5f9;
+        border-bottom: 1px solid #e2e8f0;
+      }
+
+      .ai-chat-md__code-lang {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.7rem;
+        font-weight: 600;
+        text-transform: lowercase;
+        color: #475569;
+      }
+
+      .ai-chat-md__code-copy {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #ffffff;
+        color: #334155;
+        font-family: inherit;
+        font-size: 0.7rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      }
+
+      .ai-chat-md__code-copy:hover {
+        background: #eff6ff;
+        border-color: #93c5fd;
+        color: #1d4ed8;
+      }
+
+      .ai-chat-md__code-copy:focus-visible {
+        outline: 2px solid #2563eb;
+        outline-offset: 1px;
+      }
+
+      .ai-chat-md__code-copy--copied {
+        background: #dcfce7;
+        border-color: #86efac;
+        color: #15803d;
+      }
+
+      .ai-chat-md__code-copy .material-symbols-outlined {
+        font-size: 13px;
+      }
+
+      .ai-chat-md__pre {
+        margin: 0;
+        padding: 10px 12px;
+        overflow-x: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.78rem;
+        line-height: 1.5;
+        color: #0f172a;
+        white-space: pre;
+      }
+
+      /* Markdown table */
+      .ai-chat-md__table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        border: 1px solid #e2e8f0;
+        border-radius: 9px;
+        background: #ffffff;
+      }
+
+      .ai-chat-md__table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.79rem;
+        line-height: 1.45;
+      }
+
+      .ai-chat-md__table th,
+      .ai-chat-md__table td {
+        padding: 7px 10px;
+        text-align: left;
+        border-bottom: 1px solid #e2e8f0;
+        vertical-align: top;
+      }
+
+      .ai-chat-md__table th {
+        background: #f8fafc;
+        color: #0f172a;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .ai-chat-md__table tbody tr:last-child td {
+        border-bottom: 0;
+      }
+
+      .ai-chat-md__table tbody tr:nth-child(even) {
+        background: #fcfdff;
+      }
     `,
   ],
 })
@@ -228,6 +410,7 @@ export class AiChatMarkdownComponent implements OnChanges {
   @Output() refClick = new EventEmitter<number>();
 
   blocks: MarkdownBlock[] = [];
+  copiedBlockIdx: number | null = null;
 
   ngOnChanges(): void {
     this.blocks = this.parseMarkdown(this.content || '');
@@ -237,12 +420,36 @@ export class AiChatMarkdownComponent implements OnChanges {
     this.refClick.emit(zeroBasedIndex);
   }
 
+  copyCodeBlock(code: string, idx: number): void {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(code);
+    this.copiedBlockIdx = idx;
+    setTimeout(() => {
+      if (this.copiedBlockIdx === idx) {
+        this.copiedBlockIdx = null;
+      }
+    }, 1600);
+  }
+
   private isSectionLeadIn(text: string): boolean {
     const plain = text.replace(/\*\*/g, '').trim();
     if (!plain.endsWith(':')) return false;
     if (plain.length < 6 || plain.length > 120) return false;
     // Chỉ là dòng tiêu đề dẫn nhập kết thúc bằng ':' (không có câu dài phía sau)
     return !plain.slice(0, -1).includes(':');
+  }
+
+  private isTableSeparator(line: string): boolean {
+    if (!line.includes('|') || !line.includes('-')) return false;
+    const cells = this.splitTableRow(line);
+    return cells.length >= 2 && cells.every((c) => /^:?-{3,}:?$/.test(c.trim()));
+  }
+
+  private splitTableRow(line: string): string[] {
+    let cleaned = line.trim();
+    if (cleaned.startsWith('|')) cleaned = cleaned.slice(1);
+    if (cleaned.endsWith('|')) cleaned = cleaned.slice(0, -1);
+    return cleaned.split('|').map((c) => c.trim());
   }
 
   private parseMarkdown(raw: string): MarkdownBlock[] {
@@ -259,6 +466,9 @@ export class AiChatMarkdownComponent implements OnChanges {
     let listType: 'ul' | 'ol' | null = null;
     let listItems: ListItemNode[] = [];
     let paraLines: string[] = [];
+    let inCodeFence = false;
+    let codeLang = '';
+    let codeLines: string[] = [];
 
     const flushPara = () => {
       if (paraLines.length > 0) {
@@ -285,10 +495,66 @@ export class AiChatMarkdownComponent implements OnChanges {
       listItems = [];
     };
 
-    for (const rawLine of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+
+      // Fenced code blocks ```lang ... ```
+      const fenceMatch = trimmed.match(/^```([a-zA-Z0-9_+#.-]*)\s*$/);
+      if (fenceMatch) {
+        if (!inCodeFence) {
+          flushPara();
+          flushList();
+          inCodeFence = true;
+          codeLang = fenceMatch[1] || '';
+          codeLines = [];
+        } else {
+          blocks.push({
+            type: 'codeBlock',
+            language: codeLang,
+            code: codeLines.join('\n'),
+          });
+          inCodeFence = false;
+          codeLang = '';
+          codeLines = [];
+        }
+        continue;
+      }
+
+      if (inCodeFence) {
+        codeLines.push(rawLine);
+        continue;
+      }
+
+      // Markdown tables: header row + |---| separator row
+      if (
+        trimmed.includes('|') &&
+        i + 1 < lines.length &&
+        this.isTableSeparator(lines[i + 1].trim())
+      ) {
+        flushPara();
+        flushList();
+        const headers = this.splitTableRow(trimmed).map((cell) => this.parseInline(cell, false));
+        const rows: InlineToken[][][] = [];
+        i += 2;
+        while (i < lines.length) {
+          const rowTrimmed = lines[i].trim();
+          if (!rowTrimmed || !rowTrimmed.includes('|')) {
+            i--;
+            break;
+          }
+          const cells = this.splitTableRow(rowTrimmed);
+          while (cells.length < headers.length) cells.push('');
+          rows.push(cells.slice(0, headers.length).map((cell) => this.parseInline(cell, false)));
+          i++;
+        }
+        blocks.push({ type: 'table', headers, rows });
+        continue;
+      }
+
       const indentMatch = rawLine.match(/^(\s*)/);
       const indent = indentMatch ? indentMatch[1].replace(/\t/g, '  ').length : 0;
-      const line = rawLine.trim();
+      const line = trimmed;
 
       if (!line) {
         flushPara();
@@ -350,6 +616,14 @@ export class AiChatMarkdownComponent implements OnChanges {
       paraLines.push(line);
     }
 
+    if (inCodeFence && codeLines.length > 0) {
+      blocks.push({
+        type: 'codeBlock',
+        language: codeLang,
+        code: codeLines.join('\n'),
+      });
+    }
+
     flushPara();
     flushList();
     return blocks;
@@ -369,7 +643,8 @@ export class AiChatMarkdownComponent implements OnChanges {
     }
 
     const tokens: InlineToken[] = [];
-    const regex = /(\[REF-(\d+)\])|(\*\*([^*\n]+?)\*\*)|(`([^`\n]+?)`)|(\*([^*\n]+?)\*)/gi;
+    const regex =
+      /(\[REF-(\d+)\])|(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))|(\*\*([^*\n]+?)\*\*)|(`([^`\n]+?)`)|(\*([^*\n]+?)\*)/gi;
     let lastIndex = 0;
     let match: RegExpExecArray | null;
 
@@ -387,12 +662,14 @@ export class AiChatMarkdownComponent implements OnChanges {
           refIndex: zeroIdx,
           tooltip: this.getRefTooltip(zeroIdx),
         });
-      } else if (match[3] && match[4]) {
-        tokens.push({ type: 'bold', value: match[4] });
-      } else if (match[5] && match[6]) {
-        tokens.push({ type: 'code', value: match[6] });
-      } else if (match[7] && match[8]) {
-        tokens.push({ type: 'italic', value: match[8] });
+      } else if (match[3] && match[4] && match[5]) {
+        tokens.push({ type: 'link', value: match[4], href: match[5] });
+      } else if (match[6] && match[7]) {
+        tokens.push({ type: 'bold', value: match[7] });
+      } else if (match[8] && match[9]) {
+        tokens.push({ type: 'code', value: match[9] });
+      } else if (match[10] && match[11]) {
+        tokens.push({ type: 'italic', value: match[11] });
       }
 
       lastIndex = regex.lastIndex;

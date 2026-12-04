@@ -23,6 +23,18 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Global keyboard focus indicator (WCAG 2.1 AA) */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex='-1']):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 /* Material Symbols configuration */
 .material-symbols-outlined {
   font-family: 'Material Symbols Outlined';
@@ -263,5 +275,28 @@ body {
   border-radius: 999px;
   background: linear-gradient(90deg, #38bdf8, #0284c7, #38bdf8);
   animation: ai-progress-sweep 1.35s ease-in-out infinite;
+}
+
+/* Global Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .spin,
+  .ui-spinner,
+  .btn.btn--ai-running:disabled,
+  .btn.btn--ai-running[disabled],
+  .ai-progress-card__bar {
+    animation: none !important;
+  }
 }
 

@@ -1,6 +1,7 @@
 import {
   Component,
   ElementRef,
+  HostListener,
   inject,
   OnDestroy,
   OnInit,
@@ -29,6 +30,11 @@ interface QuickPrompt {
   prompt: string;
 }
 
+const MIN_DOCKED_WIDTH = 380;
+const MAX_DOCKED_WIDTH = 680;
+const DEFAULT_DOCKED_WIDTH = 460;
+const MAX_PERSISTED_MESSAGES = 40;
+
 @Component({
   selector: 'app-ai-chat-widget',
   standalone: true,
@@ -50,6 +56,9 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
 
   isOpen = false;
   isExpanded = false;
+  isDocked = false;
+  dockedWidth = DEFAULT_DOCKED_WIDTH;
+  isResizing = false;
   sending = false;
   draft = '';
 
@@ -61,11 +70,21 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
   messages: RagChatMessage[] = [];
   copiedMessageId: string | null = null;
   showScrollToBottom = false;
+  isScrolledFromTop = false;
   inspectingChunk: RagChunkResult | null = null;
   inspectingCourseCode = '';
 
+  canUndoClear = false;
+  private clearedMessagesBackup: RagChatMessage[] = [];
+  private undoClearTimer: ReturnType<typeof setTimeout> | null = null;
+
   private coursesLoaded = false;
   private routeSub: Subscription | null = null;
+  private chatRequestSub: Subscription | null = null;
+  private resizeStartX = 0;
+  private resizeStartWidth = DEFAULT_DOCKED_WIDTH;
+  private boundResizeMove = (e: MouseEvent) => this.onResizeMove(e);
+  private boundResizeEnd = () => this.onResizeEnd();
 
   get userRole(): 'student' | 'instructor' | 'admin' {
     const r = this.authService.getRole();
@@ -92,6 +111,13 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
 
   get isRagReady(): boolean {
     return this.useRag && !!this.selectedCourseCode;
+  }
+
+  get sendingStatusLabel(): string {
+    if (this.isRagReady) {
+      return `Đang tra cứu giáo trình ${this.selectedCourseCode}...`;
+    }
+    return 'Đang tổng hợp câu trả lời...';
   }
 
   get quickPrompts(): QuickPrompt[] {
@@ -154,7 +180,23 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
     ];
   }
 
+  private get storageKey(): string {
+    return `ai_chat_history_${this.userRole}`;
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.inspectingChunk) {
+      this.closeCitationPreview();
+      return;
+    }
+    if (this.isOpen) {
+      this.isOpen = false;
+    }
+  }
+
   ngOnInit(): void {
+    this.restoreSessionState();
     this.syncRouteContext(this.router.url);
     this.routeSub = this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
@@ -163,6 +205,9 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.routeSub?.unsubscribe();
+    this.chatRequestSub?.unsubscribe();
+    this.clearUndoTimer();
+    this.detachResizeListeners();
   }
 
   toggle(): void {
@@ -172,11 +217,67 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
     }
     if (this.isOpen) {
       this.scrollToBottom();
+      this.focusComposer();
     }
   }
 
   toggleExpand(): void {
+    this.isDocked = false;
     this.isExpanded = !this.isExpanded;
+  }
+
+  toggleDock(): void {
+    this.isDocked = !this.isDocked;
+    if (this.isDocked) {
+      this.isExpanded = false;
+    }
+  }
+
+  startResize(event: MouseEvent): void {
+    if (!this.isDocked) return;
+    event.preventDefault();
+    this.isResizing = true;
+    this.resizeStartX = event.clientX;
+    this.resizeStartWidth = this.dockedWidth;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('mousemove', this.boundResizeMove);
+      document.addEventListener('mouseup', this.boundResizeEnd);
+    }
+  }
+
+  private onResizeMove(event: MouseEvent): void {
+    if (!this.isResizing) return;
+    const delta = this.resizeStartX - event.clientX;
+    const maxAllowed = Math.min(MAX_DOCKED_WIDTH, Math.floor((window.innerWidth || 1280) * 0.85));
+    this.dockedWidth = Math.max(
+      MIN_DOCKED_WIDTH,
+      Math.min(maxAllowed, this.resizeStartWidth + delta),
+    );
+  }
+
+  private onResizeEnd(): void {
+    if (!this.isResizing) return;
+    this.isResizing = false;
+    this.detachResizeListeners();
+    try {
+      sessionStorage.setItem('ai_chat_docked_width', String(this.dockedWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private detachResizeListeners(): void {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('mousemove', this.boundResizeMove);
+      document.removeEventListener('mouseup', this.boundResizeEnd);
+    }
+  }
+
+  stopGeneration(): void {
+    if (!this.sending) return;
+    this.chatRequestSub?.unsubscribe();
+    this.chatRequestSub = null;
+    this.sending = false;
   }
 
   toggleRag(): void {
@@ -185,15 +286,45 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
   }
 
   clearConversation(): void {
-    if (this.sending) return;
+    if (this.sending || this.messages.length === 0) return;
+    this.clearedMessagesBackup = [...this.messages];
     this.messages = [];
     this.showScrollToBottom = false;
+    this.isScrolledFromTop = false;
+    this.canUndoClear = true;
+    this.persistMessages();
+    this.clearUndoTimer();
+    this.undoClearTimer = setTimeout(() => {
+      this.canUndoClear = false;
+      this.clearedMessagesBackup = [];
+    }, 6000);
   }
 
-  useQuickPrompt(prompt: string): void {
+  undoClearConversation(): void {
+    if (!this.canUndoClear || this.clearedMessagesBackup.length === 0) return;
+    this.messages = [...this.clearedMessagesBackup];
+    this.clearedMessagesBackup = [];
+    this.canUndoClear = false;
+    this.clearUndoTimer();
+    this.persistMessages();
+    this.scrollToBottom();
+  }
+
+  useQuickPrompt(prompt: string, sendImmediately = true): void {
     if (this.sending) return;
     this.draft = prompt;
-    this.sendMessage();
+    if (sendImmediately) {
+      this.sendMessage();
+    } else {
+      setTimeout(() => {
+        this.autoResizeInput();
+        const el = this.composerInputRef?.nativeElement;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      }, 0);
+    }
   }
 
   autoResizeInput(event?: Event): void {
@@ -213,21 +344,28 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
     }
   }
 
-  sendMessage(overrideText?: string): void {
+  sendMessage(overrideText?: string, skipUserBubble = false): void {
     const text = (overrideText ?? this.draft).trim();
     if (!text || this.sending) return;
+
+    this.canUndoClear = false;
+    this.clearedMessagesBackup = [];
+    this.clearUndoTimer();
 
     const historyPayload = this.messages
       .filter((m) => !m.isError)
       .slice(-8)
       .map((m) => ({ role: m.role, content: m.content }));
 
-    this.messages.push({
-      id: `u-${Date.now()}`,
-      role: 'user',
-      content: text,
-      timestamp: this.nowLabel(),
-    });
+    if (!skipUserBubble) {
+      this.messages.push({
+        id: `u-${Date.now()}`,
+        role: 'user',
+        content: text,
+        timestamp: this.nowLabel(),
+      });
+      this.persistMessages();
+    }
     if (overrideText === undefined) {
       this.draft = '';
       this.resetComposerHeight();
@@ -235,7 +373,8 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
     this.sending = true;
     this.scrollToBottom();
 
-    this.aiRagService
+    this.chatRequestSub?.unsubscribe();
+    this.chatRequestSub = this.aiRagService
       .chatWithAssistant({
         message: text,
         history: historyPayload,
@@ -246,6 +385,7 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
       })
       .subscribe({
         next: (res) => {
+          this.chatRequestSub = null;
           this.sending = false;
           this.messages.push({
             id: `a-${Date.now()}`,
@@ -256,18 +396,21 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
             courseId: res.courseId ?? (this.isRagReady ? this.selectedCourseCode : null),
             timestamp: this.nowLabel(),
           });
+          this.persistMessages();
           this.scrollToBottom();
         },
         error: () => {
+          this.chatRequestSub = null;
           this.sending = false;
           this.messages.push({
             id: `err-${Date.now()}`,
             role: 'assistant',
             content:
-              'Không kết nối được tới AI Service (cổng 8000). Hãy kiểm tra dịch vụ AI đang chạy rồi thử gửi lại.',
+              'Không kết nối được tới AI Service hoặc mô hình đang quá tải. Bấm "Thử lại" bên dưới để gửi lại.',
             timestamp: this.nowLabel(),
             isError: true,
           });
+          this.persistMessages();
           this.scrollToBottom();
         },
       });
@@ -300,6 +443,23 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
     }
   }
 
+  retryForMessage(msgIndex: number): void {
+    if (this.sending) return;
+    let lastUserText = '';
+    for (let i = msgIndex - 1; i >= 0; i--) {
+      if (this.messages[i].role === 'user') {
+        lastUserText = this.messages[i].content;
+        break;
+      }
+    }
+    if (!lastUserText) return;
+    if (this.messages[msgIndex]?.isError) {
+      this.messages.splice(msgIndex, 1);
+      this.persistMessages();
+    }
+    this.sendMessage(lastUserText, true);
+  }
+
   condenseReply(): void {
     if (this.sending) return;
     this.sendMessage(
@@ -317,6 +477,7 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
   onMessagesScroll(): void {
     const el = this.messagesContainerRef?.nativeElement;
     if (!el) return;
+    this.isScrolledFromTop = el.scrollTop > 6;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     this.showScrollToBottom = distanceFromBottom > 96;
   }
@@ -350,6 +511,46 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
     setTimeout(() => {
       this.messagesEndRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }, 30);
+  }
+
+  private focusComposer(): void {
+    setTimeout(() => {
+      this.composerInputRef?.nativeElement.focus();
+    }, 40);
+  }
+
+  private clearUndoTimer(): void {
+    if (this.undoClearTimer) {
+      clearTimeout(this.undoClearTimer);
+      this.undoClearTimer = null;
+    }
+  }
+
+  private persistMessages(): void {
+    try {
+      const toStore = this.messages.slice(-MAX_PERSISTED_MESSAGES);
+      sessionStorage.setItem(this.storageKey, JSON.stringify(toStore));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  private restoreSessionState(): void {
+    try {
+      const raw = sessionStorage.getItem(this.storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.messages = parsed.slice(-MAX_PERSISTED_MESSAGES);
+        }
+      }
+      const savedWidth = Number(sessionStorage.getItem('ai_chat_docked_width'));
+      if (Number.isFinite(savedWidth) && savedWidth >= MIN_DOCKED_WIDTH && savedWidth <= MAX_DOCKED_WIDTH) {
+        this.dockedWidth = savedWidth;
+      }
+    } catch {
+      // ignore invalid session data
+    }
   }
 
   private resetComposerHeight(): void {

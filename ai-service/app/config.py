@@ -88,6 +88,14 @@ settings = Settings()
 
 AVAILABLE_LLM_MODELS: list[dict[str, str]] = [
     {
+        "id": "gemini-3.8-flash",
+        "label": "Gemini 3.8 Flash (Thế hệ mới · Nhanh, chất lượng cao)",
+    },
+    {
+        "id": "gemini-3.6-flash",
+        "label": "Gemini 3.6 Flash (Thế hệ mới · Cân bằng tốc độ & chất lượng)",
+    },
+    {
         "id": "gemini-3.5-flash-lite",
         "label": "Gemini 3.5 Flash-Lite (Khuyên dùng · Quota cao, nhanh)",
     },
