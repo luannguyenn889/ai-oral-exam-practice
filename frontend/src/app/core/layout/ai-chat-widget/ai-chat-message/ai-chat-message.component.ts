@@ -33,15 +33,21 @@ export class AiChatMessageComponent {
   @Output() applyToEditor = new EventEmitter<ChatApplyEvent>();
   @Output() condense = new EventEmitter<void>();
   @Output() regenerate = new EventEmitter<void>();
+  @Output() retry = new EventEmitter<void>();
   @Output() makeHarder = new EventEmitter<void>();
   @Output() previewCitation = new EventEmitter<ChatPreviewCitationEvent>();
 
   citationsExpanded = false;
   activeCitationIdx: number | null = null;
+  appliedTarget: 'content' | 'sampleAnswer' | null = null;
 
   toggleCitations(): void {
     this.citationsExpanded = !this.citationsExpanded;
-    if (!this.citationsExpanded) {
+    if (this.citationsExpanded) {
+      if (this.activeCitationIdx === null && (this.message.citations?.length || 0) > 0) {
+        this.activeCitationIdx = 0;
+      }
+    } else {
       this.activeCitationIdx = null;
     }
   }
@@ -71,6 +77,13 @@ export class AiChatMessageComponent {
     return parts.join(' - ');
   }
 
+  getPreviewButtonLabel(cit: RagChatCitation): string {
+    if (cit.pageStart !== null && cit.pageStart !== undefined) {
+      return `Mở PDF tr. ${cit.pageStart}`;
+    }
+    return 'Xem preview';
+  }
+
   canPreviewCitation(cit: RagChatCitation): boolean {
     return Boolean((this.message.courseId || this.selectedCourseCode) && cit.source);
   }
@@ -82,10 +95,21 @@ export class AiChatMessageComponent {
   onApplySuggestedQuestion(): void {
     const extracted = this.extractSuggestedQuestion(this.message.content);
     this.applyToEditor.emit({ target: 'content', text: extracted });
+    this.markApplied('content');
   }
 
   onApplySampleAnswer(): void {
     this.applyToEditor.emit({ target: 'sampleAnswer', text: this.message.content });
+    this.markApplied('sampleAnswer');
+  }
+
+  private markApplied(target: 'content' | 'sampleAnswer'): void {
+    this.appliedTarget = target;
+    setTimeout(() => {
+      if (this.appliedTarget === target) {
+        this.appliedTarget = null;
+      }
+    }, 1800);
   }
 
   private extractSuggestedQuestion(content: string): string {

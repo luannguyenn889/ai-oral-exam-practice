@@ -15,7 +15,7 @@
       <div class="chat-msg__text">{{ message.content }}</div>
     }
 
-    <!-- Accordion thu gọn nguồn trích dẫn từ giáo trình -->
+    <!-- Accordion nguồn trích dẫn từ giáo trình (tự mở sẵn nguồn đầu tiên để 1 chạm xem PDF) -->
     @if (message.citations && message.citations.length > 0) {
       <div class="chat-msg__citations">
         <button
@@ -58,7 +58,7 @@
               @if (activeCitationIdx === cIdx) {
                 <div class="chat-msg__citation-detail">
                   <div class="chat-msg__citation-meta">
-                    <strong>{{ cit.source }}</strong>
+                    <strong class="chat-msg__citation-source">{{ cit.source }}</strong>
                     @if (canPreviewCitation(cit)) {
                       <button
                         type="button"
@@ -67,7 +67,7 @@
                         title="Mở xem trước tài liệu & đối chiếu đoạn trích"
                       >
                         <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
-                        <span>Xem preview</span>
+                        <span>{{ getPreviewButtonLabel(cit) }}</span>
                       </button>
                     }
                   </div>
@@ -82,8 +82,53 @@
       </div>
     }
 
-    <!-- Thanh hành động nhanh ở đáy câu trả lời AI -->
+    <!-- Nút Thử lại trực tiếp khi tin nhắn bị lỗi kết nối / 503 -->
+    @if (message.role === 'assistant' && message.isError) {
+      <div class="chat-msg__actions chat-msg__actions--error">
+        <button
+          type="button"
+          class="chat-msg__action-btn chat-msg__action-btn--retry"
+          [disabled]="sending"
+          (click)="retry.emit()"
+          title="Gửi lại câu hỏi vừa rồi"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          <span>Thử lại</span>
+        </button>
+      </div>
+    }
+
+    <!-- Thanh hành động nhanh ở đáy câu trả lời AI (tách nhóm biên soạn & nhóm tiện ích) -->
     @if (message.role === 'assistant' && !message.isError) {
+      @if (isInstructor && inQuestionEditor) {
+        <div class="chat-msg__editor-actions">
+          <button
+            type="button"
+            class="chat-msg__action-btn chat-msg__action-btn--primary"
+            [class.chat-msg__action-btn--copied]="appliedTarget === 'content'"
+            (click)="onApplySuggestedQuestion()"
+            title="Đẩy câu hỏi phát vấn AI gợi ý vào ô Câu hỏi bên màn hình chính"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">
+              {{ appliedTarget === 'content' ? 'check' : 'add_circle' }}
+            </span>
+            <span>{{ appliedTarget === 'content' ? 'Đã chèn câu hỏi' : 'Chèn vào đề thi' }}</span>
+          </button>
+          <button
+            type="button"
+            class="chat-msg__action-btn chat-msg__action-btn--emerald"
+            [class.chat-msg__action-btn--copied]="appliedTarget === 'sampleAnswer'"
+            (click)="onApplySampleAnswer()"
+            title="Đẩy nội dung vào ô Đáp án mẫu"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">
+              {{ appliedTarget === 'sampleAnswer' ? 'check' : 'task_alt' }}
+            </span>
+            <span>{{ appliedTarget === 'sampleAnswer' ? 'Đã áp dụng' : 'Áp dụng đáp án' }}</span>
+          </button>
+        </div>
+      }
+
       <div class="chat-msg__actions">
         <button
           type="button"
@@ -92,32 +137,11 @@
           (click)="copy.emit(message)"
           title="Sao chép toàn bộ câu trả lời"
         >
-          <span class="material-symbols-outlined">
+          <span class="material-symbols-outlined" aria-hidden="true">
             {{ isCopied ? 'check' : 'content_copy' }}
           </span>
           <span>{{ isCopied ? 'Đã chép' : 'Sao chép' }}</span>
         </button>
-
-        @if (isInstructor && inQuestionEditor) {
-          <button
-            type="button"
-            class="chat-msg__action-btn chat-msg__action-btn--primary"
-            (click)="onApplySuggestedQuestion()"
-            title="Đẩy câu hỏi phát vấn AI gợi ý vào ô Câu hỏi bên màn hình chính"
-          >
-            <span class="material-symbols-outlined">add_circle</span>
-            <span>Chèn vào đề thi</span>
-          </button>
-          <button
-            type="button"
-            class="chat-msg__action-btn chat-msg__action-btn--emerald"
-            (click)="onApplySampleAnswer()"
-            title="Đẩy nội dung vào ô Đáp án mẫu"
-          >
-            <span class="material-symbols-outlined">task_alt</span>
-            <span>Áp dụng đáp án</span>
-          </button>
-        }
 
         <button
           type="button"
@@ -126,19 +150,8 @@
           (click)="condense.emit()"
           title="Rút gọn thành 3-4 gạch đầu dòng cốt lõi"
         >
-          <span class="material-symbols-outlined">compress</span>
+          <span class="material-symbols-outlined" aria-hidden="true">compress</span>
           <span>Rút gọn</span>
-        </button>
-
-        <button
-          type="button"
-          class="chat-msg__action-btn"
-          [disabled]="sending"
-          (click)="regenerate.emit()"
-          title="Tạo lại câu trả lời"
-        >
-          <span class="material-symbols-outlined">refresh</span>
-          <span>Tạo lại</span>
         </button>
 
         @if (isInstructor) {
@@ -149,10 +162,21 @@
             (click)="makeHarder.emit()"
             title="Nâng độ khó hoặc thêm câu hỏi phản biện"
           >
-            <span class="material-symbols-outlined">trending_up</span>
-            <span>Làm khó hơn</span>
+            <span class="material-symbols-outlined" aria-hidden="true">trending_up</span>
+            <span>Làm khó</span>
           </button>
         }
+
+        <button
+          type="button"
+          class="chat-msg__action-btn"
+          [disabled]="sending"
+          (click)="regenerate.emit()"
+          title="Tạo lại câu trả lời"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          <span>Tạo lại</span>
+        </button>
       </div>
     }
   </div>

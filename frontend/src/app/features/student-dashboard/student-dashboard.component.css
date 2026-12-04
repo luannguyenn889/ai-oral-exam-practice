@@ -112,6 +112,12 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: 6px 10px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.course-filter-search:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .course-filter-search .material-symbols-outlined {

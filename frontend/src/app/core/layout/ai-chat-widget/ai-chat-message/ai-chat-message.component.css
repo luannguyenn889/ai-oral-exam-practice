@@ -22,9 +22,9 @@
 }
 
 .chat-msg__bubble {
-  padding: 11px 13px;
-  font-size: 0.84375rem;
-  line-height: 1.55;
+  padding: 13px 15px;
+  font-size: 0.855rem;
+  line-height: 1.6;
   word-break: break-word;
 }
 
@@ -86,6 +86,14 @@
 .chat-msg__citations-toggle:hover {
   background: #e0f2fe;
   border-color: #bae6fd;
+}
+
+.chat-msg__citations-toggle:focus-visible,
+.chat-msg__citation-chip:focus-visible,
+.chat-msg__citation-link:focus-visible,
+.chat-msg__action-btn:focus-visible {
+  outline: 2px solid var(--color-primary, #2563eb);
+  outline-offset: 2px;
 }
 
 .chat-msg__citations-toggle-left {
@@ -160,6 +168,13 @@
   color: #334155;
 }
 
+.chat-msg__citation-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-msg__citation-link {
   display: inline-flex;
   align-items: center;
@@ -193,6 +208,16 @@
   line-height: 1.45;
 }
 
+/* Nhóm CTA biên soạn (chỉ hiện khi đang ở Question Editor) */
+.chat-msg__editor-actions {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* Thanh hành động nhanh dưới câu trả lời AI */
 .chat-msg__actions {
   margin-top: 9px;
@@ -201,6 +226,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.chat-msg__editor-actions + .chat-msg__actions {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.chat-msg__actions--error {
+  border-top-color: #fecaca;
 }
 
 .chat-msg__action-btn {
@@ -248,6 +283,19 @@
   background: #d1fae5;
   border-color: #6ee7b7;
   color: #065f46;
+}
+
+.chat-msg__action-btn--retry {
+  background: #ffffff;
+  border-color: #fca5a5;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.chat-msg__action-btn--retry:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #f87171;
+  color: #991b1b;
 }
 
 .chat-msg__action-btn--copied {
