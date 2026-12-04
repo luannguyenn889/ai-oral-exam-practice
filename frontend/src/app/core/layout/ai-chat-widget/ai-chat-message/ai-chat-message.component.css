@@ -128,8 +128,9 @@
 .chat-msg__citation-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid #bae6fd;
   background: #f0f9ff;
@@ -137,12 +138,22 @@
   font-family: inherit;
   font-size: 0.72rem;
   font-weight: 500;
+  text-align: left;
   cursor: pointer;
 }
 
 .chat-msg__citation-num {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-weight: 700;
   color: #1d4ed8;
+}
+
+.chat-msg__citation-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-msg__citation-chip--active,

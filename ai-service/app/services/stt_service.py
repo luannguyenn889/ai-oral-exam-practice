@@ -189,10 +189,11 @@ def transcribe_with_groq(media_path: str, api_key: Optional[str] = None) -> str:
 def transcribe_with_gemini_cloud(
     media_path: str,
     api_key: Optional[str] = None,
-    gemini_model: str = "gemini-2.5-flash",
+    gemini_model: Optional[str] = None,
 ) -> str:
     if not media_path or not os.path.exists(media_path):
         raise ValueError(f"Không tìm thấy file âm thanh: {media_path}")
+    target_model = (gemini_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
 
     def _run(client: genai.Client) -> str:
         ext = os.path.splitext(media_path)[1] or ".wav"
@@ -221,7 +222,7 @@ def transcribe_with_gemini_cloud(
             "thành văn bản tiếng Việt chính xác nhất (speech-to-text). Chỉ trả về phần văn bản đã ký âm được, "
             "giữ nguyên các ngắt nghỉ tự nhiên, không thêm giải thích hay lời bàn luận nào khác."
         )
-        response = client.models.generate_content(model=gemini_model, contents=[audio_file, prompt])
+        response = client.models.generate_content(model=target_model, contents=[audio_file, prompt])
         transcript = (response.text or "").strip()
 
         try:
@@ -260,13 +261,14 @@ def correct_transcript_with_gemini(
     question: str = "",
     rubric_summary: str = "",
     api_key: Optional[str] = None,
-    gemini_model: str = "gemini-2.5-flash",
+    gemini_model: Optional[str] = None,
 ) -> str:
     """Sửa lỗi chính tả và thuật ngữ chuyên ngành CNTT dựa trên ngữ cảnh Câu hỏi + Rubric."""
     if not transcript or not transcript.strip():
         return ""
 
-    is_local = "ollama" in gemini_model.lower() or gemini_model.startswith("gemma3")
+    target_model = (gemini_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
+    is_local = "ollama" in target_model.lower() or target_model.startswith("gemma3")
     if not is_local and not (api_key and api_key.strip()) and not has_gemini_api_key():
         return transcript
 
@@ -290,10 +292,10 @@ Yêu cầu sửa đổi chi tiết:
 
     try:
         if is_local:
-            ollama_model = gemini_model.split()[0] if " " in gemini_model else gemini_model
+            ollama_model = target_model.split()[0] if " " in target_model else target_model
             return call_ollama_api(ollama_model, prompt, is_json=False)
         response = run_with_gemini_client(
-            lambda client: client.models.generate_content(model=gemini_model, contents=prompt),
+            lambda client: client.models.generate_content(model=target_model, contents=prompt),
             explicit_key=api_key,
         )
         corrected = (response.text or "").strip()
@@ -309,7 +311,7 @@ def run_transcription_pipeline(
     stt_provider: str = "groq",
     stt_model_name: Optional[str] = None,
     enable_spell_correction: bool = True,
-    correction_model: str = "gemini-2.5-flash",
+    correction_model: Optional[str] = None,
 ) -> dict[str, Any]:
     """Chạy toàn bộ luồng STT (Groq/Gemini/Whisper/PhoWhisper/Mock) + Sửa lỗi thuật ngữ CNTT."""
     start_ts = time.perf_counter()
@@ -350,13 +352,16 @@ def run_transcription_pipeline(
             )
             correction_used = "mock-corrector"
         else:
+            effective_correction_model = (
+                correction_model or settings.default_llm_model or "gemini-3.5-flash-lite"
+            ).strip()
             corrected_transcript = correct_transcript_with_gemini(
                 transcript=raw_transcript,
                 question=question_text,
                 rubric_summary=rubric_summary,
-                gemini_model=correction_model,
+                gemini_model=effective_correction_model,
             )
-            correction_used = correction_model
+            correction_used = effective_correction_model
     else:
         corrected_transcript = raw_transcript
         correction_used = "disabled"

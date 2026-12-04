@@ -350,3 +350,46 @@ export interface RagChatResponse {
   llmModel: string;
   warnings?: string[];
 }
+
+export interface MaeBucket {
+  label: string;
+  count: number;
+  percent: number;
+}
+
+export interface CourseMaeBreakdown {
+  courseId?: string | null;
+  courseCode: string;
+  courseName: string;
+  reviewedCount: number;
+  mae: number;
+  bias: number;
+  agreementWithin10Rate: number;
+}
+
+export interface MaeScorePair {
+  recordId: string;
+  studentName: string;
+  courseCode: string;
+  questionTitle: string;
+  aiScore: number;
+  instructorScore: number;
+  diff: number;
+  absDiff: number;
+  reviewedAt?: string | null;
+}
+
+export interface MaeStatistics {
+  totalRecords: number;
+  reviewedCount: number;
+  needsReviewCount: number;
+  mae: number | null;
+  bias: number | null;
+  rmse: number | null;
+  maxDeviation: number | null;
+  agreementWithin05Rate: number | null;
+  agreementWithin10Rate: number | null;
+  distribution: MaeBucket[];
+  byCourse: CourseMaeBreakdown[];
+  pairs: MaeScorePair[];
+}

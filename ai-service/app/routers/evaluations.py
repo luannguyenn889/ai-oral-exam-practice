@@ -9,6 +9,7 @@ Nhiệm vụ:
 
 from fastapi import APIRouter, HTTPException
 
+from app.config import settings
 from app.schemas.eval_schema import EvaluationRequest, EvaluationResponse
 from app.services import grading_service
 
@@ -18,9 +19,10 @@ router = APIRouter(prefix="/ai/evaluations", tags=["evaluations"])
 @router.post("", response_model=EvaluationResponse)
 def evaluate_submission(request: EvaluationRequest) -> EvaluationResponse:
     try:
+        effective_model = (request.llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
         print(
             f"[AI-SERVICE][EVALUATION] Bat dau cham diem | Session={request.session_id} | "
-            f"Course={request.course_id} | Model={request.llm_model} | "
+            f"Course={request.course_id} | Model={effective_model} | "
             f"RAG={request.rag_config.enabled} ({request.rag_config.search_mode}, top_k={request.rag_config.top_k})",
             flush=True,
         )

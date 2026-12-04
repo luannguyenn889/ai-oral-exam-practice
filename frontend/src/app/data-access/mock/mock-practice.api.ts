@@ -12,6 +12,7 @@ import {
   ExtractedQuestion,
   QuestionExtractResult,
   InstructorPracticeRecord,
+  MaeStatistics,
 } from '../../shared/models';
 import { AiRagService } from '../../core/services/ai-rag.service';
 
@@ -929,6 +930,95 @@ export class MockPracticeApi extends PracticeApi {
           );
           return of(fallback);
         }),
+      );
+  }
+
+  override getInstructorMaeStats(courseId?: string): Observable<MaeStatistics> {
+    const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
+    return this.http
+      .get<MaeStatistics>(`${environment.apiBaseUrl}/practice-records/instructor/mae-stats${qs}`)
+      .pipe(
+        catchError(() =>
+          this.getInstructorPracticeRecords(courseId, false).pipe(
+            map((records) => {
+              const reviewed = records.filter(
+                (r) =>
+                  r.reviewedByInstructor &&
+                  typeof r.totalScore === 'number' &&
+                  typeof r.instructorScore === 'number',
+              );
+              const needsReviewCount = records.filter((r) => r.needsHumanReview).length;
+              if (reviewed.length === 0) {
+                return {
+                  totalRecords: records.length,
+                  reviewedCount: 0,
+                  needsReviewCount,
+                  mae: null,
+                  bias: null,
+                  rmse: null,
+                  maxDeviation: null,
+                  agreementWithin05Rate: null,
+                  agreementWithin10Rate: null,
+                  distribution: [
+                    { label: '0 – 0.5đ', count: 0, percent: 0 },
+                    { label: '0.5 – 1.0đ', count: 0, percent: 0 },
+                    { label: '1.0 – 2.0đ', count: 0, percent: 0 },
+                    { label: '> 2.0đ', count: 0, percent: 0 },
+                  ],
+                  byCourse: [],
+                  pairs: [],
+                };
+              }
+              const pairs = reviewed
+                .map((r) => {
+                  const aiScore = Math.round((r.totalScore ?? 0) * 100) / 100;
+                  const instructorScore = Math.round((r.instructorScore ?? 0) * 100) / 100;
+                  const diff = Math.round((aiScore - instructorScore) * 100) / 100;
+                  return {
+                    recordId: r.id,
+                    studentName: r.studentName,
+                    courseCode: r.courseCode || 'N/A',
+                    questionTitle: r.questionTitle,
+                    aiScore,
+                    instructorScore,
+                    diff,
+                    absDiff: Math.round(Math.abs(diff) * 100) / 100,
+                    reviewedAt: r.reviewedAt,
+                  };
+                })
+                .sort((a, b) => b.absDiff - a.absDiff);
+              const n = pairs.length;
+              const sumAbs = pairs.reduce((s, p) => s + p.absDiff, 0);
+              const sumDiff = pairs.reduce((s, p) => s + p.diff, 0);
+              const sumSq = pairs.reduce((s, p) => s + p.diff * p.diff, 0);
+              const w05 = pairs.filter((p) => p.absDiff <= 0.5).length;
+              const w10 = pairs.filter((p) => p.absDiff <= 1.0).length;
+              const b1 = w05;
+              const b2 = pairs.filter((p) => p.absDiff > 0.5 && p.absDiff <= 1.0).length;
+              const b3 = pairs.filter((p) => p.absDiff > 1.0 && p.absDiff <= 2.0).length;
+              const b4 = pairs.filter((p) => p.absDiff > 2.0).length;
+              return {
+                totalRecords: records.length,
+                reviewedCount: n,
+                needsReviewCount,
+                mae: Math.round((sumAbs / n) * 100) / 100,
+                bias: Math.round((sumDiff / n) * 100) / 100,
+                rmse: Math.round(Math.sqrt(sumSq / n) * 100) / 100,
+                maxDeviation: pairs[0]?.absDiff ?? 0,
+                agreementWithin05Rate: Math.round((w05 * 1000) / n) / 10,
+                agreementWithin10Rate: Math.round((w10 * 1000) / n) / 10,
+                distribution: [
+                  { label: '0 – 0.5đ', count: b1, percent: Math.round((b1 * 1000) / n) / 10 },
+                  { label: '0.5 – 1.0đ', count: b2, percent: Math.round((b2 * 1000) / n) / 10 },
+                  { label: '1.0 – 2.0đ', count: b3, percent: Math.round((b3 * 1000) / n) / 10 },
+                  { label: '> 2.0đ', count: b4, percent: Math.round((b4 * 1000) / n) / 10 },
+                ],
+                byCourse: [],
+                pairs,
+              };
+            }),
+          ),
+        ),
       );
   }
 }

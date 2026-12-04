@@ -773,7 +773,6 @@ export class AiRagService {
         transcript,
         question_text: questionText,
         rubric_summary: rubricSummary,
-        correction_model: 'gemini-2.5-flash',
       })
       .pipe(
         map((res) => ({
@@ -817,7 +816,6 @@ export class AiRagService {
           use_rerank: params.useRerank ?? true,
           ...(params.embeddingProvider ? { embedding_provider: params.embeddingProvider } : {}),
         },
-        llm_model: 'gemini-2.5-flash',
       })
       .pipe(map(mapEvaluationResponse));
   }

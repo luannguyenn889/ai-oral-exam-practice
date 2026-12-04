@@ -197,7 +197,7 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
                 )
             )
 
-    llm_model = (request.llm_model or settings.default_llm_model or "gemini-2.5-flash").strip()
+    llm_model = (request.llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
     if llm_model.lower() == "mock":
         return _evaluate_mock(request, rubric_items, rag_refs, start_ts, effective_provider)
 

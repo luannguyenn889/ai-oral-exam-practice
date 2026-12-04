@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
 
     default_stt_provider: str = "groq"
-    default_llm_model: str = "gemini-2.5-flash"
+    default_llm_model: str = "gemini-3.5-flash-lite"
     embedding_provider: str = "e5-small"
     embedding_backend: str = "auto"  # "auto" (onnx tren CPU / cuda FP16 tren GPU), "onnx", hoac "torch"
     embedding_batch_size: int = 64

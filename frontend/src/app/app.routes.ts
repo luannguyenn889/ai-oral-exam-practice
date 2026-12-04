@@ -176,6 +176,13 @@ export const routes: Routes = [
             './features/instructor/instructor-analytics/instructor-analytics.component'
           ).then((m) => m.InstructorAnalyticsComponent),
       },
+      {
+        path: 'cross-grading',
+        loadComponent: () =>
+          import(
+            './features/instructor/cross-grading-mae/cross-grading-mae.component'
+          ).then((m) => m.CrossGradingMaeComponent),
+      },
     ],
   },
 

@@ -8,6 +8,7 @@ import {
   ExtractedQuestion,
   QuestionExtractResult,
   InstructorPracticeRecord,
+  MaeStatistics,
 } from '../../shared/models';
 
 export abstract class PracticeApi {
@@ -37,6 +38,7 @@ export abstract class PracticeApi {
     instructorScore: number,
     instructorNotes: string,
   ): Observable<InstructorPracticeRecord>;
+  abstract getInstructorMaeStats(courseId?: string): Observable<MaeStatistics>;
   abstract saveCourse(course: Partial<Course>): Observable<Course>;
   abstract deleteCourse(courseId: string): Observable<void>;
   abstract saveQuestion(question: Partial<Question>): Observable<Question>;

@@ -100,3 +100,11 @@ def evaluate_retrieval_benchmark(
             round(off_topic_rejected / off_topic_total, 4) if off_topic_total else None
         ),
     }
+
+
+from app.services.rag.generation_eval import (  # noqa: E402, F401
+    compute_answer_relevance,
+    compute_context_utilization,
+    compute_faithfulness,
+    evaluate_rag_end_to_end,
+)

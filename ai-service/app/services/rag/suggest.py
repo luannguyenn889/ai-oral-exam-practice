@@ -243,7 +243,7 @@ def suggest_reference_answer(
     used_chunk_ids = [str(c.get("id", "")) for c in active_chunks if c.get("id")]
     rag_context_str = format_rag_context(active_chunks)
 
-    target_model = (llm_model or settings.default_llm_model or "gemini-2.5-flash").strip()
+    target_model = (llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
 
     # Chế độ mock hoặc thiếu API key -> dùng fallback an toàn
     if target_model.lower() == "mock" or not has_gemini_api_key():

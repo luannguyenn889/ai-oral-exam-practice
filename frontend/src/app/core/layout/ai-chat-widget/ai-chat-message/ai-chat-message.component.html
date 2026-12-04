@@ -46,10 +46,10 @@
                   class="chat-msg__citation-chip"
                   [class.chat-msg__citation-chip--active]="activeCitationIdx === cIdx"
                   (click)="toggleCitationSnippet(cIdx)"
-                  [title]="cit.source"
+                  [title]="cit.source + ' — ' + getCitationBadgeLabel(cit)"
                 >
                   <span class="chat-msg__citation-num">[{{ cIdx + 1 }}]</span>
-                  <span>{{ getCitationBadgeLabel(cit) }}</span>
+                  <span class="chat-msg__citation-label">{{ getCitationBadgeLabel(cit) }}</span>
                 </button>
               }
             </div>

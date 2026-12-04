@@ -16,6 +16,7 @@ from google.genai import types
 from app.config import settings
 from app.services.extractor.common import _clean_html_to_text
 from app.services.gemini_client import has_gemini_api_key, run_with_gemini_client
+from app.services.rag.corrective_retriever import retrieve_with_advanced_rag
 from app.services.rag.course_config import (
     resolve_course_embedding_provider,
     resolve_course_reranker_provider,
@@ -37,9 +38,14 @@ def _format_rag_blocks_and_citations(
         section = str(chunk.get("section_title") or "").strip()
         p_start = chunk.get("page_start")
         p_end = chunk.get("page_end")
-        raw_body = _strip_section_prefix(str(chunk.get("text") or "")).strip()
-        clean_body = " ".join(_clean_html_to_text(raw_body).split())
-        snippet = clean_body[:200] + ("..." if len(clean_body) > 200 else "")
+        raw_core = _strip_section_prefix(str(chunk.get("text") or "")).strip()
+        clean_core = " ".join(_clean_html_to_text(raw_core).split())
+        snippet = clean_core[:200] + ("..." if len(clean_core) > 200 else "")
+
+        raw_expanded = _strip_section_prefix(
+            str(chunk.get("expanded_text") or chunk.get("text") or "")
+        ).strip()
+        clean_body = " ".join(_clean_html_to_text(raw_expanded).split())
 
         loc_parts = [f"Nguồn: {source}"]
         if section:
@@ -51,7 +57,7 @@ def _format_rag_blocks_and_citations(
                 else f"Trang {p_start}"
             )
             loc_parts.append(page_label)
-        blocks.append(f"[REF-{idx}] ({' | '.join(loc_parts)})\n{clean_body[:800]}")
+        blocks.append(f"[REF-{idx}] ({' | '.join(loc_parts)})\n{clean_body[:1100]}")
 
         dedup_key = (source, section, p_start)
         if dedup_key not in seen_keys:
@@ -134,27 +140,36 @@ def chat_with_rag_assistant(
     citations: list[dict[str, Any]] = []
     used_rag = False
 
+    target_model = (llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
+    allow_llm_rag = target_model.lower() != "mock" and has_gemini_api_key()
+    rag_confidence = "none"
+
     if use_rag and normalized_course:
         try:
             eff_provider = resolve_course_embedding_provider(normalized_course, None)
             eff_reranker = resolve_course_reranker_provider(normalized_course, None)
-            chunks = query_relevant_chunks(
+            retrieval = retrieve_with_advanced_rag(
                 query_text=clean_msg,
                 course_id=normalized_course,
-                top_k=3,
+                history=history,
+                top_k=4,
                 search_mode="hybrid",
                 use_rerank=True,
                 embedding_provider=eff_provider,
                 reranker_provider=eff_reranker,
-                expand_neighbors=False,
+                expand_neighbors=True,
+                allow_llm=allow_llm_rag,
+                llm_model=target_model,
+                retriever_fn=query_relevant_chunks,
             )
+            chunks = retrieval["chunks"]
+            rag_confidence = str(retrieval.get("confidence") or "none")
             if chunks:
                 rag_context_str, citations = _format_rag_blocks_and_citations(chunks)
                 used_rag = True
         except Exception as exc:
             warnings.append(f"Không truy xuất được giáo trình RAG ({exc}); trả lời theo kiến thức tổng quát.")
 
-    target_model = (llm_model or settings.default_llm_model or "gemini-2.5-flash").strip()
     if target_model.lower() == "mock" or not has_gemini_api_key():
         if target_model.lower() != "mock" and not has_gemini_api_key():
             warnings.append("Chưa cấu hình GEMINI_API_KEY khả dụng, đang trả lời ở chế độ dự phòng.")
@@ -182,7 +197,12 @@ def chat_with_rag_assistant(
     rag_block = (
         f"NGỮ CẢNH GIÁO TRÌNH HỌC PHẦN {normalized_course} (RAG):\n{rag_context_str}\n\n"
         if rag_context_str
-        else ""
+        else (
+            f"LƯU Ý RAG: Không tìm thấy đoạn trích giáo trình đủ liên quan trong học phần {normalized_course}. "
+            "Hãy trả lời thận trọng bằng kiến thức nền tảng và KHÔNG bịa tên mục hoặc số trang giáo trình.\n\n"
+            if use_rag and normalized_course and rag_confidence == "none"
+            else ""
+        )
     )
 
     role_instruction = _build_role_instruction(user_role, in_exam_room)

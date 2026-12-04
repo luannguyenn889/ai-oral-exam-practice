@@ -53,9 +53,9 @@ class EvaluationRequest(BaseModel):
         default_factory=list, description="Danh sách tiêu chí chấm điểm theo Rubric"
     )
     rag_config: RagConfig = Field(default_factory=RagConfig)
-    llm_model: str = Field(
-        default="gemini-2.5-flash",
-        description="Model chấm điểm: gemini-2.5-flash, gemini-2.5-pro, gemma3:4b (Local - Ollama), hoặc mock",
+    llm_model: Optional[str] = Field(
+        default=None,
+        description="Model chấm điểm (để trống để dùng DEFAULT_LLM_MODEL trong cấu hình hệ thống): gemini-3.5-flash-lite, gemini-3.5-flash, gemma3:4b (Local - Ollama), hoặc mock",
     )
 
 

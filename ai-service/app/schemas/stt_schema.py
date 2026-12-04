@@ -27,9 +27,9 @@ class TranscriptionRequest(BaseModel):
         default=True,
         description="Tự động sửa lỗi chính tả và thuật ngữ chuyên ngành CNTT theo ngữ cảnh câu hỏi + rubric",
     )
-    correction_model: str = Field(
-        default="gemini-2.5-flash",
-        description="Model LLM dùng để sửa lỗi chính tả (gemini-2.5-flash hoặc gemma3:4b)",
+    correction_model: Optional[str] = Field(
+        default=None,
+        description="Model LLM dùng để sửa lỗi chính tả (để trống để dùng DEFAULT_LLM_MODEL trong cấu hình)",
     )
 
 
@@ -46,7 +46,10 @@ class SpellCorrectionRequest(BaseModel):
     transcript: str = Field(..., min_length=1, description="Văn bản thô cần sửa lỗi chính tả/thuật ngữ")
     question_text: str = Field(default="", description="Câu hỏi đề thi")
     rubric_summary: str = Field(default="", description="Tóm tắt các tiêu chí Rubric")
-    correction_model: str = Field(default="gemini-2.5-flash")
+    correction_model: Optional[str] = Field(
+        default=None,
+        description="Model LLM dùng để sửa lỗi chính tả (để trống để dùng DEFAULT_LLM_MODEL trong cấu hình)",
+    )
 
 
 class SpellCorrectionResponse(BaseModel):

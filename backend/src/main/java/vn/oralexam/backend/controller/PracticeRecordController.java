@@ -25,7 +25,9 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import vn.oralexam.backend.DTO.request.ReviewPracticeRecordRequest;
 import vn.oralexam.backend.DTO.request.SavePracticeRecordRequest;
+import vn.oralexam.backend.DTO.response.MaeStatisticsResponse;
 import vn.oralexam.backend.DTO.response.PracticeRecordResponse;
+import vn.oralexam.backend.service.MaeStatisticsService;
 import vn.oralexam.backend.service.PracticeRecordService;
 
 @RestController
@@ -33,9 +35,14 @@ import vn.oralexam.backend.service.PracticeRecordService;
 public class PracticeRecordController {
 
     private final PracticeRecordService practiceRecordService;
+    private final MaeStatisticsService maeStatisticsService;
 
-    public PracticeRecordController(PracticeRecordService practiceRecordService) {
+    public PracticeRecordController(
+            PracticeRecordService practiceRecordService,
+            MaeStatisticsService maeStatisticsService
+    ) {
         this.practiceRecordService = practiceRecordService;
+        this.maeStatisticsService = maeStatisticsService;
     }
 
     @PostMapping
@@ -104,6 +111,19 @@ public class PracticeRecordController {
                 hasAdminRole(authentication),
                 courseId,
                 needsReviewOnly
+        );
+    }
+
+    @GetMapping("/instructor/mae-stats")
+    public MaeStatisticsResponse getInstructorMaeStats(
+            @RequestParam(name = "courseId", required = false) UUID courseId,
+            Authentication authentication
+    ) {
+        UUID userId = requireUserId(authentication);
+        return maeStatisticsService.computeMaeStatistics(
+                userId,
+                hasAdminRole(authentication),
+                courseId
         );
     }
 

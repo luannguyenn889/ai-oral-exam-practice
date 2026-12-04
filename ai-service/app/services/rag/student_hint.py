@@ -118,7 +118,7 @@ def generate_student_hint(
     rubric_list = rubric or []
     warnings: list[str] = []
 
-    target_model = (llm_model or settings.default_llm_model or "gemini-2.5-flash").strip()
+    target_model = (llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
     if target_model.lower() == "mock" or not has_gemini_api_key():
         if target_model.lower() != "mock" and not has_gemini_api_key():
             warnings.append("Chưa cấu hình GEMINI_API_KEY khả dụng, đã chuyển sang gợi ý tổng hợp cục bộ.")

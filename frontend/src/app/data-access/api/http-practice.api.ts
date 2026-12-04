@@ -11,6 +11,7 @@ import {
   ExtractedQuestion,
   QuestionExtractResult,
   InstructorPracticeRecord,
+  MaeStatistics,
 } from '../../shared/models';
 import { environment } from '../../../environments/environment';
 
@@ -256,6 +257,13 @@ export class HttpPracticeApi extends PracticeApi {
         instructorNotes,
       })
       .pipe(map((r) => this.mapPracticeRecord(r)));
+  }
+
+  override getInstructorMaeStats(courseId?: string): Observable<MaeStatistics> {
+    const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
+    return this.http.get<MaeStatistics>(
+      `${this.baseUrl}/practice-records/instructor/mae-stats${qs}`,
+    );
   }
 
   private mapPracticeRecord(raw: any): InstructorPracticeRecord {

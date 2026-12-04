@@ -17,6 +17,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
+from app.config import settings
 from app.schemas.stt_schema import (
     SpellCorrectionRequest,
     SpellCorrectionResponse,
@@ -31,21 +32,24 @@ router = APIRouter(prefix="/ai/transcriptions", tags=["transcriptions"])
 @router.post("/correct", response_model=SpellCorrectionResponse)
 def correct_transcript_text(request: SpellCorrectionRequest) -> SpellCorrectionResponse:
     try:
+        effective_model = (
+            request.correction_model or settings.default_llm_model or "gemini-3.5-flash-lite"
+        ).strip()
         print(
-            f"[AI-SERVICE][SPELL-CORRECT] Chuan hoa thuat ngu CNTT bang {request.correction_model}...",
+            f"[AI-SERVICE][SPELL-CORRECT] Chuan hoa thuat ngu CNTT bang {effective_model}...",
             flush=True,
         )
         corrected = stt_service.correct_transcript_with_gemini(
             transcript=request.transcript,
             question=request.question_text,
             rubric_summary=request.rubric_summary,
-            gemini_model=request.correction_model,
+            gemini_model=effective_model,
         )
         print(f"   + Sau hieu dinh: {corrected[:120]}...", flush=True)
         return SpellCorrectionResponse(
             raw_transcript=request.transcript,
             corrected_transcript=corrected,
-            correction_model=request.correction_model,
+            correction_model=effective_model,
         )
     except Exception as exc:
         raise HTTPException(
@@ -86,7 +90,7 @@ async def transcribe_uploaded_audio(
     ),
     stt_model_name: Optional[str] = Form(default=None),
     enable_spell_correction: bool = Form(default=True),
-    correction_model: str = Form(default="gemini-2.5-flash"),
+    correction_model: Optional[str] = Form(default=None),
 ) -> TranscriptionResponse:
     ext = os.path.splitext(file.filename or "audio.webm")[1] or ".webm"
     with tempfile.NamedTemporaryFile(suffix=ext, prefix="oral_upload_", delete=False) as tmp:

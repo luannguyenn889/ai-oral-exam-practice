@@ -136,7 +136,7 @@ def _enrich_missing_with_gemini(items: list[dict], course_id: Optional[str] = No
         try:
             response = run_with_gemini_client(
                 lambda client: client.models.generate_content(
-                    model=settings.default_llm_model or "gemini-2.5-flash",
+                    model=settings.default_llm_model or "gemini-3.5-flash-lite",
                     contents=prompt,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
@@ -232,7 +232,7 @@ BẠN LÀ CHUYÊN GIA BÓC TÁCH ĐỀ THI VẤN ĐÁP.{course_line}QUY TẮC B�
         try:
             response = run_with_gemini_client(
                 lambda client, c=chunk: client.models.generate_content(
-                    model=settings.default_llm_model or "gemini-2.5-flash",
+                    model=settings.default_llm_model or "gemini-3.5-flash-lite",
                     contents=f"{system_prompt}\n\nTÀI LIỆU:\n===================\n{c}",
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",

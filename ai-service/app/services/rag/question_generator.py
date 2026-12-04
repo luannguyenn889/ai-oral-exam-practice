@@ -275,7 +275,7 @@ def generate_questions_from_rag(
         if source_files
         else f"Kho giáo trình RAG ({normalized_course})"
     )
-    target_model = (llm_model or settings.default_llm_model or "gemini-2.5-flash").strip()
+    target_model = (llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
 
     if target_model.lower() == "mock" or not has_gemini_api_key():
         questions = _build_mock_generated_questions(

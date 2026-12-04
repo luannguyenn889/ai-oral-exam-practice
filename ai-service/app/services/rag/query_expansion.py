@@ -79,7 +79,7 @@ def _llm_translate_search_query(cleaned_query: str, target_lang: str) -> str:
         )
         response = run_with_gemini_client(
             lambda client: client.models.generate_content(
-                model=settings.default_llm_model or "gemini-2.5-flash",
+                model=settings.default_llm_model or "gemini-3.5-flash-lite",
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     temperature=0.0,
