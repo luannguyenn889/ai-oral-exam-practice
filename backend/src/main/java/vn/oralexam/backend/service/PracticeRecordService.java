@@ -42,17 +42,23 @@ public class PracticeRecordService {
     private final CourseRepository courseRepository;
     private final QuestionRepository questionRepository;
     private final UserRepository userRepository;
+    private final CloudinaryAudioStorageService cloudinaryAudioStorageService;
+    private final R2AudioStorageService r2AudioStorageService;
 
     public PracticeRecordService(
             PracticeRecordRepository practiceRecordRepository,
             CourseRepository courseRepository,
             QuestionRepository questionRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            CloudinaryAudioStorageService cloudinaryAudioStorageService,
+            R2AudioStorageService r2AudioStorageService
     ) {
         this.practiceRecordRepository = practiceRecordRepository;
         this.courseRepository = courseRepository;
         this.questionRepository = questionRepository;
         this.userRepository = userRepository;
+        this.cloudinaryAudioStorageService = cloudinaryAudioStorageService;
+        this.r2AudioStorageService = r2AudioStorageService;
     }
 
     public PracticeRecordResponse saveStudentRecord(SavePracticeRecordRequest request, UUID studentId) {
@@ -90,7 +96,7 @@ public class PracticeRecordService {
         record.setStatus("completed");
         record.setTranscript(request.transcript());
         if (request.audioUrl() != null && !request.audioUrl().isBlank()) {
-            record.setAudioUrl(request.audioUrl().trim());
+            record.setAudioUrl(r2AudioStorageService.normalizeForPersistence(request.audioUrl()));
         }
         record.setTotalScore(request.totalScore() != null ? request.totalScore() : 0.0);
         record.setMaxScore(request.maxScore() != null && request.maxScore() > 0 ? request.maxScore() : 10.0);
@@ -162,8 +168,30 @@ public class PracticeRecordService {
                     "Định dạng âm thanh không được hỗ trợ. Chỉ chấp nhận .webm, .wav, .mp3, .m4a, .ogg.");
         }
 
-        String storedFileName = studentId + "_" + UUID.randomUUID() + ext;
+        String baseName = studentId + "_" + UUID.randomUUID();
+        String storedFileName = baseName + ext;
         try {
+            if (r2AudioStorageService.isEnabled()) {
+                String storedRef = r2AudioStorageService.uploadAudio(
+                        file.getBytes(),
+                        storedFileName,
+                        resolveAudioContentType(file.getContentType(), ext)
+                );
+                String playbackUrl = r2AudioStorageService.createPresignedGetUrl(storedRef);
+                return Map.of(
+                        "audioUrl", playbackUrl,
+                        "fileName", storedFileName,
+                        "sizeBytes", file.getSize()
+                );
+            }
+            if (cloudinaryAudioStorageService.isEnabled()) {
+                String audioUrl = cloudinaryAudioStorageService.uploadAudio(file.getBytes(), baseName);
+                return Map.of(
+                        "audioUrl", audioUrl,
+                        "fileName", storedFileName,
+                        "sizeBytes", file.getSize()
+                );
+            }
             Files.createDirectories(AUDIO_STORAGE_DIR);
             Path target = AUDIO_STORAGE_DIR.resolve(storedFileName).normalize();
             if (!target.startsWith(AUDIO_STORAGE_DIR)) {
@@ -317,6 +345,20 @@ public class PracticeRecordService {
                 .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
     }
 
+    private static String resolveAudioContentType(String declaredContentType, String ext) {
+        if (declaredContentType != null && !declaredContentType.isBlank()
+                && !declaredContentType.equalsIgnoreCase("application/octet-stream")) {
+            return declaredContentType;
+        }
+        return switch (ext) {
+            case ".wav" -> "audio/wav";
+            case ".mp3" -> "audio/mpeg";
+            case ".m4a" -> "audio/mp4";
+            case ".ogg" -> "audio/ogg";
+            default -> "audio/webm";
+        };
+    }
+
     private PracticeRecordResponse toResponse(PracticeRecord record, Map<UUID, User> users) {
         User student = users.get(record.getStudentId());
         User reviewer = record.getReviewedBy() != null ? users.get(record.getReviewedBy()) : null;
@@ -334,7 +376,7 @@ public class PracticeRecordService {
                 record.getQuestionTitle(),
                 record.getStatus(),
                 record.getTranscript(),
-                record.getAudioUrl(),
+                r2AudioStorageService.createPresignedGetUrl(record.getAudioUrl()),
                 record.getTotalScore(),
                 record.getMaxScore(),
                 record.isNeedsHumanReview(),

@@ -58,6 +58,16 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       AI_SERVICE_BASE_URL: http://ai-service:8000
       JWT_SECRET: ${JWT_SECRET:-local-development-only-change-this-secret-before-deployment-2026}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_AUDIO_FOLDER: ${CLOUDINARY_AUDIO_FOLDER:-oral-exam-audio}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_AUDIO_PREFIX: ${R2_AUDIO_PREFIX:-oral-exam-audio}
+      R2_PRESIGN_MINUTES: ${R2_PRESIGN_MINUTES:-60}
     ports:
       - "8080:8080"
 

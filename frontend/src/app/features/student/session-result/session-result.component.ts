@@ -81,7 +81,7 @@ export class SessionResultComponent implements OnInit, OnDestroy {
   private loadAudioIfAvailable(audioUrl?: string): void {
     this.revokeAudioUrl();
     if (!audioUrl) return;
-    if (audioUrl.startsWith('blob:')) {
+    if (audioUrl.startsWith('blob:') || audioUrl.startsWith('http://') || audioUrl.startsWith('https://')) {
       this.audioPlaybackUrl = audioUrl;
       return;
     }

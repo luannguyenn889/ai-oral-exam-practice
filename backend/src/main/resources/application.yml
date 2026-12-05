@@ -1,6 +1,8 @@
 spring:
   application:
     name: oral-exam-backend
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   main:
     banner-mode: "off"
   datasource:
@@ -37,3 +39,15 @@ app:
     google-client-id: ${GOOGLE_CLIENT_ID:569426721711-6ub3hgomi74b201otif6cpe3oq53s5fj.apps.googleusercontent.com}
   ai-service:
     base-url: ${AI_SERVICE_BASE_URL:http://localhost:8000}
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    audio-folder: ${CLOUDINARY_AUDIO_FOLDER:oral-exam-audio}
+  r2:
+    account-id: ${R2_ACCOUNT_ID:}
+    access-key-id: ${R2_ACCESS_KEY_ID:}
+    secret-access-key: ${R2_SECRET_ACCESS_KEY:}
+    bucket: ${R2_BUCKET:}
+    audio-prefix: ${R2_AUDIO_PREFIX:oral-exam-audio}
+    presign-minutes: ${R2_PRESIGN_MINUTES:60}

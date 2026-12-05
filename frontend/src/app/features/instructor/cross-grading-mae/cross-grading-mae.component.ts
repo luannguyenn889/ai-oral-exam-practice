@@ -469,7 +469,12 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
   private loadAudioForRecord(record: InstructorPracticeRecord): void {
     this.revokeAudioUrl();
     if (!record.audioUrl) return;
-    if (record.audioUrl.startsWith('blob:') || record.audioUrl.startsWith('data:')) {
+    if (
+      record.audioUrl.startsWith('blob:') ||
+      record.audioUrl.startsWith('data:') ||
+      record.audioUrl.startsWith('http://') ||
+      record.audioUrl.startsWith('https://')
+    ) {
       this.audioObjectUrl = record.audioUrl;
       return;
     }
