@@ -20,8 +20,8 @@ from app.services.rag.chroma_client import (
     _resolve_store_dep,
     get_chroma_collection,
     get_collection_name,
-    list_course_files,
 )
+from app.services.rag.document_storage import get_document_storage
 from app.services.rag.chunking import CHUNKING_VERSION, chunk_text
 from app.services.rag.course_config import (
     resolve_course_chunking_strategy,
@@ -121,7 +121,7 @@ def index_documents(
     effective_provider = resolve_course_embedding_provider(norm_course, embedding_provider)
     effective_strategy = resolve_course_chunking_strategy(norm_course, chunking_strategy)
 
-    course_dir = str(settings.course_documents_dir(norm_course))
+    storage = get_document_storage()
     get_coll = _resolve_store_dep("get_chroma_collection", get_chroma_collection)
     embed_fn = _resolve_store_dep("embed_texts", embed_texts)
     collection = get_coll(effective_provider)
@@ -133,8 +133,8 @@ def index_documents(
         if force_reindex:
             invalidate_bm25_cache(norm_course, clear_empty_cache=True)
 
-        all_files = list_course_files(norm_course)
-        total_files = len(all_files)
+        all_docs = storage.list_documents(norm_course)
+        total_files = len(all_docs)
         _report(
             phase="scanning",
             percent=3,
@@ -149,18 +149,17 @@ def index_documents(
         removed = 0
         warnings: list[str] = []
 
-        for file_idx, file_path in enumerate(all_files):
+        for file_idx, stored_doc in enumerate(all_docs):
             if cancel_event is not None and cancel_event.is_set():
                 raise IndexingCancelledError("Tác vụ lập chỉ mục đã bị hủy.")
-            source = os.path.relpath(file_path, course_dir).replace("\\", "/")
+            source = stored_doc.relative_path
             current_sources.add(source)
             file_start_pct = 5 + int((file_idx / max(1, total_files)) * 88)
             file_span_pct = max(1, int(88 / max(1, total_files)))
 
             try:
-                with open(file_path, "rb") as source_file:
-                    content_hash = hashlib.sha256(source_file.read()).hexdigest()
-            except OSError as exc:
+                content_hash = storage.get_content_sha256(norm_course, source, doc=stored_doc)
+            except Exception as exc:
                 warnings.append(f"Không đọc được file {source}: {exc}")
                 continue
 
@@ -207,7 +206,8 @@ def index_documents(
             )
 
             try:
-                raw_text, page_entries = extract_document_with_pages(file_path, raise_on_error=True)
+                local_file_path = storage.ensure_local_file(norm_course, source, doc=stored_doc)
+                raw_text, page_entries = extract_document_with_pages(str(local_file_path), raise_on_error=True)
                 file_chunks = chunk_text(
                     raw_text,
                     source_name=source,
@@ -333,7 +333,7 @@ def index_documents(
         result = {
             "course_id": norm_course,
             "status": "ready" if course_chunk_count > 0 else "empty",
-            "total_files": len(all_files),
+            "total_files": len(all_docs),
             "added_or_updated_chunks": added_or_updated,
             "removed_chunks": removed,
             "total_chunks": course_chunk_count,

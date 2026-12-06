@@ -11,6 +11,7 @@ from typing import Any, Optional
 import chromadb
 
 from app.config import settings
+from app.services.rag.document_storage import get_document_storage
 from app.services.rag.embeddings import (
     get_active_embedding_name,
     get_embedding_model,
@@ -111,10 +112,9 @@ def warmup_rag_background() -> None:
 
 
 def list_course_files(course_id: str = "default") -> list[str]:
-    course_dir = str(settings.course_documents_dir(course_id))
-    all_files: list[str] = []
-    for pattern in ("**/*.docx", "**/*.txt", "**/*.pdf", "**/*.pptx"):
-        for path in glob.glob(os.path.join(course_dir, pattern), recursive=True):
-            if not os.path.basename(path).startswith("~$"):
-                all_files.append(path)
-    return sorted(set(all_files))
+    """Trả về danh sách tài liệu của học phần từ kho lưu trữ chính (R2 hoặc Local)."""
+    storage = get_document_storage()
+    docs = storage.list_documents(course_id)
+    if storage.backend_name == "local":
+        return [doc.object_key or doc.relative_path for doc in docs]
+    return [doc.relative_path for doc in docs]

@@ -24,14 +24,22 @@ from app.config import AVAILABLE_LLM_MODELS, persist_default_llm_model, settings
 from app.routers import evaluations, question_import, rag, transcriptions
 from app.services import rag_service
 from app.services.gemini_client import get_gemini_api_keys, has_gemini_api_key
+from app.services.rag.document_storage import get_document_storage
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings.resolved_documents_dir.mkdir(parents=True, exist_ok=True)
+    settings.resolved_documents_cache_dir.mkdir(parents=True, exist_ok=True)
     settings.resolved_chroma_db_dir.mkdir(parents=True, exist_ok=True)
+    storage = get_document_storage()
+    storage_desc = (
+        f"R2(bucket={settings.r2_bucket}, prefix={settings.r2_documents_prefix}, cache={settings.resolved_documents_cache_dir})"
+        if storage.backend_name == "r2"
+        else f"Local({settings.resolved_documents_dir})"
+    )
     print(
-        f"[AI-SERVICE] Khoi dong thanh cong! Documents={settings.resolved_documents_dir} | "
+        f"[AI-SERVICE] Khoi dong thanh cong! DocumentStorage={storage_desc} | "
         f"ChromaDB={settings.resolved_chroma_db_dir}",
         flush=True,
     )
@@ -122,6 +130,8 @@ def health() -> dict[str, Any]:
         "default_llm_model": settings.default_llm_model,
         "embedding_provider": settings.embedding_provider,
         "embedding_model": settings.embedding_model_name,
+        "document_storage_backend": settings.active_document_storage_backend,
+        "r2_documents_configured": settings.is_r2_configured,
         "gemini_key_configured": has_gemini_api_key(),
         "gemini_keys_count": len(get_gemini_api_keys()),
         "groq_key_configured": bool(settings.groq_api_key.strip()),

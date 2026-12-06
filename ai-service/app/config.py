@@ -16,8 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE_PATH = BASE_DIR / ".env"
+ROOT_ENV_FILE_PATH = BASE_DIR.parent / ".env"
 
 load_dotenv(dotenv_path=ENV_FILE_PATH, override=False)
+if ROOT_ENV_FILE_PATH.exists():
+    load_dotenv(dotenv_path=ROOT_ENV_FILE_PATH, override=False)
 
 
 class Settings(BaseSettings):
@@ -53,13 +56,23 @@ class Settings(BaseSettings):
 
     data_dir: str = "data"
     documents_dir: str = "data/documents"
+    documents_cache_dir: str = "data/documents_cache"
     chroma_db_dir: str = "data/chroma_db"
     collection_prefix: str = "qnu_viva_documents"
     rag_noise_drop_threshold: float = 0.70
     rag_noise_penalty_threshold: float = 0.40
 
+    # Cloudflare R2 primary storage for RAG documents
+    document_storage_mode: str = "auto"  # "auto" | "r2" | "local"
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = ""
+    r2_documents_prefix: str = "oral-exam-documents"
+    r2_presign_minutes: int = 60
+
     model_config = SettingsConfigDict(
-        env_file=str(ENV_FILE_PATH),
+        env_file=(str(ROOT_ENV_FILE_PATH), str(ENV_FILE_PATH)),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -68,6 +81,32 @@ class Settings(BaseSettings):
     def resolved_documents_dir(self) -> Path:
         p = Path(self.documents_dir)
         return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+    @property
+    def resolved_documents_cache_dir(self) -> Path:
+        p = Path(self.documents_cache_dir)
+        return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+    @property
+    def is_r2_configured(self) -> bool:
+        return all(
+            bool((v or "").strip())
+            for v in (
+                self.r2_account_id,
+                self.r2_access_key_id,
+                self.r2_secret_access_key,
+                self.r2_bucket,
+            )
+        )
+
+    @property
+    def active_document_storage_backend(self) -> str:
+        mode = (self.document_storage_mode or "auto").strip().lower()
+        if mode == "local":
+            return "local"
+        if mode == "r2":
+            return "r2"
+        return "r2" if self.is_r2_configured else "local"
 
     @property
     def resolved_chroma_db_dir(self) -> Path:

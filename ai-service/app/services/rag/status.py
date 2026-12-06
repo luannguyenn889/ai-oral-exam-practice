@@ -11,8 +11,8 @@ from app.services.rag.chroma_client import (
     _resolve_store_dep,
     get_chroma_collection,
     get_collection_name,
-    list_course_files,
 )
+from app.services.rag.document_storage import get_document_storage
 from app.services.rag.chunking import (
     CHUNKING_VERSION,
     DEFAULT_CHUNKING_STRATEGY,
@@ -36,7 +36,7 @@ def get_rag_status(
     norm_course = normalize_course_id(course_id)
     saved_cfg = get_course_rag_config(norm_course)
     effective_provider = resolve_course_embedding_provider(norm_course, embedding_provider)
-    course_dir = str(settings.course_documents_dir(norm_course))
+    storage = get_document_storage()
     try:
         get_coll = _resolve_store_dep("get_chroma_collection", get_chroma_collection)
         bm25_fn = _resolve_store_dep("get_bm25_index", get_bm25_index)
@@ -52,8 +52,8 @@ def get_rag_status(
         if count > 0 and found_strategies:
             indexed_strategy = found_strategies[0]
 
-        all_paths = list_course_files(norm_course)
-        files = [os.path.relpath(p, course_dir).replace("\\", "/") for p in all_paths]
+        stored_docs = storage.list_documents(norm_course)
+        files = [doc.relative_path for doc in stored_docs]
         unindexed_files = [f for f in files if f not in sources_in_db]
 
         bm25, _ = bm25_fn(norm_course, provider=effective_provider) if count else (None, [])
@@ -65,12 +65,14 @@ def get_rag_status(
                 f"Có {outdated_chunks}/{count} đoạn được lập chỉ mục theo phiên bản cũ (chưa đạt {CHUNKING_VERSION}). Nên bấm lập chỉ mục lại."
             )
         if unindexed_files and count > 0:
-            warnings.append(f"Có {len(unindexed_files)} tài liệu mới trên ổ đĩa chưa được đồng bộ vào chỉ mục.")
+            storage_label = "Cloudflare R2" if storage.backend_name == "r2" else "ổ đĩa"
+            warnings.append(f"Có {len(unindexed_files)} tài liệu mới trên {storage_label} chưa được đồng bộ vào chỉ mục.")
         needs_reindex = outdated_chunks > 0 or (len(files) > 0 and count == 0) or bool(unindexed_files)
 
         return {
             "course_id": norm_course,
             "status": "ready" if count > 0 else "empty",
+            "storage_backend": storage.backend_name,
             "total_chunks": count,
             "total_files": len(files),
             "files": files,
@@ -98,6 +100,7 @@ def get_rag_status(
         return {
             "course_id": norm_course,
             "status": "error",
+            "storage_backend": storage.backend_name,
             "total_chunks": 0,
             "total_files": 0,
             "files": [],

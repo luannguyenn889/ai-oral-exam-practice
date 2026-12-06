@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import os
-import threading
 import urllib.parse
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -20,9 +18,16 @@ from app.schemas.rag_schema import (
     RagIndexResponse,
 )
 from app.services import rag_service
+from app.services.rag.document_preview import build_document_text_preview
+from app.services.rag.document_storage import (
+    ALLOWED_DOCUMENT_EXTENSIONS,
+    DOCUMENT_MEDIA_TYPES,
+    StoredDocument,
+    get_document_storage,
+    normalize_relative_path,
+)
 from app.services.rag.office_preview import (
     LibreOfficeUnavailableError,
-    find_libreoffice_cmd,
     get_or_convert_office_pdf,
     invalidate_office_preview_cache,
     is_office_preview_supported,
@@ -30,39 +35,35 @@ from app.services.rag.office_preview import (
 
 router = APIRouter()
 
-ALLOWED_EXTENSIONS = {".docx", ".pdf", ".txt", ".pptx"}
-_DOCUMENT_MEDIA_TYPES = {
-    ".pdf": "application/pdf",
-    ".txt": "text/plain; charset=utf-8",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-}
-_PREVIEW_CACHE_LOCK = threading.Lock()
-_PREVIEW_CACHE: OrderedDict[tuple[str, int, int, Optional[int], int], tuple[str, Optional[int], Optional[int]]] = OrderedDict()
-_PREVIEW_CACHE_MAX = 32
+ALLOWED_EXTENSIONS = set(ALLOWED_DOCUMENT_EXTENSIONS)
+_DOCUMENT_MEDIA_TYPES = dict(DOCUMENT_MEDIA_TYPES)
 
 
-def _resolve_course_document(course_id: str, filename: str) -> tuple[Path, str]:
-    """Trả về đường dẫn tệp hợp lệ (hỗ trợ cả thư mục con, chống path traversal) hoặc báo lỗi 404."""
-    course_dir = settings.course_documents_dir(course_id).resolve()
-    raw_rel = (filename or "").replace("\\", "/").lstrip("/")
-    rel_parts = [p for p in Path(raw_rel).parts if p not in ("", ".")]
-    if not rel_parts or any(p == ".." for p in rel_parts):
-        raise HTTPException(status_code=400, detail="Đường dẫn tài liệu không hợp lệ.")
-
-    target_path = (course_dir / Path(*rel_parts)).resolve()
+def _resolve_course_document(course_id: str, filename: str) -> tuple[Path, StoredDocument]:
+    """Kiểm tra hợp lệ, đảm bảo tệp sẵn sàng trên đĩa cục bộ (tự kéo từ R2 khi cache miss) hoặc báo lỗi 404."""
     try:
-        target_path.relative_to(course_dir)
+        norm_rel = normalize_relative_path(filename)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Đường dẫn tài liệu vượt ra ngoài phạm vi học phần.") from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if not target_path.is_file():
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy tài liệu: {raw_rel}")
-    return target_path, raw_rel
+    storage = get_document_storage()
+    try:
+        stored_doc = storage.stat_document(course_id, norm_rel)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if stored_doc is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tài liệu: {norm_rel}")
+
+    try:
+        local_path = storage.ensure_local_file(course_id, norm_rel, doc=stored_doc)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tài liệu: {norm_rel}") from exc
+    return local_path, stored_doc
 
 
-async def _save_uploaded_document(course_id: str, file: UploadFile) -> tuple[Path, str, int]:
-    """Kiểm tra định dạng/dung lượng và lưu tệp giáo trình xuống thư mục học phần."""
+async def _save_uploaded_document(course_id: str, file: UploadFile) -> StoredDocument:
+    """Kiểm tra định dạng/dung lượng và lưu tệp giáo trình lên kho lưu trữ chính (R2 hoặc Local)."""
     if not file.filename:
         raise HTTPException(status_code=400, detail="Tên file không hợp lệ.")
     ext = os.path.splitext(file.filename)[1].lower()
@@ -72,9 +73,7 @@ async def _save_uploaded_document(course_id: str, file: UploadFile) -> tuple[Pat
             detail=f"Chỉ hỗ trợ định dạng {', '.join(sorted(ALLOWED_EXTENSIONS))}.",
         )
 
-    course_dir = settings.course_documents_dir(course_id)
     safe_name = Path(file.filename).name
-    target_path = course_dir / safe_name
     max_bytes = max(1, int(getattr(settings, "max_upload_size_mb", 50) or 50)) * 1024 * 1024
 
     content = await file.read()
@@ -83,9 +82,18 @@ async def _save_uploaded_document(course_id: str, file: UploadFile) -> tuple[Pat
             status_code=413,
             detail=f"Kích thước file vượt quá giới hạn cho phép ({settings.max_upload_size_mb} MB).",
         )
-    with open(target_path, "wb") as out_file:
-        out_file.write(content)
-    return target_path, safe_name, len(content)
+
+    storage = get_document_storage()
+    content_type = _DOCUMENT_MEDIA_TYPES.get(
+        ext, getattr(file, "content_type", None) or "application/octet-stream"
+    )
+    stored_doc = storage.put_document(
+        course_id=course_id,
+        relative_path=safe_name,
+        content=content,
+        content_type=content_type,
+    )
+    return stored_doc
 
 
 @router.post("/upload/file")
@@ -93,17 +101,19 @@ async def upload_document_only(
     course_id: str = Form(default="default"),
     file: UploadFile = File(...),
 ) -> dict[str, object]:
-    """Chỉ lưu tệp giáo trình lên máy chủ (không chạy lập chỉ mục đồng bộ).
+    """Chỉ lưu tệp giáo trình lên kho lưu trữ chính (không chạy lập chỉ mục đồng bộ).
 
     UI có thể tải nhiều tệp lần lượt rồi kích hoạt 1 tác vụ chạy nền `/ai/rag/index/start`
     để tách biệt hoàn toàn pha truyền tệp (HTTP) với pha xử lý RAG (chạy nền chịu được chuyển tab/đăng xuất).
     """
     try:
-        _, safe_name, size_bytes = await _save_uploaded_document(course_id, file)
+        stored_doc = await _save_uploaded_document(course_id, file)
         return {
             "course_id": rag_service.normalize_course_id(course_id),
-            "filename": safe_name,
-            "size_bytes": size_bytes,
+            "filename": stored_doc.relative_path,
+            "size_bytes": stored_doc.size_bytes,
+            "storage_backend": stored_doc.storage_backend,
+            "object_key": stored_doc.object_key,
             "status": "uploaded",
         }
     except HTTPException:
@@ -186,90 +196,28 @@ def preview_course_document(
         default=3, ge=0, le=10, description="Số trang đọc thêm mỗi phía quanh around_page"
     ),
 ) -> dict[str, object]:
-    target_path, safe_name = _resolve_course_document(course_id, filename)
-    ext = target_path.suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Định dạng {ext or 'không rõ'} chưa hỗ trợ đọc trực tiếp.",
-        )
-
-    stat = target_path.stat()
-    effective_around = around_page if ext == ".pdf" else None
-    effective_radius = page_radius if effective_around is not None else 0
-    cache_key = (
-        str(target_path),
-        int(stat.st_mtime_ns),
-        int(stat.st_size),
-        effective_around,
-        effective_radius,
-    )
-
-    pdf_preview_available = (ext == ".pdf") or (
-        is_office_preview_supported(ext) and find_libreoffice_cmd() is not None
-    )
-
-    with _PREVIEW_CACHE_LOCK:
-        cached = _PREVIEW_CACHE.get(cache_key)
-        if cached is not None:
-            _PREVIEW_CACHE.move_to_end(cache_key)
-            content, win_start, win_end = cached
-            return {
-                "course_id": rag_service.normalize_course_id(course_id),
-                "filename": safe_name,
-                "size_bytes": stat.st_size,
-                "total_chars": len(content),
-                "content": content,
-                "window_start_page": win_start,
-                "window_end_page": win_end,
-                "pdf_preview_available": pdf_preview_available,
-            }
-
-    win_start: Optional[int] = None
-    win_end: Optional[int] = None
+    target_path, stored_doc = _resolve_course_document(course_id, filename)
     try:
-        if ext == ".docx":
-            content = rag_service.extract_text_from_docx(str(target_path), raise_on_error=True)
-        elif ext == ".pdf":
-            if effective_around is not None:
-                content, win_start, win_end = rag_service.extract_pdf_page_window(
-                    str(target_path),
-                    center_page=effective_around,
-                    radius=effective_radius,
-                )
-            else:
-                content = rag_service.extract_text_from_pdf(str(target_path))
-        elif ext == ".pptx":
-            content = rag_service.extract_text_from_pptx(str(target_path), raise_on_error=True)
-        else:
-            content = rag_service.extract_text_from_txt(str(target_path), raise_on_error=True)
+        return build_document_text_preview(
+            course_id=course_id,
+            target_path=target_path,
+            stored_doc=stored_doc,
+            around_page=around_page,
+            page_radius=page_radius,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Lỗi khi đọc nội dung tài liệu: {exc}"
         ) from exc
 
-    with _PREVIEW_CACHE_LOCK:
-        _PREVIEW_CACHE[cache_key] = (content, win_start, win_end)
-        _PREVIEW_CACHE.move_to_end(cache_key)
-        while len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX:
-            _PREVIEW_CACHE.popitem(last=False)
-
-    return {
-        "course_id": rag_service.normalize_course_id(course_id),
-        "filename": safe_name,
-        "size_bytes": stat.st_size,
-        "total_chars": len(content),
-        "content": content,
-        "window_start_page": win_start,
-        "window_end_page": win_end,
-        "pdf_preview_available": pdf_preview_available,
-    }
-
 
 @router.get("/documents/{course_id}/{filename:path}/preview-pdf")
 def preview_course_document_as_pdf(course_id: str, filename: str) -> FileResponse:
     """Trả về bản PDF xem trước cho .pdf gốc hoặc file Office (.docx, .pptx) qua LibreOffice."""
-    target_path, safe_name = _resolve_course_document(course_id, filename)
+    target_path, stored_doc = _resolve_course_document(course_id, filename)
+    safe_name = stored_doc.relative_path
     ext = target_path.suffix.lower()
 
     if ext == ".pdf":
@@ -300,18 +248,84 @@ def preview_course_document_as_pdf(course_id: str, filename: str) -> FileRespons
     )
 
 
-@router.get("/documents/{course_id}/{filename:path}")
-def download_or_open_course_document(course_id: str, filename: str) -> FileResponse:
-    target_path, safe_name = _resolve_course_document(course_id, filename)
+@router.get("/documents/{course_id}/{filename:path}/presigned-url")
+def get_course_document_presigned_url(
+    course_id: str,
+    filename: str,
+    download: bool = Query(default=False, description="True để tải xuống (attachment), False để xem trực tiếp (inline)"),
+    expires_minutes: Optional[int] = Query(default=None, ge=1, le=1440, description="Thời hạn hiệu lực của Presigned URL (phút)"),
+) -> dict[str, object]:
+    """Tạo Presigned GET URL trực tiếp từ Cloudflare R2 cho tài liệu (nếu đang bật R2)."""
+    try:
+        norm_rel = normalize_relative_path(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    storage = get_document_storage()
+    stored_doc = storage.stat_document(course_id, norm_rel)
+    if stored_doc is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tài liệu: {norm_rel}")
+
+    presigned_url = storage.create_presigned_get_url(
+        course_id=course_id,
+        relative_path=norm_rel,
+        inline=not download,
+        expires_minutes=expires_minutes,
+    )
+    fallback_path = (
+        f"/ai/rag/documents/{urllib.parse.quote(course_id, safe='')}/"
+        f"{urllib.parse.quote(norm_rel, safe='/')}"
+    )
+    return {
+        "course_id": rag_service.normalize_course_id(course_id),
+        "filename": norm_rel,
+        "storage_backend": stored_doc.storage_backend,
+        "object_key": stored_doc.object_key,
+        "url": presigned_url or fallback_path,
+        "is_presigned": presigned_url is not None,
+        "expires_minutes": expires_minutes or settings.r2_presign_minutes if presigned_url else None,
+    }
+
+
+@router.get("/documents/{course_id}/{filename:path}", response_model=None)
+def download_or_open_course_document(
+    course_id: str,
+    filename: str,
+    redirect: bool = Query(
+        default=False,
+        description="Nếu True và đang bật R2, chuyển hướng 307 sang Presigned GET URL trên Cloudflare R2",
+    ),
+    download: bool = Query(default=False, description="True để ép tải xuống (attachment)"),
+):
+    if redirect:
+        try:
+            norm_rel = normalize_relative_path(filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        storage = get_document_storage()
+        stored_doc = storage.stat_document(course_id, norm_rel)
+        if stored_doc is None:
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy tài liệu: {norm_rel}")
+        presigned_url = storage.create_presigned_get_url(
+            course_id=course_id,
+            relative_path=norm_rel,
+            inline=not download,
+        )
+        if presigned_url:
+            return RedirectResponse(url=presigned_url, status_code=307)
+
+    target_path, stored_doc = _resolve_course_document(course_id, filename)
+    safe_name = stored_doc.relative_path
     media_type = _DOCUMENT_MEDIA_TYPES.get(
         target_path.suffix.lower(), "application/octet-stream"
     )
     encoded_name = urllib.parse.quote(Path(safe_name).name)
+    disposition = "attachment" if download else "inline"
     return FileResponse(
         path=str(target_path),
         media_type=media_type,
         headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}",
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{encoded_name}",
             "Cache-Control": "no-store",
         },
     )
@@ -360,10 +374,19 @@ def delete_course_rag_folder(
 
 @router.delete("/documents/{course_id}/{filename:path}", response_model=RagIndexResponse)
 def delete_course_document(course_id: str, filename: str) -> RagIndexResponse:
-    target_path, _ = _resolve_course_document(course_id, filename)
     try:
-        invalidate_office_preview_cache(course_id, target_path)
-        target_path.unlink()
+        norm_rel = normalize_relative_path(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    storage = get_document_storage()
+    stored_doc = storage.stat_document(course_id, norm_rel)
+    if stored_doc is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tài liệu: {norm_rel}")
+
+    try:
+        invalidate_office_preview_cache(course_id)
+        storage.delete_document(course_id, norm_rel)
         result = rag_service.index_documents(course_id=course_id, force_reindex=False)
         return RagIndexResponse(**result)
     except Exception as exc:

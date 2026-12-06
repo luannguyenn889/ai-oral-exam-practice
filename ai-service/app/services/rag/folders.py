@@ -15,7 +15,9 @@ from typing import Any, Optional
 
 from app.config import settings
 from app.services.rag.course_config import delete_course_rag_config, rename_course_rag_config
+from app.services.rag.document_storage import get_document_storage
 from app.services.rag.embeddings import EMBEDDING_PROVIDERS, normalize_course_id
+from app.services.rag.office_preview import invalidate_office_preview_cache
 from app.services.rag.store import (
     get_chroma_collection,
     index_documents,
@@ -93,20 +95,37 @@ def _migrate_folder_contents(source_dir: os.PathLike[str] | Any, target_dir: Any
     return moved_files
 
 
+def _describe_course_location(course_code: str) -> str:
+    storage = get_document_storage()
+    if storage.backend_name == "r2":
+        prefix = getattr(storage, "prefix", "")
+        bucket = getattr(storage, "bucket", "")
+        key_prefix = f"{prefix}/{course_code}/" if prefix else f"{course_code}/"
+        return f"r2://{bucket}/{key_prefix}"
+    return str(settings.course_documents_dir(course_code))
+
+
 def ensure_course_folder(course_code: str, legacy_id: Optional[str] = None) -> dict[str, Any]:
-    """Đảm bảo thư mục lưu tài liệu tồn tại theo mã học phần và gom tệp từ thư mục UUID cũ nếu có."""
+    """Đảm bảo kho lưu tài liệu tồn tại theo mã học phần và gom tệp từ định danh UUID cũ nếu có."""
     norm_code = _normalize_folder_code(course_code)
-    target_dir = settings.course_documents_dir(norm_code)
+    storage = get_document_storage()
+    if storage.backend_name == "local":
+        settings.course_documents_dir(norm_code)
 
     migrated_files = 0
     purge_keys: list[Optional[str]] = []
 
     norm_legacy = normalize_course_id(legacy_id) if legacy_id else None
     if norm_legacy and norm_legacy.lower() != norm_code.lower():
-        legacy_dir = settings.resolve_course_documents_dir(norm_legacy)
-        if legacy_dir.exists():
-            migrated_files += _migrate_folder_contents(legacy_dir, target_dir)
+        moved = storage.move_course_documents(norm_legacy, norm_code)
+        if moved > 0:
+            migrated_files += moved
             purge_keys.extend([legacy_id, norm_legacy])
+        elif storage.backend_name == "local":
+            legacy_dir = settings.resolve_course_documents_dir(norm_legacy)
+            if legacy_dir.exists():
+                migrated_files += _migrate_folder_contents(legacy_dir, settings.course_documents_dir(norm_code))
+                purge_keys.extend([legacy_id, norm_legacy])
 
     if purge_keys:
         _purge_course_vectors(purge_keys)
@@ -116,7 +135,8 @@ def ensure_course_folder(course_code: str, legacy_id: Optional[str] = None) -> d
 
     return {
         "course_code": norm_code,
-        "folder_path": str(target_dir),
+        "folder_path": _describe_course_location(norm_code),
+        "storage_backend": storage.backend_name,
         "migrated_files": migrated_files,
         "status": "ready",
     }
@@ -125,30 +145,25 @@ def ensure_course_folder(course_code: str, legacy_id: Optional[str] = None) -> d
 def rename_course_folder(
     old_code: str, new_code: str, legacy_id: Optional[str] = None
 ) -> dict[str, Any]:
-    """Đổi tên/di chuyển thư mục tài liệu từ mã học phần cũ sang mã mới và đồng bộ chỉ mục RAG."""
+    """Đổi tên/di chuyển tài liệu từ mã học phần cũ sang mã mới và đồng bộ chỉ mục RAG."""
     norm_old = _normalize_folder_code(old_code)
     norm_new = _normalize_folder_code(new_code)
-    target_dir = settings.course_documents_dir(norm_new)
+    storage = get_document_storage()
+    if storage.backend_name == "local":
+        settings.course_documents_dir(norm_new)
 
     migrated_files = 0
     purge_keys: list[Optional[str]] = []
 
     if norm_old != norm_new:
-        old_dir = settings.resolve_course_documents_dir(norm_old)
-        if old_dir.exists():
-            try:
-                same_target = target_dir.exists() and os.path.samefile(old_dir, target_dir)
-            except OSError:
-                same_target = False
-            if not same_target:
-                migrated_files += _migrate_folder_contents(old_dir, target_dir)
+        migrated_files += storage.move_course_documents(norm_old, norm_new)
+        invalidate_office_preview_cache(norm_old)
         purge_keys.extend([old_code, norm_old])
 
     norm_legacy = normalize_course_id(legacy_id) if legacy_id else None
     if norm_legacy and norm_legacy.lower() not in {norm_old.lower(), norm_new.lower()}:
-        legacy_dir = settings.resolve_course_documents_dir(norm_legacy)
-        if legacy_dir.exists():
-            migrated_files += _migrate_folder_contents(legacy_dir, target_dir)
+        migrated_files += storage.move_course_documents(norm_legacy, norm_new)
+        invalidate_office_preview_cache(norm_legacy)
         purge_keys.extend([legacy_id, norm_legacy])
 
     if purge_keys:
@@ -162,29 +177,47 @@ def rename_course_folder(
     return {
         "course_code": norm_new,
         "old_code": norm_old,
-        "folder_path": str(target_dir),
+        "folder_path": _describe_course_location(norm_new),
+        "storage_backend": storage.backend_name,
         "migrated_files": migrated_files,
         "status": "renamed",
     }
 
 
 def delete_course_folder(course_code: str, legacy_id: Optional[str] = None) -> dict[str, Any]:
-    """Xóa thư mục tài liệu và toàn bộ chunk RAG của học phần."""
+    """Xóa kho tài liệu (R2/Local) và toàn bộ chunk RAG của học phần."""
     norm_code = _normalize_folder_code(course_code)
-    candidate_dirs = [settings.resolve_course_documents_dir(norm_code)]
+    storage = get_document_storage()
+    candidate_codes: list[str] = [norm_code]
     purge_keys: list[Optional[str]] = [course_code, norm_code]
 
     if course_code and course_code.strip() and course_code.strip() != norm_code:
-        candidate_dirs.append(settings.resolve_course_documents_dir(course_code.strip()))
+        candidate_codes.append(course_code.strip())
 
     if legacy_id and legacy_id.strip():
         norm_legacy = normalize_course_id(legacy_id)
-        candidate_dirs.append(settings.resolve_course_documents_dir(norm_legacy))
+        candidate_codes.append(norm_legacy)
         purge_keys.extend([legacy_id, norm_legacy])
 
+    deleted_objects = 0
     deleted_dirs = 0
+    seen_codes: set[str] = set()
+    for code in candidate_codes:
+        key_code = code.upper() if code.lower() != "default" else "default"
+        if key_code in seen_codes:
+            continue
+        seen_codes.add(key_code)
+        local_folder = settings.resolve_course_documents_dir(code)
+        existed_local = local_folder.exists() and local_folder.is_dir()
+        deleted_objects += storage.delete_course_documents(code)
+        if existed_local and not local_folder.exists():
+            deleted_dirs += 1
+        invalidate_office_preview_cache(code)
+
+    # Dọn cả thư mục local cũ (nếu còn tồn tại trên đĩa)
     seen_paths: set[str] = set()
-    for folder in candidate_dirs:
+    for code in candidate_codes:
+        folder = settings.resolve_course_documents_dir(code)
         key = os.path.normcase(str(folder.resolve()))
         if key in seen_paths:
             continue
@@ -193,11 +226,16 @@ def delete_course_folder(course_code: str, legacy_id: Optional[str] = None) -> d
             shutil.rmtree(folder, ignore_errors=True)
             deleted_dirs += 1
 
+    if storage.backend_name == "r2" and deleted_objects > 0 and deleted_dirs == 0:
+        deleted_dirs = 1
+
     removed_chunks = _purge_course_vectors(purge_keys)
     delete_course_rag_config(norm_code)
     return {
         "course_code": norm_code,
+        "storage_backend": storage.backend_name,
         "deleted_dirs": deleted_dirs,
+        "deleted_objects": deleted_objects,
         "removed_chunks": removed_chunks,
         "status": "deleted",
     }

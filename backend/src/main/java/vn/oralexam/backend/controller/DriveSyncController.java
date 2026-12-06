@@ -1,5 +1,6 @@
 package vn.oralexam.backend.controller;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -12,6 +13,12 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/drive")
 public class DriveSyncController {
+
+    private final String aiServiceBaseUrl;
+
+    public DriveSyncController(@Value("${app.ai-service.base-url:http://localhost:8000}") String aiServiceBaseUrl) {
+        this.aiServiceBaseUrl = aiServiceBaseUrl != null ? aiServiceBaseUrl.replaceAll("/+$", "") : "http://localhost:8000";
+    }
 
     @PostMapping("/upload")
     public ResponseEntity<?> uploadFromDrive(
@@ -33,7 +40,7 @@ public class DriveSyncController {
             });
 
             HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
-            String aiResponse = restTemplate.postForObject("http://localhost:8000/ai/rag/upload", requestEntity, String.class);
+            String aiResponse = restTemplate.postForObject(aiServiceBaseUrl + "/ai/rag/upload", requestEntity, String.class);
 
             return ResponseEntity.ok(Map.of("message", "Đồng bộ thành công", "aiResponse", aiResponse));
         } catch (Exception e) {

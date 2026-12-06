@@ -111,6 +111,7 @@ class RagSearchResponse(BaseModel):
 class RagStatusResponse(BaseModel):
     course_id: str
     status: str
+    storage_backend: str = "local"
     total_chunks: int
     total_files: int
     files: list[str]
