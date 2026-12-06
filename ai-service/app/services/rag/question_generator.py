@@ -54,6 +54,25 @@ TIME_LIMIT_BY_DIFFICULTY = {
 }
 
 
+def _needs_accented_title_fallback(title: str, content: str) -> bool:
+    """Kiểm tra tổng quát (không hardcode từ vựng): nội dung có dấu tiếng Việt nhưng tiêu đề dài lại thuần ASCII."""
+    cleaned_title = (title or "").strip()
+    if not cleaned_title:
+        return True
+    content_has_unicode = any(ord(ch) > 127 for ch in (content or ""))
+    title_is_pure_ascii = all(ord(ch) <= 127 for ch in cleaned_title)
+    return content_has_unicode and title_is_pure_ascii and len(cleaned_title.split()) >= 4
+
+
+def _derive_accented_title_from_content(content: str, max_len: int = 110) -> str:
+    """Tạo tiêu đề tóm tắt gọn từ nội dung câu hỏi phát vấn khi thiếu tiêu đề có dấu."""
+    cleaned = " ".join((content or "").split()).rstrip("?.!;: ")
+    if len(cleaned) <= max_len:
+        return cleaned
+    cut = cleaned[: max_len - 1].rsplit(" ", 1)[0].rstrip(",;:- ")
+    return f"{cut}…"
+
+
 def _format_chunk_citation(chunk: dict[str, Any]) -> str:
     source = str(chunk.get("source") or "Giáo trình")
     section = str(chunk.get("section_title") or "").strip()
@@ -304,9 +323,9 @@ def generate_questions_from_rag(
     context_text = "\n\n".join(context_blocks)
 
     question_item_props: dict[str, Any] = {
-        "topic": {"type": "STRING", "description": "Chủ đề / chương kiến thức ngắn gọn"},
-        "title": {"type": "STRING", "description": "Tiêu đề tóm tắt câu hỏi (dưới 120 ký tự)"},
-        "content": {"type": "STRING", "description": "Nội dung câu hỏi phát vấn rõ ràng cho sinh viên"},
+        "topic": {"type": "STRING", "description": "Chủ đề / chương kiến thức ngắn gọn (tiếng Việt có dấu đầy đủ, giữ nguyên thuật ngữ tiếng Anh chuyên ngành)"},
+        "title": {"type": "STRING", "description": "Tiêu đề tóm tắt câu hỏi bằng tiếng Việt CÓ DẤU ĐẦY ĐỦ (dưới 120 ký tự, không viết tiếng Việt không dấu)"},
+        "content": {"type": "STRING", "description": "Nội dung câu hỏi phát vấn rõ ràng cho sinh viên bằng tiếng Việt có dấu đầy đủ"},
         "sample_answer": {"type": "STRING", "description": style_profile["schema_desc"]},
         "difficulty": {
             "type": "STRING",
@@ -381,7 +400,8 @@ def generate_questions_from_rag(
         "   Trình bày bằng văn bản thuần (`- `), TUYỆT ĐỐI KHÔNG dùng HTML hay Markdown (`**`, `##`).\n"
         "4. Gắn đúng danh sách `chunk_indices` (chỉ số số nguyên 1..N của các [CHUNK-k] đã dùng) cho từng câu hỏi.\n"
         f"{rubric_line}"
-        "6. Chỉ trả về JSON hợp lệ đúng theo schema."
+        "6. Ngôn ngữ: BẮT BUỘC viết bằng tiếng Việt CÓ DẤU ĐẦY ĐỦ cho tất cả các trường (`topic`, `title`, `content`, `sample_answer`, `criteria`), TUYỆT ĐỐI KHÔNG viết tiếng Việt không dấu; giữ nguyên các thuật ngữ chuyên ngành tiếng Anh (như Agile, Scrum, Waterfall, MVC, API...).\n"
+        "7. Chỉ trả về JSON hợp lệ đúng theo schema."
     )
 
     try:
@@ -426,7 +446,9 @@ def generate_questions_from_rag(
         if not isinstance(raw_q, dict):
             continue
         content = _clean_html_to_text(raw_q.get("content") or "").strip()
-        title = _clean_html_to_text(raw_q.get("title") or "").strip() or content[:100]
+        title = _clean_html_to_text(raw_q.get("title") or "").strip()
+        if _needs_accented_title_fallback(title, content):
+            title = _derive_accented_title_from_content(content)
         if not content:
             continue
         dedup_key = " ".join(content.lower().split())
