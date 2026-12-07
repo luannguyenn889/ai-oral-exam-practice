@@ -29,10 +29,10 @@ from typing import Any, Optional
 
 import requests
 from google import genai
-from groq import Groq
 
 from app.config import settings
 from app.services.gemini_client import has_gemini_api_key, run_with_gemini_client
+from app.services.groq_client import run_with_groq_client
 
 _device: Optional[str] = None
 _model_cache: dict[str, Any] = {}
@@ -162,28 +162,31 @@ def transcribe_with_phowhisper(
 
 
 def transcribe_with_groq(media_path: str, api_key: Optional[str] = None) -> str:
-    key = (api_key or settings.groq_api_key or os.environ.get("GROQ_API_KEY", "")).strip()
-    if not key:
-        raise ValueError("Chưa cấu hình GROQ_API_KEY trong file .env.")
     if not media_path or not os.path.exists(media_path):
         raise ValueError(f"Không tìm thấy file âm thanh: {media_path}")
 
-    client = Groq(api_key=key)
     ext = os.path.splitext(media_path)[1] or ".wav"
     safe_filename = f"audio_input{ext}"
 
-    with open(media_path, "rb") as file:
-        transcription = client.audio.transcriptions.create(
-            file=(safe_filename, file.read()),
-            model="whisper-large-v3",
-            language="vi",
-            temperature=0,
-            response_format="verbose_json",
-        )
-    transcript = (transcription.text or "").strip()
-    if not transcript:
-        raise ValueError("Groq API trả về nội dung nhận dạng giọng nói trống.")
-    return transcript
+    def _run(client) -> str:
+        with open(media_path, "rb") as file:
+            transcription = client.audio.transcriptions.create(
+                file=(safe_filename, file.read()),
+                model="whisper-large-v3",
+                language="vi",
+                temperature=0,
+                response_format="verbose_json",
+            )
+        transcript = (transcription.text or "").strip()
+        if not transcript:
+            raise ValueError("Groq API trả về nội dung nhận dạng giọng nói trống.")
+        return transcript
+
+    return run_with_groq_client(
+        _run,
+        explicit_key=api_key,
+        missing_key_message="Chưa cấu hình GROQ_API_KEY / GROQ_API_KEYS trong file .env.",
+    )
 
 
 def transcribe_with_gemini_cloud(

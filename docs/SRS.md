@@ -209,6 +209,9 @@ Hệ thống được định vị là một **ứng dụng Web (Web Application
    - **Câu hỏi phụ đào sâu kiểu Socratic (AI Follow-up Question):** Sinh 1–2 câu hỏi phụ đánh trực tiếp vào các ý sinh viên trả lời còn thiếu/mơ hồ (kế thừa phương pháp *Socratic Mind* [3]).
    - **Sinh câu hỏi & Rubric nháp từ giáo trình RAG:** Tự động khởi tạo bản nháp câu hỏi, đáp án mẫu và Rubric thang 10 ở trạng thái `ai_draft` chờ giảng viên phê duyệt (Human-in-the-loop).
    - **Từ điển thuật ngữ chuyên ngành học phần (Domain Glossary):** Cho phép giảng viên khai báo danh sách thuật ngữ CNTT trọng tâm của môn học để làm ngữ cảnh định hướng cho STT, giảm trực tiếp tỷ lệ lỗi từ `WER`.
+   - **Lộ trình ôn tập cá nhân hóa (Spaced Repetition) & Đánh dấu câu hỏi (Bookmark/Note):** Tự động tổng hợp chủ đề/tiêu chí điểm thấp để đề xuất câu hỏi cần ôn lại theo chu kỳ, kèm đánh dấu câu hỏi khó và ghi chú cá nhân cho sinh viên.
+   - **Giao bài tập ôn luyện có thời hạn & Xuất bộ đề/báo cáo lớp học:** Cho phép giảng viên giao bộ câu hỏi ôn luyện kèm hạn hoàn thành (deadline) cho lớp và xuất bộ đề/báo cáo lỗ hổng kiến thức.
+   - **Kho phiên bản Prompt (Prompt Repository) & Giám sát AI Service nâng cao (AI Observability):** Cho phép quản trị viên quản lý/rollback phiên bản Prompt và theo dõi mức tiêu thụ token, độ trễ xử lý (`processing_ms`), trạng thái từng API Key theo thời gian thực.
 
 #### Hạng mục nằm ngoài phạm vi (Out-of-Scope)
 
@@ -406,6 +409,8 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | 16 | **FR-A-16** | Hỗ trợ vận hành | Phát thông báo hệ thống & Tiếp nhận phản ánh lỗi | Khi quản trị viên truy cập mục Hỗ trợ vận hành, hệ thống SHALL hiển thị cảnh báo lỗi vận hành/sao lưu hoặc yêu cầu hỗ trợ từ người dùng, cho phép phản hồi trực tiếp và biên soạn gửi thông báo hệ thống đến toàn bộ tài khoản đang hoạt động. |
 | 17 | **FR-A-17** | Giám sát & Cấu hình AI | Quản lý đa khóa API AI & Hạn mức sử dụng *(Mở rộng đã tích hợp)* | Khi hệ thống vận hành AI Service với nhiều API Key dự phòng (`GEMINI_API_KEYS`), hệ thống SHALL tự động phân phối xoay vòng (Round-Robin), kích hoạt chuyển khóa dự phòng kèm thời gian nghỉ (Cooldown) khi gặp lỗi quá hạn mức (`429 / RESOURCE_EXHAUSTED`) và hiển thị trạng thái số khóa đang cấu hình trên trang quản trị mà không lộ giá trị khóa. |
 | 18 | **FR-A-18** | Giám sát & An toàn | Xem nhật ký kiểm toán hệ thống (Audit Log) *(Đề xuất mở rộng)* | Khi quản trị viên truy cập mục Nhật ký kiểm toán, hệ thống SHOULD hiển thị lịch sử các thao tác quan trọng (phân quyền, khóa tài khoản, đổi mô hình LLM, đổi phiên bản Prompt, xuất dữ liệu nghiên cứu) kèm người thực hiện và dấu thời gian phục vụ truy vết thực nghiệm. |
+| 19 | **FR-A-19** | Giám sát & Cấu hình AI | Quản lý kho phiên bản Prompt (Prompt Repository) *(Đề xuất mở rộng)* | Khi quản trị viên truy cập mục Quản lý Prompt, hệ thống SHOULD cho phép xem danh sách các phiên bản Prompt chấm điểm và hiệu đính (`prompt_version`), tạo phiên bản mới, kích hoạt làm mặc định hoặc khôi phục (rollback) về phiên bản trước đó và ghi nhận vào Audit Log. |
+| 20 | **FR-A-20** | Giám sát & Cấu hình AI | Giám sát hạn mức Token, Chi phí & Hiệu năng AI (AI Observability) *(Đề xuất mở rộng)* | Khi quản trị viên truy cập bảng điều khiển giám sát AI nâng cao, hệ thống SHOULD thống kê số lượt gọi STT/LLM, lượng token tiêu thụ theo ngày/học phần, độ trễ xử lý trung bình (`processing_ms`) và trạng thái chi tiết từng API Key trong pool xoay vòng (`Active` / `Cooldown` / `Exhausted`). |
 
 #### 2.2.2 Chức năng của Giảng viên (Instructor)
 
@@ -435,6 +440,8 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | 20 | **FR-I-20** | Phân tích sư phạm | Phân tích lỗ hổng kiến thức lớp học *(Mở rộng đã tích hợp)* | Khi giảng viên truy cập trang Phân tích học tập của học phần phụ trách, hệ thống SHALL tổng hợp dữ liệu các phiên luyện tập để hiển thị top câu hỏi có điểm thấp nhất, tiêu chí Rubric đạt thấp, chủ đề yếu, các ý thiếu lặp lại nhiều nhất và sinh nhận định gợi ý giảng dạy. |
 | 21 | **FR-I-21** | Quản lý câu hỏi & học liệu | Sinh câu hỏi vấn đáp & bản nháp Rubric từ giáo trình RAG *(Đề xuất mở rộng)* | Khi giảng viên chọn một chương hoặc chủ đề trong kho giáo trình của học phần và yêu cầu sinh đề, hệ thống SHOULD ứng dụng Hybrid RAG và LLM để khởi tạo bản nháp câu hỏi vấn đáp, đáp án tham chiếu và Rubric thang 10 ở trạng thái `ai_draft` chờ giảng viên kiểm duyệt và phê duyệt. |
 | 22 | **FR-I-22** | Quản lý câu hỏi & học liệu | Quản lý từ điển thuật ngữ chuyên ngành học phần *(Đề xuất mở rộng)* | Khi giảng viên khai báo danh sách thuật ngữ chuyên ngành trọng tâm của học phần (ví dụ: *Normalization, ACID, Deadlock, B-Tree*), hệ thống SHOULD nạp bộ từ điển này làm ngữ cảnh gợi ý cho pipeline STT và bước hiệu đính chính tả AI nhằm giảm tỷ lệ lỗi từ (`WER`). |
+| 23 | **FR-I-23** | Quản lý lớp & Giao bài | Giao bài tập ôn luyện có thời hạn (Practice Assignment) *(Đề xuất mở rộng)* | Khi giảng viên chọn một tập câu hỏi trong học phần phụ trách và thiết lập hạn hoàn thành (`deadline`), hệ thống SHOULD tạo nhiệm vụ ôn luyện cho sinh viên đã ghi danh trong học phần và hiển thị bảng theo dõi tỷ lệ hoàn thành của từng sinh viên. |
+| 24 | **FR-I-24** | Báo cáo & Học liệu | Xuất bộ đề vấn đáp & Báo cáo lỗ hổng kiến thức lớp học *(Đề xuất mở rộng)* | Khi giảng viên yêu cầu kết xuất tài liệu giảng dạy từ học phần phụ trách, hệ thống SHOULD cho phép xuất ngân hàng câu hỏi kèm đáp án tham chiếu/Rubric (Word/PDF/Excel) hoặc xuất báo cáo tổng kết lỗ hổng kiến thức của lớp. |
 
 #### 2.2.3 Chức năng của Sinh viên (Student)
 
@@ -463,6 +470,8 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | 19 | **FR-S-19** | Chấm điểm & Phản hồi AI | Nghe phản hồi AI bằng giọng nói (TTS) & Xem trích dẫn giáo trình *(Mở rộng đã tích hợp)* | Tại màn hình Kết quả đánh giá, hệ thống SHALL cung cấp nút đọc to nhận xét/gợi ý cải thiện bằng giọng nói (TTS) và hiển thị các đoạn trích dẫn giáo trình nguồn (`rag_references`) gắn trực tiếp với từng lỗi sai hoặc ý thiếu để sinh viên ôn lại đúng phần kiến thức gốc. |
 | 20 | **FR-S-20** | Mô phỏng thi thật | Thi thử vấn đáp theo bộ đề nhiều câu hỏi *(Đề xuất mở rộng)* | Khi sinh viên chọn chế độ "Thi thử mô phỏng (Mock Exam)" của một học phần, hệ thống SHOULD rút ngẫu nhiên bộ 2–3 câu hỏi liên tiếp, tắt hoàn toàn Hộp gợi ý, giới hạn tổng thời gian làm bài và tổng hợp bảng điểm chung của cả ca thi sau khi hoàn tất. |
 | 21 | **FR-S-21** | Tương tác Socratic | Trả lời câu hỏi phụ đào sâu (Socratic Follow-up) *(Đề xuất mở rộng)* | Sau khi AI hoàn tất chấm câu trả lời chính và phát hiện các ý còn thiếu hoặc giải thích chưa rõ, hệ thống SHOULD cho phép sinh viên chọn "Trả lời câu hỏi phụ" do AI tự sinh theo phương pháp Socratic để rèn phản xạ trước câu hỏi vấn đáp mở rộng của giảng viên. |
+| 22 | **FR-S-22** | Lịch sử & Tiến bộ | Lộ trình ôn tập cá nhân hóa & Nhắc ôn tập ngắt quãng *(Đề xuất mở rộng)* | Dựa trên lịch sử điểm số theo từng chủ đề và tiêu chí Rubric của sinh viên, hệ thống SHOULD hiển thị biểu đồ năng lực theo chủ đề và đề xuất danh sách câu hỏi có điểm yếu cần ôn lại theo chu kỳ lặp lại ngắt quãng (Spaced Repetition). |
+| 23 | **FR-S-23** | Luyện tập & Hỗ trợ | Đánh dấu câu hỏi khó (Bookmark) & Ghi chú cá nhân *(Đề xuất mở rộng)* | Khi sinh viên xem câu hỏi hoặc kết quả phiên luyện tập, hệ thống SHOULD cho phép gắn cờ đánh dấu "Cần ôn lại" và lưu ghi chú cá nhân riêng tư gắn với câu hỏi đó để tra cứu nhanh ở các lần ôn tiếp theo. |
 
 ### 2.3 Business Rules
 
@@ -490,6 +499,8 @@ Hệ thống phân định cấu trúc người dùng thành **03 tác nhân con
 | **BR-18** | Hộp gợi ý ôn tập (Hint Box) chỉ cung cấp từ khóa hoặc dàn ý gợi mở, không tiết lộ nguyên văn đáp án mẫu; khi sinh viên bật chế độ "Thi thử mô phỏng (Mock Exam)", Hộp gợi ý bị khóa hoàn toàn. | Quy trình |
 | **BR-19** | Mọi câu hỏi và Rubric được AI khởi tạo tự động từ kho giáo trình RAG hoặc tệp nhập hàng loạt phải mang trạng thái bản nháp (`ai_draft`) và chỉ hiển thị cho sinh viên sau khi giảng viên kiểm duyệt, hiệu đính và phê duyệt chính thức (Human-in-the-loop). | Ràng buộc |
 | **BR-20** | Cơ chế đa khóa API AI (Round-Robin + Cooldown) phải tự động cô lập tạm thời khóa gặp lỗi hạn mức (`429 / RESOURCE_EXHAUSTED`) hoặc lỗi xác thực và chuyển sang khóa dự phòng để không làm gián đoạn phiên luyện tập của sinh viên. | Quy trình |
+| **BR-21** | Các phiên bản Prompt chấm điểm và hiệu đính (`prompt_version`) đã từng được dùng trong một lượt chạy `LuotDanhGiaAI` hoặc `LuotChuyenDoiSTT` là bất biến; mọi thay đổi cấu hình Prompt đều tạo phiên bản mới và ghi nhận vào Audit Log để bảo toàn tính tái lập thực nghiệm. | Quy trình |
+| **BR-22** | Ghi chú ôn tập cá nhân và danh sách câu hỏi đánh dấu (Bookmark) của sinh viên là dữ liệu riêng tư tuyệt đối, chỉ chủ sở hữu được xem/chỉnh sửa và không đưa vào dữ liệu xuất nghiên cứu NCKH. | Bảo mật |
 
 ### 2.4 Biểu đồ Use Case tổng quan
 
@@ -573,6 +584,8 @@ flowchart LR
     A11["UC_A_11: Kiểm tra trạng thái AI Service"]
     A12["UC_A_12: Cấu hình LLM & Prompt mặc định"]
     A17["UC_A_17: Quản lý đa khóa API AI & Hạn mức"]
+    A19["UC_A_19: Quản lý kho phiên bản Prompt"]
+    A20["UC_A_20: Giám sát Token, Chi phí & Hiệu năng AI"]
 
     A_RPT["Báo cáo & Hỗ trợ vận hành"]
     A13["UC_A_13: Xem thống kê tổng quan"]
@@ -602,9 +615,13 @@ flowchart LR
   A11 --> A_AI
   A12 --> A_AI
   A17 --> A_AI
+  A19 --> A_AI
+  A20 --> A_AI
   A11 --- AI
   A12 --- AI
   A17 --- AI
+  A19 --- AI
+  A20 --- AI
 
   A13 --> A_RPT
   A14 -.->|"extend"| A13
@@ -649,6 +666,8 @@ flowchart LR
     S14["UC_S_14: Xem danh sách lịch sử luyện tập"]
     S15["UC_S_15: Xem lại chi tiết phiên cũ"]
     S16["UC_S_16: So sánh tiến bộ & Luyện lại"]
+    S22["UC_S_22: Lộ trình ôn tập & Spaced Repetition"]
+    S23["UC_S_23: Đánh dấu câu hỏi & Ghi chú cá nhân"]
   end
 
   Student --- S01
@@ -659,6 +678,8 @@ flowchart LR
   Student --- S20
   Student --- S11
   Student --- S14
+  Student --- S22
+  Student --- S23
 
   S05 -.->|"extend"| S04
   S06 -.->|"include"| S07
@@ -698,6 +719,7 @@ flowchart LR
     I03["UC_I_03: Chỉnh sửa học phần"]
     I04["UC_I_04: Đóng/Ẩn học phần"]
     I05["UC_I_05: Quản lý sinh viên ghi danh"]
+    I23["UC_I_23: Giao bài tập ôn luyện có thời hạn"]
 
     I_QST["Quản lý câu hỏi & Học liệu"]
     I06["UC_I_06: Tạo câu hỏi & Đáp án mẫu"]
@@ -721,6 +743,7 @@ flowchart LR
     I17["UC_I_17: Xem thống kê đối soát MAE"]
     I18["UC_I_18: Chạy đánh giá lại theo Prompt/Model mới"]
     I20["UC_I_20: Phân tích lỗ hổng kiến thức lớp học"]
+    I24["UC_I_24: Xuất bộ đề & Báo cáo lớp học"]
   end
 
   Instructor --- I01
@@ -733,6 +756,7 @@ flowchart LR
   I03 --> I_CRS
   I04 --> I_CRS
   I05 --> I_CRS
+  I23 --> I_CRS
 
   I06 --> I_QST
   I07 --> I_QST
@@ -753,6 +777,7 @@ flowchart LR
   I17 --> I_REV
   I18 -.->|"extend"| I17
   I20 --> I_REV
+  I24 --> I_REV
 
   I09 --- AI
   I10 --- AI
@@ -1942,6 +1967,28 @@ flowchart TD
 | **Luồng thay thế / Luồng lỗi** | **1a. Câu trả lời chính đã đạt điểm tuyệt đối ở mọi tiêu chí:** AI gợi ý câu hỏi mở rộng ứng dụng thực tế hoặc thông báo sinh viên đã nắm vững kiến thức. |
 | **Hậu điều kiện** | Bản ghi `CauHoiPhuSocratic` được lưu kèm phiên luyện tập giúp rèn luyện tư duy phản biện trước câu hỏi xoáy. |
 
+#### UC_S_22 – Lộ trình ôn tập cá nhân hóa và Nhắc ôn tập ngắt quãng *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_S_22 – Lộ trình ôn tập cá nhân hóa và Nhắc ôn tập ngắt quãng |
+| **Tác nhân chính** | Sinh viên |
+| **Tiền điều kiện** | 1. Sinh viên đã đăng nhập và có tối thiểu 01 phiên luyện tập hoàn tất. |
+| **Luồng sự kiện chính** | 1. Sinh viên truy cập mục "Lộ trình ôn tập" trên Bảng điều khiển.<br/>2. Hệ thống tổng hợp điểm lịch sử theo từng chủ đề và tiêu chí Rubric để hiển thị biểu đồ năng lực hiện tại.<br/>3. Hệ thống tính toán và gợi ý danh sách câu hỏi ưu tiên ôn lại theo chu kỳ lặp lại ngắt quãng (ưu tiên các câu có điểm < 7.0 hoặc lâu chưa luyện lại).<br/>4. Sinh viên chọn câu hỏi từ danh sách đề xuất để bắt đầu phiên luyện tập mới (UC_S_06). |
+| **Luồng thay thế / Luồng lỗi** | **1a. Sinh viên chưa có phiên luyện tập nào:** Hệ thống hiển thị thông báo hướng dẫn làm bài đầu tiên để khởi tạo lộ trình cá nhân hóa. |
+| **Hậu điều kiện** | Sinh viên nắm rõ vùng kiến thức yếu và được dẫn hướng ôn tập có hệ thống. |
+
+#### UC_S_23 – Đánh dấu câu hỏi khó (Bookmark) và Ghi chú cá nhân *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_S_23 – Đánh dấu câu hỏi khó (Bookmark) và Ghi chú cá nhân |
+| **Tác nhân chính** | Sinh viên |
+| **Tiền điều kiện** | 1. Sinh viên đã đăng nhập và đang xem ngân hàng câu hỏi hoặc kết quả phiên luyện tập. |
+| **Luồng sự kiện chính** | 1. Sinh viên nhấn biểu tượng đánh dấu ("Cần ôn lại") hoặc mở khung Ghi chú cá nhân trên câu hỏi.<br/>2. Sinh viên nhập nội dung ghi chú tóm tắt ý cần nhớ và nhấn lưu.<br/>3. Hệ thống lưu bản ghi riêng tư gắn với `(student_id, question_id)`.<br/>4. Ở màn hình Ngân hàng câu hỏi và Lịch sử, sinh viên có thể bật bộ lọc "Câu hỏi đã đánh dấu" để ôn tập nhanh. |
+| **Luồng thay thế / Luồng lỗi** | **2a. Sinh viên bỏ đánh dấu hoặc xóa ghi chú:** Hệ thống cập nhật trạng thái ngay lập tức. |
+| **Hậu điều kiện** | Danh sách câu hỏi trọng tâm và ghi chú cá nhân của sinh viên được lưu trữ riêng tư và đồng bộ. |
+
 ---
 
 ### 3.2 Đặc tả chi tiết các Use Case cho tác nhân Giảng viên (Instructor)
@@ -2188,6 +2235,28 @@ flowchart TD
 | **Luồng thay thế / Luồng lỗi** | **2a. Thuật ngữ bị trùng lặp trong cùng học phần:** Hệ thống cảnh báo và yêu cầu cập nhật mục hiện có. |
 | **Hậu điều kiện** | Bộ từ điển thuật ngữ giúp nâng cao độ chính xác nhận dạng tiếng nói chuyên ngành CNTT và giảm WER. |
 
+#### UC_I_23 – Giao bài tập ôn luyện có thời hạn (Practice Assignment) *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_I_23 – Giao bài tập ôn luyện có thời hạn (Practice Assignment) |
+| **Tác nhân chính** | Giảng viên |
+| **Tiền điều kiện** | 1. Giảng viên đã đăng nhập, có học phần phụ trách chứa câu hỏi đang mở và có sinh viên ghi danh. |
+| **Luồng sự kiện chính** | 1. Giảng viên chọn mục "Giao bài ôn luyện" trong học phần phụ trách.<br/>2. Giảng viên nhập tiêu đề nhiệm vụ, chọn danh sách câu hỏi, thiết lập số lần làm tối thiểu và hạn hoàn thành (`deadline`).<br/>3. Hệ thống lưu nhiệm vụ và hiển thị thông báo trên bảng điều khiển của sinh viên thuộc học phần.<br/>4. Giảng viên theo dõi bảng tiến độ gồm danh sách sinh viên đã hoàn thành, đang thực hiện hoặc chưa làm. |
+| **Luồng thay thế / Luồng lỗi** | **2a. Thời hạn không hợp lệ (nhỏ hơn thời điểm hiện tại) hoặc chưa chọn câu hỏi:** Hệ thống báo lỗi và yêu cầu điều chỉnh. |
+| **Hậu điều kiện** | Nhiệm vụ ôn luyện được giao tới đúng lớp học phần và hỗ trợ giảng viên giám sát mức độ chuyên cần. |
+
+#### UC_I_24 – Xuất bộ đề vấn đáp và Báo cáo lỗ hổng kiến thức lớp học *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_I_24 – Xuất bộ đề vấn đáp và Báo cáo lỗ hổng kiến thức lớp học |
+| **Tác nhân chính** | Giảng viên |
+| **Tiền điều kiện** | 1. Giảng viên đã đăng nhập và chọn học phần phụ trách. |
+| **Luồng sự kiện chính** | 1. Giảng viên chọn "Xuất bộ đề" tại Ngân hàng câu hỏi hoặc "Xuất báo cáo lớp" tại màn hình Phân tích lỗ hổng kiến thức.<br/>2. Giảng viên chọn định dạng kết xuất (Word / PDF / Excel) và tùy chọn kèm/ẩn Đáp án tham chiếu & Rubric.<br/>3. Hệ thống tổng hợp dữ liệu đúng theo quyền học phần phụ trách và trả về tệp tải xuống cho giảng viên. |
+| **Luồng thay thế / Luồng lỗi** | **2a. Học phần chưa có câu hỏi hoặc chưa có dữ liệu luyện tập:** Hệ thống thông báo không có dữ liệu để kết xuất. |
+| **Hậu điều kiện** | Giảng viên có tài liệu chuẩn hóa phục vụ tổ chức thi vấn đáp thực tế hoặc giảng dạy bổ trợ trên lớp. |
+
 ---
 
 ### 3.3 Đặc tả chi tiết các Use Case cho tác nhân Quản trị viên (Admin)
@@ -2389,6 +2458,28 @@ flowchart TD
 | **Luồng sự kiện chính** | 1. Quản trị viên truy cập mục "Nhật ký kiểm toán (Audit Log)".<br/>2. Hệ thống hiển thị danh sách bản ghi `NhatKyKiemToan` sắp xếp mới nhất trước gồm: Thời điểm, Tài khoản thực hiện, Loại hành động (Phân quyền, Khóa/Mở khóa, Đổi LLM Model, Đổi Prompt Version, Xuất dữ liệu NCKH) và Chi tiết thay đổi.<br/>3. Quản trị viên có thể lọc theo khoảng thời gian, loại hành động hoặc tài khoản thực hiện. |
 | **Luồng thay thế / Luồng lỗi** | **2a. Không có bản ghi khớp bộ lọc:** Hệ thống hiển thị *"Không có nhật ký nào trong khoảng thời gian đã chọn"*. |
 | **Hậu điều kiện** | Mọi tác động quản trị và thay đổi cấu hình thực nghiệm đều được truy vết minh bạch. |
+
+#### UC_A_19 – Quản lý kho phiên bản Prompt (Prompt Repository) *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_A_19 – Quản lý kho phiên bản Prompt (Prompt Repository) |
+| **Tác nhân chính** | Quản trị viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Quản trị viên đã đăng nhập và AI Service đang hoạt động. |
+| **Luồng sự kiện chính** | 1. Quản trị viên mở mục "Kho phiên bản Prompt" trên giao diện quản trị.<br/>2. Hệ thống hiển thị danh sách `prompt_version` hiện có cho từng tác vụ (Chấm điểm Rubric, Hiệu đính thuật ngữ STT, Sinh gợi ý), trạng thái mặc định và mô tả thay đổi.<br/>3. Quản trị viên tạo phiên bản Prompt mới (không ghi đè bản cũ theo BR-21) hoặc chọn kích hoạt/khôi phục (rollback) một phiên bản đã lưu làm mặc định.<br/>4. Hệ thống cập nhật cấu hình sang AI Service và ghi nhận thao tác vào Audit Log. |
+| **Luồng thay thế / Luồng lỗi** | **3a. Cú pháp biến placeholder trong Prompt thiếu trường bắt buộc:** Hệ thống cảnh báo và không cho phép kích hoạt. |
+| **Hậu điều kiện** | Cấu hình Prompt được quản lý tập trung, dễ dàng đối chứng thực nghiệm và khôi phục an toàn khi cần. |
+
+#### UC_A_20 – Giám sát hạn mức Token, Chi phí và Hiệu năng AI (AI Observability) *(Đề xuất mở rộng)*
+
+| Thuộc tính | Nội dung |
+|---|---|
+| **Tên Use Case** | UC_A_20 – Giám sát hạn mức Token, Chi phí và Hiệu năng AI (AI Observability) |
+| **Tác nhân chính** | Quản trị viên (phối hợp tác nhân phụ: Dịch vụ AI) |
+| **Tiền điều kiện** | 1. Quản trị viên đã đăng nhập vào trang quản trị hệ thống. |
+| **Luồng sự kiện chính** | 1. Quản trị viên truy cập mục "Giám sát hiệu năng & Hạn mức AI".<br/>2. Hệ thống tổng hợp dữ liệu từ nhật ký các lượt chạy STT/LLM để hiển thị: tổng số lượt gọi, lượng token tiêu thụ theo ngày/học phần, độ trễ xử lý trung bình (`processing_ms`) và tỷ lệ lỗi.<br/>3. Hệ thống hiển thị trạng thái từng khóa trong pool `GEMINI_API_KEYS` (đang hoạt động, đang cooldown hay hết hạn mức) dưới dạng ẩn giá trị khóa. |
+| **Luồng thay thế / Luồng lỗi** | **2a. AI Service tạm thời không phản hồi:** Hệ thống vẫn hiển thị dữ liệu lịch sử đã lưu tại Backend kèm cảnh báo mất kết nối AI Service. |
+| **Hậu điều kiện** | Quản trị viên chủ động kiểm soát kinh phí API AI, phát hiện sớm tắc nghẽn hiệu năng và điều phối tài nguyên trong đợt Pilot Test. |
 
 ---
 

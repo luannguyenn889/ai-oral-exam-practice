@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_api_keys: str = ""
     groq_api_key: str = ""
+    groq_api_keys: str = ""
 
     default_stt_provider: str = "groq"
     default_llm_model: str = "gemini-3.5-flash-lite"

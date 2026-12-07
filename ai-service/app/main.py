@@ -24,6 +24,7 @@ from app.config import AVAILABLE_LLM_MODELS, persist_default_llm_model, settings
 from app.routers import evaluations, question_import, rag, transcriptions
 from app.services import rag_service
 from app.services.gemini_client import get_gemini_api_keys, has_gemini_api_key
+from app.services.groq_client import get_groq_api_keys, has_groq_api_key
 from app.services.rag.document_storage import get_document_storage
 
 
@@ -134,5 +135,6 @@ def health() -> dict[str, Any]:
         "r2_documents_configured": settings.is_r2_configured,
         "gemini_key_configured": has_gemini_api_key(),
         "gemini_keys_count": len(get_gemini_api_keys()),
-        "groq_key_configured": bool(settings.groq_api_key.strip()),
+        "groq_key_configured": has_groq_api_key(),
+        "groq_keys_count": len(get_groq_api_keys()),
     }
