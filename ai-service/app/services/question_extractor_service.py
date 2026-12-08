@@ -64,16 +64,39 @@ def extract_questions_from_file(
 ) -> QuestionExtractResponse:
     """Hàm điều phối phân tích file Word/Excel và trả về bảng Preview có kiểm duyệt tính hợp lệ."""
     lower_fn = file_name.lower()
-    if lower_fn.endswith((".xlsx", ".xls")):
+    if lower_fn.endswith(".xls"):
+        raise ValueError(
+            "Định dạng Excel cũ (.xls) không được hỗ trợ. Vui lòng mở file bằng Excel và lưu lại dưới dạng .xlsx rồi tải lên."
+        )
+    if lower_fn.endswith(".xlsx"):
         questions = _parse_excel(file_bytes)
     else:
         questions = _parse_word_document(file_bytes, file_name, course_id=course_id)
 
     existing_codes = {q.code.strip().upper() for q in questions if q.code}
+    parent_by_code: dict[str, str] = {}
+    for q in questions:
+        code_upper = q.code.strip().upper()
+        if code_upper and q.parent_code:
+            parent_by_code.setdefault(code_upper, q.parent_code.strip().upper())
+
+    def _has_parent_cycle(start_code: str) -> bool:
+        visited: set[str] = {start_code}
+        curr = parent_by_code.get(start_code)
+        while curr:
+            if curr == start_code:
+                return True
+            if curr in visited:
+                return False
+            visited.add(curr)
+            curr = parent_by_code.get(curr)
+        return False
+
     valid_count = 0
     error_count = 0
     warning_count = 0
 
+    seen_codes: set[str] = set()
     seen_contents: dict[str, str] = {}
     leaked_header_re = re.compile(
         r"(?:tiêu\s*chí\s*chấm\s*điểm|thang\s*điểm|biểu\s*điểm|đáp\s*án\s*tham\s*chiếu|hướng\s*dẫn\s*chấm)",
@@ -81,8 +104,15 @@ def extract_questions_from_file(
     )
 
     for q in questions:
-        q.errors = []
-        q.warnings = []
+        q.errors = list(q.errors or [])
+        q.warnings = list(q.warnings or [])
+
+        code_clean = q.code.strip().upper()
+        if code_clean:
+            if code_clean in seen_codes:
+                q.warnings.append(f"Mã câu hỏi '{q.code}' bị trùng lặp trong file")
+            else:
+                seen_codes.add(code_clean)
 
         content_clean = q.content.strip()
         if not content_clean:
@@ -104,10 +134,12 @@ def extract_questions_from_file(
 
         if q.parent_code:
             parent_clean = q.parent_code.strip().upper()
-            if parent_clean == q.code.strip().upper():
+            if parent_clean == code_clean:
                 q.errors.append("Câu hỏi cha không được trùng với chính câu hỏi này")
             elif parent_clean not in existing_codes:
                 q.warnings.append(f"Không tìm thấy câu hỏi cha mang mã '{q.parent_code}' trong file")
+            elif code_clean and _has_parent_cycle(code_clean):
+                q.errors.append(f"Phát hiện vòng lặp liên kết câu hỏi cha - con tại mã '{q.code}'")
 
         total_sc = round(sum(c.max_score for c in q.criteria), 1)
         q.total_score = total_sc

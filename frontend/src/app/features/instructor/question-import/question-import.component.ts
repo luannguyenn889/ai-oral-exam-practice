@@ -67,6 +67,9 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
   // Toggle thu gọn / mở rộng thẻ câu hỏi
   collapsedCards = new Set<string>();
 
+  // Lưu các cảnh báo nguồn từ server (bước parse) để không bị xóa khi re-validate trên client
+  private parserWarningsByTempId = new Map<string, string[]>();
+
   get filteredQuestions(): ExtractedQuestion[] {
     if (this.filterMode === 'issues') {
       return this.questions.filter((q) => q.status === 'error' || q.status === 'warning');
@@ -217,12 +220,40 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
 
   handleFileSelected(file: File): void {
     const name = file.name.toLowerCase();
-    if (!name.endsWith('.xlsx') && !name.endsWith('.xls') && !name.endsWith('.docx') && !name.endsWith('.txt')) {
+    if (name.endsWith('.xls')) {
+      this.toastService.warning(
+        'Định dạng Excel cũ (.xls) không được hỗ trợ. Vui lòng mở bằng Excel và lưu lại dưới dạng .xlsx.',
+      );
+      return;
+    }
+    if (!name.endsWith('.xlsx') && !name.endsWith('.docx') && !name.endsWith('.txt')) {
       this.toastService.warning('Chỉ hỗ trợ file Excel (.xlsx), Word (.docx) hoặc Text (.txt).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      this.toastService.warning('Dung lượng file vượt quá giới hạn tối đa 10 MB.');
       return;
     }
     this.selectedFile = file;
     this.startAnalysis();
+  }
+
+  private captureParserWarnings(questions: ExtractedQuestion[]): void {
+    this.parserWarningsByTempId.clear();
+    const clientComputedPrefixes = [
+      'Chưa tìm thấy câu hỏi cha',
+      'Không tìm thấy câu hỏi cha',
+      'Tổng điểm Rubric là',
+      'Mã câu hỏi ',
+    ];
+    for (const q of questions) {
+      const kept = (q.warnings || []).filter(
+        (w) => !clientComputedPrefixes.some((prefix) => w.startsWith(prefix)),
+      );
+      if (kept.length > 0) {
+        this.parserWarningsByTempId.set(q.tempId, kept);
+      }
+    }
   }
 
   startAnalysis(): void {
@@ -244,6 +275,7 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
             description: cleanHtmlToPlainText(c.description),
           })),
         }));
+        this.captureParserWarnings(this.questions);
         this.validateAllQuestions();
         this.saveDraftNow();
         this.toastService.success(
@@ -260,10 +292,20 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
 
   validateAllQuestions(): void {
     const codes = new Set(this.questions.map((q) => q.code.trim().toUpperCase()).filter(Boolean));
+    const seenCodes = new Set<string>();
 
     for (const q of this.questions) {
       q.errors = [];
-      q.warnings = [];
+      q.warnings = [...(this.parserWarningsByTempId.get(q.tempId) || [])];
+
+      const codeClean = q.code.trim().toUpperCase();
+      if (codeClean) {
+        if (seenCodes.has(codeClean)) {
+          q.warnings.push(`Mã câu hỏi '${q.code}' bị trùng lặp trong danh sách`);
+        } else {
+          seenCodes.add(codeClean);
+        }
+      }
 
       // Kiểm tra nội dung & đáp án
       if (!q.content.trim()) {
@@ -276,7 +318,7 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
       // Kiểm tra liên kết câu hỏi cha / con
       if (q.parentCode) {
         const pClean = q.parentCode.trim().toUpperCase();
-        if (pClean === q.code.trim().toUpperCase()) {
+        if (pClean === codeClean) {
           q.errors.push('Mã câu hỏi cha không được trùng với mã của chính câu này');
         } else if (!codes.has(pClean)) {
           q.warnings.push(`Chưa tìm thấy câu hỏi cha mang mã '${q.parentCode}'`);
@@ -369,6 +411,7 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
     };
     this.lastAutoSavedAt = this.pendingDraftTime;
     this.pendingDraft = null;
+    this.captureParserWarnings(this.questions);
     this.validateAllQuestions();
     this.toastService.success(
       `Đã khôi phục phiên nhập hàng loạt (${this.questions.length} câu hỏi).`,

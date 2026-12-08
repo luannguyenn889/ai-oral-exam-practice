@@ -13,6 +13,8 @@ from app.services.rag.question_generator import generate_questions_from_rag
 
 router = APIRouter(prefix="/ai/questions", tags=["Question Batch Extraction"])
 
+MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
 
 @router.post(
     "/extract-document",
@@ -28,15 +30,25 @@ async def extract_questions_from_document(
         raise HTTPException(status_code=400, detail="Tên file không hợp lệ.")
 
     lower_name = file.filename.lower()
-    if not (lower_name.endswith(".xlsx") or lower_name.endswith(".xls") or lower_name.endswith(".docx") or lower_name.endswith(".txt")):
+    if lower_name.endswith(".xls"):
         raise HTTPException(
             status_code=400,
-            detail="Hệ thống chỉ hỗ trợ định dạng Excel (.xlsx, .xls) hoặc Word (.docx) hoặc Text (.txt).",
+            detail="Định dạng Excel cũ (.xls) không được hỗ trợ. Vui lòng mở bằng Excel và lưu lại dưới dạng .xlsx rồi tải lên.",
+        )
+    if not (lower_name.endswith(".xlsx") or lower_name.endswith(".docx") or lower_name.endswith(".txt")):
+        raise HTTPException(
+            status_code=400,
+            detail="Hệ thống chỉ hỗ trợ định dạng Excel (.xlsx), Word (.docx) hoặc Text (.txt).",
         )
 
     file_bytes = await file.read()
     if len(file_bytes) == 0:
         raise HTTPException(status_code=400, detail="File tải lên rỗng.")
+    if len(file_bytes) > MAX_DOCUMENT_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail="Dung lượng file vượt quá giới hạn tối đa 10 MB.",
+        )
 
     try:
         return question_extractor_service.extract_questions_from_file(

@@ -458,6 +458,129 @@ def test_two_part_exam_with_answer_key_at_end() -> None:
     assert abs(q2.total_score - 10.0) < 0.05
 
 
+def test_excel_multi_sheet_and_skip_guide_sheet() -> None:
+    """Đọc đầy đủ nhiều sheet câu hỏi, bỏ qua sheet Hướng dẫn và lấy tên sheet làm chủ đề mặc định."""
+    wb = openpyxl.Workbook()
+    ws_guide = wb.active
+    ws_guide.title = "Hướng dẫn"
+    ws_guide.append(["HƯỚNG DẪN NHẬP NGÂN HÀNG CÂU HỎI"])
+    ws_guide.append(["Vui lòng điền theo mẫu ở các sheet bên cạnh."])
+
+    ws_ch1 = wb.create_sheet(title="Chương 1 - Tổng quan")
+    ws_ch1.append(["Mã câu (*)", "Nội dung phát vấn (*)", "Đáp án tham chiếu (*)", "Ý chính / Tiêu chí Rubric"])
+    ws_ch1.append(["Q1", "Công nghệ phần mềm là gì?", "Ngành kỹ thuật phát triển phần mềm có hệ thống.", "Định nghĩa (5đ); Mục tiêu (5đ)"])
+
+    ws_ch2 = wb.create_sheet(title="Chương 2 - Thiết kế")
+    ws_ch2.append(["Mã câu (*)", "Chương / Chủ đề", "Nội dung phát vấn (*)", "Đáp án tham chiếu (*)", "Ý chính / Tiêu chí Rubric"])
+    ws_ch2.append(["Q2", "SOLID", "Trình bày nguyên lý SRP?", "Mỗi lớp chỉ có một lý do để thay đổi.", "Khái niệm (5đ); Ví dụ (5đ)"])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "multi_sheet.xlsx")
+    assert res.total_detected == 2
+    assert res.error_count == 0
+    assert res.questions[0].code == "Q1"
+    assert res.questions[0].topic == "Chương 1 - Tổng quan"
+    assert res.questions[1].code == "Q2"
+    assert res.questions[1].topic == "SOLID"
+
+
+def test_excel_deep_header_and_column_disambiguation() -> None:
+    """Dòng tiêu đề nằm sâu (dòng 7) và cột 'Mã câu hỏi cha' đứng trước 'Mã câu' không bị ánh xạ nhầm."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["TRƯỜNG ĐẠI HỌC BÁCH KHOA"])
+    ws.append(["NGÂN HÀNG CÂU HỎI THI VẤN ĐÁP — MÃ HỌC PHẦN IT2030"])
+    ws.append(["Ghi chú: Không xóa cột mã câu hỏi và đáp án"])
+    ws.append([])
+    ws.append([])
+    ws.append([])
+    ws.append([
+        "Mã câu hỏi cha (nếu có)",
+        "Mã câu (*)",
+        "Nội dung phát vấn (*)",
+        "Đáp án tham chiếu (*)",
+        "Ý chính / Tiêu chí Rubric",
+    ])
+    ws.append(["", "Q1", "REST là gì?", "Kiến trúc phi trạng thái.", "Khái niệm (5đ); Đặc điểm (5đ)"])
+    ws.append(["Q1", "Q1.1", "Idempotent trong REST nghĩa là gì?", "Gọi nhiều lần cho kết quả như một lần.", "Định nghĩa (5đ); Ví dụ PUT/DELETE (5đ)"])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "deep_header.xlsx")
+    assert res.total_detected == 2
+    assert res.error_count == 0
+    assert res.questions[0].code == "Q1"
+    assert res.questions[0].parent_code is None
+    assert res.questions[1].code == "Q1.1"
+    assert res.questions[1].parent_code == "Q1"
+    assert res.questions[1].is_followup is True
+
+
+def test_excel_missing_content_column_and_invalid_files() -> None:
+    """File thiếu cột nội dung, file .xls cũ và file .xlsx hỏng phải báo ValueError rõ ràng."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Mã câu", "Chủ đề", "Độ khó"])
+    ws.append(["Q1", "OOP", "easy"])
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    with pytest.raises(ValueError, match="Không tìm thấy cột nội dung câu hỏi"):
+        extract_questions_from_file(buf.getvalue(), "missing_content.xlsx")
+
+    with pytest.raises(ValueError, match=r"\.xls"):
+        extract_questions_from_file(b"dummy-xls-bytes", "legacy.xls")
+
+    with pytest.raises(ValueError, match="Không thể đọc file Excel"):
+        extract_questions_from_file(b"not-a-valid-xlsx", "broken.xlsx")
+
+
+def test_excel_auto_generated_warnings_and_time_units() -> None:
+    """Tự bù đáp án/Rubric phải gắn cờ AI + cảnh báo rõ dòng, và parse chuẩn các đơn vị thời lượng."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Mã câu", "Nội dung câu hỏi", "Đáp án mẫu", "Tiêu chí", "Độ khó", "Thời lượng"])
+    ws.append(["Q1", "Trình bày quy trình Scrum?", "", "", "tùy chỉnh", "15 phút"])
+    ws.append(["Q2", "HTTP là gì?", "Giao thức truyền siêu văn bản.", "Khái niệm (5đ); Phương thức (5đ)", "easy", "2:30"])
+    ws.append(["Q3", "DNS là gì?", "Hệ thống phân giải tên miền.", "Khái niệm (5đ); Cơ chế (5đ)", "medium", "90 giây"])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "warnings_time.xlsx")
+    assert res.total_detected == 3
+    q1, q2, q3 = res.questions
+    assert q1.ai_generated_answer is True
+    assert q1.ai_generated_rubric is True
+    assert q1.status == "warning"
+    assert any("Thiếu tiêu chí Rubric" in w and "dòng 2" in w for w in q1.warnings)
+    assert any("Thiếu đáp án tham chiếu" in w and "dòng 2" in w for w in q1.warnings)
+    assert any("Độ khó" in w for w in q1.warnings)
+    assert q1.time_limit_seconds == 900
+    assert q2.time_limit_seconds == 150
+    assert q3.time_limit_seconds == 90
+
+
+def test_excel_duplicate_codes_and_parent_cycle() -> None:
+    """Phát hiện mã câu hỏi trùng lặp (warning) và vòng lặp cha - con (error)."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Mã câu", "Nội dung câu hỏi", "Đáp án mẫu", "Tiêu chí", "Mã câu hỏi cha"])
+    ws.append(["Q1", "Câu hỏi 1 là gì?", "Đáp án 1.", "Ý 1 (10đ)", ""])
+    ws.append(["Q1", "Câu hỏi 2 là gì?", "Đáp án 2.", "Ý 2 (10đ)", ""])
+    ws.append(["A", "Câu hỏi A là gì?", "Đáp án A.", "Ý A (10đ)", "B"])
+    ws.append(["B", "Câu hỏi B là gì?", "Đáp án B.", "Ý B (10đ)", "A"])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    res = extract_questions_from_file(buf.getvalue(), "dup_and_cycle.xlsx")
+    assert res.total_detected == 4
+    assert any("bị trùng lặp" in w for w in res.questions[1].warnings)
+    assert any("vòng lặp" in e for e in res.questions[2].errors)
+    assert any("vòng lặp" in e for e in res.questions[3].errors)
+    assert res.error_count == 2
+
+
 if __name__ == "__main__":
     test_phan3_freeform_with_rubric_and_table()
     test_word_auto_numbered_hierarchical_rubric()
@@ -477,4 +600,9 @@ if __name__ == "__main__":
     test_multi_subject_no_it_hardcoding()
     test_english_freeform_academic_questions()
     test_two_part_exam_with_answer_key_at_end()
+    test_excel_multi_sheet_and_skip_guide_sheet()
+    test_excel_deep_header_and_column_disambiguation()
+    test_excel_missing_content_column_and_invalid_files()
+    test_excel_auto_generated_warnings_and_time_units()
+    test_excel_duplicate_codes_and_parent_cycle()
     print(">>> ALL REGRESSION TEST SUITES PASSED! <<<")
