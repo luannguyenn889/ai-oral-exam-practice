@@ -16,6 +16,7 @@ from app.schemas.rag_schema import (
     RagStatusResponse,
 )
 from app.schemas.stt_schema import TranscriptionRequest, TranscriptionResponse
+from app.schemas.tts_schema import TtsSynthesizeRequest, TtsVoiceOption, TtsVoicesResponse
 
 __all__ = [
     "RagIndexRequest",
@@ -33,5 +34,8 @@ __all__ = [
     "RagReference",
     "EvaluationMetadata",
     "EvaluationResponse",
+    "TtsSynthesizeRequest",
+    "TtsVoiceOption",
+    "TtsVoicesResponse",
 ]
 

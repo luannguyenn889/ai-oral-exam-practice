@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.config import AVAILABLE_LLM_MODELS, persist_default_llm_model, settings
-from app.routers import evaluations, question_import, rag, transcriptions
+from app.routers import evaluations, question_import, rag, transcriptions, tts
 from app.services import rag_service
 from app.services.gemini_client import get_gemini_api_keys, has_gemini_api_key
 from app.services.groq_client import get_groq_api_keys, has_groq_api_key
@@ -33,6 +33,7 @@ async def lifespan(_app: FastAPI):
     settings.resolved_documents_dir.mkdir(parents=True, exist_ok=True)
     settings.resolved_documents_cache_dir.mkdir(parents=True, exist_ok=True)
     settings.resolved_chroma_db_dir.mkdir(parents=True, exist_ok=True)
+    settings.resolved_tts_cache_dir.mkdir(parents=True, exist_ok=True)
     storage = get_document_storage()
     storage_desc = (
         f"R2(bucket={settings.r2_bucket}, prefix={settings.r2_documents_prefix}, cache={settings.resolved_documents_cache_dir})"
@@ -64,7 +65,14 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Accept-Ranges", "Content-Range", "Content-Length", "Content-Disposition"],
+    expose_headers=[
+        "Accept-Ranges",
+        "Content-Range",
+        "Content-Length",
+        "Content-Disposition",
+        "X-TTS-Voice",
+        "X-TTS-Cache",
+    ],
 )
 
 
@@ -86,6 +94,7 @@ app.include_router(transcriptions.router)
 app.include_router(evaluations.router)
 app.include_router(rag.router)
 app.include_router(question_import.router)
+app.include_router(tts.router)
 
 
 class AiConfigUpdateRequest(BaseModel):

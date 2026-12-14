@@ -19,6 +19,7 @@ dependencies = [
     "PyMuPDF>=1.24.0",
     "pypdf>=4.0.0",
     "boto3>=1.35.0",
+    "edge-tts>=7.0.0",
 ]
 
 [project.optional-dependencies]

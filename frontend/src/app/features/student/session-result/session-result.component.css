@@ -146,6 +146,31 @@
   background: var(--color-primary-soft);
 }
 
+.tts-voice-select {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.tts-voice-select:hover,
+.tts-voice-select:focus-visible {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.7);
+}
+
+.tts-voice-select option {
+  color: var(--color-text);
+  background: #fff;
+}
+
 .model-tag {
   font-family: var(--font-family-mono);
   font-size: var(--text-xs);

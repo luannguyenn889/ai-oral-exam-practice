@@ -51,14 +51,27 @@
         <div class="score-hero__actions">
           <button type="button" class="btn tts-btn" (click)="toggleTtsFeedback()">
             <span class="material-symbols-outlined">
-              {{ isSpeaking ? 'stop_circle' : 'volume_up' }}
+              {{ isLoadingTts ? 'hourglass_top' : isSpeaking ? 'stop_circle' : 'volume_up' }}
             </span>
             {{
-              isSpeaking
-                ? 'Dừng đọc nhận xét'
-                : 'Nghe Giảng viên AI đọc nhận xét (TTS Tiếng Việt)'
+              isLoadingTts
+                ? 'Đang tạo giọng đọc AI...'
+                : isSpeaking
+                  ? 'Dừng đọc nhận xét'
+                  : 'Nghe Giảng viên AI đọc nhận xét (Edge TTS)'
             }}
           </button>
+
+          <select
+            class="tts-voice-select"
+            [(ngModel)]="selectedTtsVoice"
+            (ngModelChange)="onTtsVoiceChange()"
+            aria-label="Chọn giọng đọc giảng viên AI"
+          >
+            @for (voice of ttsVoices; track voice.id) {
+              <option [value]="voice.id">{{ voice.label }}</option>
+            }
+          </select>
 
           @if (evaluation.llmModel) {
             <span class="model-tag">

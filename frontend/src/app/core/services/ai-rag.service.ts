@@ -61,6 +61,13 @@ export type {
   SttPipelineResult,
 };
 
+export interface TtsVoiceOption {
+  id: string;
+  label: string;
+  gender: string;
+  locale: string;
+}
+
 export interface DocumentPreviewResult {
   courseId: string;
   filename: string;
@@ -818,5 +825,32 @@ export class AiRagService {
         },
       })
       .pipe(map(mapEvaluationResponse));
+  }
+
+  getTtsVoices(): Observable<{ defaultVoice: string; voices: TtsVoiceOption[] }> {
+    return this.http
+      .get<{ default_voice: string; voices: TtsVoiceOption[] }>(`${this.aiUrl}/ai/tts/voices`)
+      .pipe(
+        map((res) => ({
+          defaultVoice: res.default_voice,
+          voices: res.voices || [],
+        })),
+      );
+  }
+
+  synthesizeSpeech(params: {
+    text: string;
+    voice?: string;
+    rate?: string;
+  }): Observable<Blob> {
+    return this.http.post(
+      `${this.aiUrl}/ai/tts`,
+      {
+        text: params.text,
+        ...(params.voice ? { voice: params.voice } : {}),
+        ...(params.rate ? { rate: params.rate } : {}),
+      },
+      { responseType: 'blob' },
+    );
   }
 }

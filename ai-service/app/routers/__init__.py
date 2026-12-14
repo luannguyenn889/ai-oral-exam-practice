@@ -1,4 +1,4 @@
-from app.routers import evaluations, rag, transcriptions
+from app.routers import evaluations, rag, transcriptions, tts
 
-__all__ = ["rag", "transcriptions", "evaluations"]
+__all__ = ["rag", "transcriptions", "evaluations", "tts"]
 

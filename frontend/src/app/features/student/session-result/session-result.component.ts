@@ -1,7 +1,10 @@
-import { Component, inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { PracticeApi } from '../../../data-access/api/practice.api';
+import { AiRagService, TtsVoiceOption } from '../../../core/services/ai-rag.service';
 import { CriterionEvaluation, Evaluation, PracticeSession, Question } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
@@ -13,6 +16,7 @@ import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     RouterModule,
     SkeletonComponent,
     ErrorStateComponent,
@@ -24,6 +28,8 @@ import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
 export class SessionResultComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private practiceApi = inject(PracticeApi);
+  private aiRagService = inject(AiRagService);
+  private ngZone = inject(NgZone);
 
   sessionId = '';
   session: PracticeSession | null = null;
@@ -33,8 +39,27 @@ export class SessionResultComponent implements OnInit, OnDestroy {
   loading = true;
   error: string | null = null;
   isSpeaking = false;
+  isLoadingTts = false;
+  selectedTtsVoice = 'vi-VN-HoaiMyNeural';
+  ttsVoices: TtsVoiceOption[] = [
+    {
+      id: 'vi-VN-HoaiMyNeural',
+      label: 'Hoài My (Nữ · Tiếng Việt)',
+      gender: 'Female',
+      locale: 'vi-VN',
+    },
+    {
+      id: 'vi-VN-NamMinhNeural',
+      label: 'Nam Minh (Nam · Tiếng Việt)',
+      gender: 'Male',
+      locale: 'vi-VN',
+    },
+  ];
   audioPlaybackUrl: string | null = null;
   private ownedAudioObjectUrl: string | null = null;
+  private ttsAudioElement: HTMLAudioElement | null = null;
+  private ttsSubscription: Subscription | null = null;
+  private readonly ttsObjectUrlCache = new Map<string, string>();
 
   get hasInstructorReview(): boolean {
     return Boolean(this.session?.reviewedByInstructor);
@@ -63,11 +88,36 @@ export class SessionResultComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.sessionId = this.route.snapshot.paramMap.get('sessionId') || '';
     this.loadResult();
+    this.loadTtsVoices();
   }
 
   ngOnDestroy(): void {
     this.stopSpeaking();
+    this.revokeTtsCache();
     this.revokeAudioUrl();
+  }
+
+  private loadTtsVoices(): void {
+    this.aiRagService.getTtsVoices().subscribe({
+      next: (res) => {
+        if (res.voices && res.voices.length > 0) {
+          this.ttsVoices = res.voices;
+          if (res.defaultVoice && res.voices.some((v) => v.id === res.defaultVoice)) {
+            this.selectedTtsVoice = res.defaultVoice;
+          }
+        }
+      },
+      error: () => {
+        // Giữ danh sách giọng mặc định nếu AI Service chưa sẵn sàng
+      },
+    });
+  }
+
+  private revokeTtsCache(): void {
+    for (const url of this.ttsObjectUrlCache.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.ttsObjectUrlCache.clear();
   }
 
   private revokeAudioUrl(): void {
@@ -171,15 +221,8 @@ export class SessionResultComponent implements OnInit, OnDestroy {
     return 'Cần ôn tập thêm';
   }
 
-  toggleTtsFeedback(): void {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !this.evaluation) {
-      return;
-    }
-    if (this.isSpeaking) {
-      this.stopSpeaking();
-      return;
-    }
-
+  private buildTtsFeedbackText(): string {
+    if (!this.evaluation) return '';
     const parts: string[] = [
       `Kết quả đánh giá của bạn là ${this.evaluation.totalScore} trên ${this.evaluation.maxScore} điểm.`,
     ];
@@ -189,15 +232,122 @@ export class SessionResultComponent implements OnInit, OnDestroy {
     if (this.evaluation.improvements && this.evaluation.improvements.length > 0) {
       parts.push(`Gợi ý cải thiện: ${this.evaluation.improvements.join('. ')}`);
     }
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
+  }
 
-    const utterance = new SpeechSynthesisUtterance(parts.join(' '));
+  onTtsVoiceChange(): void {
+    if (this.isSpeaking || this.isLoadingTts) {
+      this.stopSpeaking();
+    }
+  }
+
+  toggleTtsFeedback(): void {
+    if (typeof window === 'undefined' || !this.evaluation) {
+      return;
+    }
+    if (this.isSpeaking || this.isLoadingTts) {
+      this.stopSpeaking();
+      return;
+    }
+
+    const feedbackText = this.buildTtsFeedbackText();
+    if (!feedbackText) return;
+
+    const cacheKey = `${this.selectedTtsVoice}::${feedbackText}`;
+    const cachedUrl = this.ttsObjectUrlCache.get(cacheKey);
+    if (cachedUrl) {
+      this.playTtsAudioUrl(cachedUrl, feedbackText);
+      return;
+    }
+
+    this.isLoadingTts = true;
+    this.ttsSubscription = this.aiRagService
+      .synthesizeSpeech({
+        text: feedbackText,
+        voice: this.selectedTtsVoice,
+      })
+      .subscribe({
+        next: (blob) => {
+          this.ttsSubscription = null;
+          this.isLoadingTts = false;
+          if (!blob || blob.size === 0) {
+            this.speakWithBrowserFallback(feedbackText);
+            return;
+          }
+          const objectUrl = URL.createObjectURL(blob);
+          this.ttsObjectUrlCache.set(cacheKey, objectUrl);
+          this.playTtsAudioUrl(objectUrl, feedbackText);
+        },
+        error: () => {
+          this.ttsSubscription = null;
+          this.isLoadingTts = false;
+          this.speakWithBrowserFallback(feedbackText);
+        },
+      });
+  }
+
+  private playTtsAudioUrl(audioUrl: string, fallbackText: string): void {
+    this.stopAudioElement();
+    const audio = new Audio(audioUrl);
+    this.ttsAudioElement = audio;
+    this.isSpeaking = true;
+
+    audio.onended = () => {
+      this.ngZone.run(() => {
+        if (this.ttsAudioElement === audio) {
+          this.ttsAudioElement = null;
+        }
+        this.isSpeaking = false;
+      });
+    };
+
+    audio.onerror = () => {
+      this.ngZone.run(() => {
+        if (this.ttsAudioElement === audio) {
+          this.ttsAudioElement = null;
+        }
+        this.isSpeaking = false;
+        this.speakWithBrowserFallback(fallbackText);
+      });
+    };
+
+    audio.play().catch(() => {
+      this.ngZone.run(() => {
+        this.ttsAudioElement = null;
+        this.isSpeaking = false;
+        this.speakWithBrowserFallback(fallbackText);
+      });
+    });
+  }
+
+  private speakWithBrowserFallback(text: string): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.isSpeaking = false;
+      return;
+    }
+
+    const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'vi-VN';
     utterance.rate = 1.0;
+
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice =
+      voices.find(
+        (v) => v.lang.toLowerCase().startsWith('vi') && /natural|hoaimy|namminh|google/i.test(v.name),
+      ) || voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+    }
+
     utterance.onend = () => {
-      this.isSpeaking = false;
+      this.ngZone.run(() => {
+        this.isSpeaking = false;
+      });
     };
     utterance.onerror = () => {
-      this.isSpeaking = false;
+      this.ngZone.run(() => {
+        this.isSpeaking = false;
+      });
     };
 
     this.isSpeaking = true;
@@ -205,7 +355,23 @@ export class SessionResultComponent implements OnInit, OnDestroy {
     window.speechSynthesis.speak(utterance);
   }
 
+  private stopAudioElement(): void {
+    if (this.ttsAudioElement) {
+      this.ttsAudioElement.pause();
+      this.ttsAudioElement.currentTime = 0;
+      this.ttsAudioElement.onended = null;
+      this.ttsAudioElement.onerror = null;
+      this.ttsAudioElement = null;
+    }
+  }
+
   stopSpeaking(): void {
+    if (this.ttsSubscription) {
+      this.ttsSubscription.unsubscribe();
+      this.ttsSubscription = null;
+    }
+    this.isLoadingTts = false;
+    this.stopAudioElement();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }

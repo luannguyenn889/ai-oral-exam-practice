@@ -31,6 +31,11 @@ class Settings(BaseSettings):
 
     default_stt_provider: str = "groq"
     default_llm_model: str = "gemini-3.5-flash-lite"
+    default_tts_voice: str = "vi-VN-HoaiMyNeural"
+    tts_rate: str = "+0%"
+    tts_max_text_length: int = 3000
+    tts_cache_dir: str = "data/tts_cache"
+    tts_cache_max_files: int = 200
     embedding_provider: str = "e5-small"
     embedding_backend: str = "auto"  # "auto" (onnx tren CPU / cuda FP16 tren GPU), "onnx", hoac "torch"
     embedding_batch_size: int = 64
@@ -112,6 +117,11 @@ class Settings(BaseSettings):
     @property
     def resolved_chroma_db_dir(self) -> Path:
         p = Path(self.chroma_db_dir)
+        return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+    @property
+    def resolved_tts_cache_dir(self) -> Path:
+        p = Path(self.tts_cache_dir)
         return p if p.is_absolute() else (BASE_DIR / p).resolve()
 
     def resolve_course_documents_dir(self, course_id: str) -> Path:
