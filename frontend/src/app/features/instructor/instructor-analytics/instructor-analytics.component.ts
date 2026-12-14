@@ -10,6 +10,9 @@ import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
 
+export type AnalyticsTimeRange = 'all' | '7d' | '30d' | '90d';
+export type TopicSortKey = 'topic' | 'attempts' | 'avgScore' | 'lowCount' | 'missingCount';
+
 export interface QuestionGapStat {
   questionId: string;
   questionTitle: string;
@@ -46,6 +49,15 @@ export interface MissingPointStat {
   sampleQuestion: string;
 }
 
+export interface ScoreDistributionBucket {
+  id: string;
+  label: string;
+  shortLabel: string;
+  count: number;
+  percent: number;
+  colorTone: 'danger' | 'warning' | 'info' | 'success';
+}
+
 @Component({
   selector: 'app-instructor-analytics',
   standalone: true,
@@ -69,33 +81,91 @@ export class InstructorAnalyticsComponent implements OnInit {
   questionMap = new Map<string, Question>();
 
   loading = true;
+  isRefreshing = false;
+  hasLoadedOnce = false;
   error: string | null = null;
+
+  // Bộ lọc
   selectedCourseId = '';
+  selectedTimeRange: AnalyticsTimeRange = 'all';
+  minAttempts = 1;
+  selectedTopicFilter = '';
+
+  // Sắp xếp bảng chủ đề
+  topicSortKey: TopicSortKey = 'avgScore';
+  topicSortDir: 'asc' | 'desc' = 'asc';
 
   // Thống kê tổng quan
   totalSessions = 0;
+  scoredSessionsCount = 0;
   uniqueStudents = 0;
   averageScore = 0;
   passRate = 0;
   lowScoreCount = 0;
   needsReviewCount = 0;
 
-  // Các bảng lỗ hổng kiến thức
+  // Phân bố điểm & bảng lỗ hổng kiến thức
+  scoreBuckets: ScoreDistributionBucket[] = [];
   weakestQuestions: QuestionGapStat[] = [];
   weakestCriteria: CriterionGapStat[] = [];
   topicGaps: TopicGapStat[] = [];
   commonMissingPoints: MissingPointStat[] = [];
   pedagogicalInsights: string[] = [];
 
+  readonly skeletonKpiSlots = [1, 2, 3, 4];
+  readonly skeletonPanelSlots = [1, 2, 3, 4];
+
   get isAdmin(): boolean {
     return this.authService.getRole() === 'admin';
   }
 
+  get hasActiveFilters(): boolean {
+    return Boolean(
+      this.selectedCourseId ||
+        this.selectedTimeRange !== 'all' ||
+        this.minAttempts > 1 ||
+        this.selectedTopicFilter,
+    );
+  }
+
+  get courseAndTimeFilteredRecords(): InstructorPracticeRecord[] {
+    const cutoffMs = this.getTimeRangeCutoffMs(this.selectedTimeRange);
+    return this.records.filter((r) => {
+      if (this.selectedCourseId && r.courseId !== this.selectedCourseId) {
+        return false;
+      }
+      if (cutoffMs !== null) {
+        const createdMs = Date.parse(r.createdAt || '');
+        if (!Number.isFinite(createdMs) || createdMs < cutoffMs) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
   get filteredRecords(): InstructorPracticeRecord[] {
-    if (!this.selectedCourseId) {
-      return this.records;
+    const base = this.courseAndTimeFilteredRecords;
+    if (!this.selectedTopicFilter) {
+      return base;
     }
-    return this.records.filter((r) => r.courseId === this.selectedCourseId);
+    return base.filter((r) => this.getTopicForRecord(r) === this.selectedTopicFilter);
+  }
+
+  get sortedTopicGaps(): TopicGapStat[] {
+    const dir = this.topicSortDir === 'asc' ? 1 : -1;
+    return [...this.topicGaps].sort((a, b) => {
+      if (this.topicSortKey === 'topic') {
+        return a.topic.localeCompare(b.topic, 'vi') * dir;
+      }
+      const diff = a[this.topicSortKey] - b[this.topicSortKey];
+      if (diff !== 0) return diff * dir;
+      return a.avgScore - b.avgScore;
+    });
+  }
+
+  get maxScoreBucketCount(): number {
+    return Math.max(1, ...this.scoreBuckets.map((b) => b.count));
   }
 
   ngOnInit(): void {
@@ -103,7 +173,12 @@ export class InstructorAnalyticsComponent implements OnInit {
   }
 
   loadData(): void {
-    this.loading = true;
+    const isInitial = !this.hasLoadedOnce;
+    if (isInitial) {
+      this.loading = true;
+    } else {
+      this.isRefreshing = true;
+    }
     this.error = null;
 
     forkJoin({
@@ -115,19 +190,54 @@ export class InstructorAnalyticsComponent implements OnInit {
         this.courses = courses || [];
         this.questionMap = new Map((questions || []).map((q) => [String(q.id), q]));
         this.records = records || [];
+        this.hasLoadedOnce = true;
         this.recomputeAnalytics();
         this.loading = false;
+        this.isRefreshing = false;
       },
       error: (err) => {
         this.error =
           err?.message || 'Không thể tải dữ liệu thống kê luyện tập của sinh viên.';
         this.loading = false;
+        this.isRefreshing = false;
       },
     });
   }
 
-  onCourseChange(): void {
+  onFilterChange(): void {
     this.recomputeAnalytics();
+  }
+
+  onCourseChange(): void {
+    this.selectedTopicFilter = '';
+    this.recomputeAnalytics();
+  }
+
+  toggleTopicFilter(topic: string): void {
+    this.selectedTopicFilter = this.selectedTopicFilter === topic ? '' : topic;
+    this.recomputeAnalytics();
+  }
+
+  resetFilters(): void {
+    this.selectedCourseId = '';
+    this.selectedTimeRange = 'all';
+    this.minAttempts = 1;
+    this.selectedTopicFilter = '';
+    this.recomputeAnalytics();
+  }
+
+  sortTopicsBy(key: TopicSortKey): void {
+    if (this.topicSortKey === key) {
+      this.topicSortDir = this.topicSortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      this.topicSortKey = key;
+      this.topicSortDir = key === 'avgScore' || key === 'topic' ? 'asc' : 'desc';
+    }
+  }
+
+  getTopicAriaSort(key: TopicSortKey): 'ascending' | 'descending' | 'none' {
+    if (this.topicSortKey !== key) return 'none';
+    return this.topicSortDir === 'asc' ? 'ascending' : 'descending';
   }
 
   getEffectiveScore(record: InstructorPracticeRecord): number | null {
@@ -142,6 +252,16 @@ export class InstructorAnalyticsComponent implements OnInit {
       return Number(record.totalScore);
     }
     return null;
+  }
+
+  private getTimeRangeCutoffMs(range: AnalyticsTimeRange): number | null {
+    if (range === 'all') return null;
+    const daysMap: Record<Exclude<AnalyticsTimeRange, 'all'>, number> = {
+      '7d': 7,
+      '30d': 30,
+      '90d': 90,
+    };
+    return Date.now() - daysMap[range] * 24 * 60 * 60 * 1000;
   }
 
   private getTopicForRecord(record: InstructorPracticeRecord): string {
@@ -172,7 +292,12 @@ export class InstructorAnalyticsComponent implements OnInit {
 
     const scoredList = list
       .map((r) => ({ record: r, score: this.getEffectiveScore(r) }))
-      .filter((item): item is { record: InstructorPracticeRecord; score: number } => item.score !== null);
+      .filter(
+        (item): item is { record: InstructorPracticeRecord; score: number } =>
+          item.score !== null,
+      );
+
+    this.scoredSessionsCount = scoredList.length;
 
     if (scoredList.length > 0) {
       const sum = scoredList.reduce((acc, item) => acc + item.score, 0);
@@ -186,11 +311,66 @@ export class InstructorAnalyticsComponent implements OnInit {
       this.passRate = 0;
     }
 
+    this.computeScoreDistribution(scoredList.map((i) => i.score));
     this.computeQuestionGaps(list);
     this.computeCriterionGaps(list);
-    this.computeTopicGaps(list);
+    // Giữ bảng chủ đề theo course + thời gian để giảng viên chọn/bỏ chọn chủ đề trực tiếp
+    this.computeTopicGaps(this.courseAndTimeFilteredRecords);
     this.computeCommonMissingPoints(list);
     this.computePedagogicalInsights();
+  }
+
+  private computeScoreDistribution(scores: number[]): void {
+    const defs: {
+      id: string;
+      label: string;
+      shortLabel: string;
+      colorTone: ScoreDistributionBucket['colorTone'];
+      match: (s: number) => boolean;
+    }[] = [
+      {
+        id: 'below-5',
+        label: 'Dưới 5,0đ (Chưa đạt)',
+        shortLabel: '< 5,0đ',
+        colorTone: 'danger',
+        match: (s) => s < 5.0,
+      },
+      {
+        id: '5-to-6.9',
+        label: '5,0 – 6,9đ (Trung bình)',
+        shortLabel: '5,0 – 6,9đ',
+        colorTone: 'warning',
+        match: (s) => s >= 5.0 && s < 7.0,
+      },
+      {
+        id: '7-to-8.4',
+        label: '7,0 – 8,4đ (Khá)',
+        shortLabel: '7,0 – 8,4đ',
+        colorTone: 'info',
+        match: (s) => s >= 7.0 && s < 8.5,
+      },
+      {
+        id: '8.5-to-10',
+        label: '8,5 – 10đ (Giỏi / Xuất sắc)',
+        shortLabel: '≥ 8,5đ',
+        colorTone: 'success',
+        match: (s) => s >= 8.5,
+      },
+    ];
+
+    const total = scores.length;
+    this.scoreBuckets = defs.map((d) => {
+      const count = scores.filter(d.match).length;
+      const percent = total > 0 ? Math.round((count / total) * 100) : 0;
+      return {
+        id: d.id,
+        label: d.label,
+        shortLabel: d.shortLabel,
+        count,
+        percent,
+        colorTone: d.colorTone,
+      };
+    });
   }
 
   private computeQuestionGaps(list: InstructorPracticeRecord[]): void {
@@ -223,6 +403,7 @@ export class InstructorAnalyticsComponent implements OnInit {
     const stats: QuestionGapStat[] = [];
     for (const entry of map.values()) {
       const attempts = entry.scores.length;
+      if (attempts < this.minAttempts) continue;
       const avgScore =
         Math.round((entry.scores.reduce((a, b) => a + b, 0) / attempts) * 10) / 10;
       const lowCount = entry.scores.filter((s) => s < 5.0).length;
@@ -393,27 +574,51 @@ export class InstructorAnalyticsComponent implements OnInit {
     if (this.weakestQuestions.length > 0) {
       const wq = this.weakestQuestions[0];
       insights.push(
-        `Câu hỏi "${wq.questionTitle}" đang có điểm trung bình thấp nhất (${wq.avgScore}/10 qua ${wq.attempts} lượt, ${wq.lowRate}% dưới 5.0đ). Nên ôn tập lại trọng tâm hoặc rà soát lại độ khó Rubric.`,
+        `Câu hỏi "${wq.questionTitle}" đang có điểm trung bình thấp nhất (${this.formatScore(wq.avgScore)}/10 qua ${wq.attempts} lượt, ${wq.lowRate}% dưới 5,0đ). Nên ôn tập lại trọng tâm hoặc rà soát lại độ khó Rubric.`,
       );
     }
     if (this.weakestCriteria.length > 0) {
       const wc = this.weakestCriteria[0];
       insights.push(
-        `Tiêu chí "${wc.name}" có tỷ lệ đạt thấp nhất (${wc.avgPercent}% — trung bình ${wc.avgScore}/${wc.avgMaxScore}đ). Sinh viên thường mất điểm ở phần này khi trả lời vấn đáp.`,
+        `Tiêu chí "${wc.name}" có tỷ lệ đạt thấp nhất (${wc.avgPercent}% — trung bình ${this.formatScore(wc.avgScore)}/${this.formatScore(wc.avgMaxScore)}đ). Sinh viên thường mất điểm ở phần này khi trả lời vấn đáp.`,
       );
     }
-    if (this.topicGaps.length > 0 && this.topicGaps[0].topic !== 'Chủ đề chung') {
-      const tg = this.topicGaps[0];
+    const meaningfulTopic = this.topicGaps.find((t) => t.topic !== 'Chủ đề chung');
+    if (meaningfulTopic) {
       insights.push(
-        `Chủ đề "${tg.topic}" ghi nhận điểm trung bình ${tg.avgScore}/10 với ${tg.missingCount} lượt ý kiến thức bị AI đánh giá thiếu/chưa chuẩn — đề xuất dành thêm thời gian giảng lại trên lớp.`,
+        `Chủ đề "${meaningfulTopic.topic}" ghi nhận điểm trung bình ${this.formatScore(meaningfulTopic.avgScore)}/10 với ${meaningfulTopic.missingCount} lượt ý kiến thức bị AI đánh giá thiếu/chưa chuẩn — đề xuất dành thêm thời gian giảng lại trên lớp.`,
       );
     }
     this.pedagogicalInsights = insights;
+  }
+
+  formatScore(value: number): string {
+    return Number(value.toFixed(1)).toLocaleString('vi-VN', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1,
+    });
   }
 
   getBarColorClass(percent: number): string {
     if (percent < 50) return 'bar-fill--danger';
     if (percent < 70) return 'bar-fill--warning';
     return 'bar-fill--success';
+  }
+
+  getCriterionLevelLabel(percent: number): string {
+    if (percent < 50) return 'Yếu';
+    if (percent < 70) return 'Trung bình';
+    return 'Tốt';
+  }
+
+  getCriterionBadgeClass(percent: number): string {
+    if (percent < 50) return 'level-badge--danger';
+    if (percent < 70) return 'level-badge--warning';
+    return 'level-badge--success';
+  }
+
+  getBucketBarWidthPercent(count: number): number {
+    if (count <= 0) return 0;
+    return Math.max(4, Math.round((count / this.maxScoreBucketCount) * 100));
   }
 }
