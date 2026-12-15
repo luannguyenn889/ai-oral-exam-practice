@@ -21,6 +21,7 @@ from app.config import settings
 from app.schemas.stt_schema import (
     SpellCorrectionRequest,
     SpellCorrectionResponse,
+    SttProviderLiteral,
     TranscriptionRequest,
     TranscriptionResponse,
 )
@@ -85,9 +86,7 @@ async def transcribe_uploaded_audio(
     file: UploadFile = File(...),
     question_text: str = Form(default=""),
     rubric_summary: str = Form(default=""),
-    stt_provider: Literal["groq", "gemini", "whisper", "phowhisper", "mock"] = Form(
-        default="groq"
-    ),
+    stt_provider: Optional[SttProviderLiteral] = Form(default=None),
     stt_model_name: Optional[str] = Form(default=None),
     enable_spell_correction: bool = Form(default=True),
     correction_model: Optional[str] = Form(default=None),

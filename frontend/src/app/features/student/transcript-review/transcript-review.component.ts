@@ -81,7 +81,7 @@ export class TranscriptReviewComponent implements OnInit {
           this.correcting = false;
           this.editedTranscript = res.correctedTranscript;
           this.toast.success(
-            'Gemini AI đã hiệu đính chính tả và thuật ngữ chuyên ngành CNTT theo ngữ cảnh đề bài!',
+            'Đã nhận bản chép lời để kiểm tra lại chính tả và thuật ngữ theo ngữ cảnh câu hỏi.',
           );
         },
         error: () => {

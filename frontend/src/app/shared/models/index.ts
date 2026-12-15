@@ -261,6 +261,9 @@ export interface AiHealthStatus {
   service: string;
   version: string;
   defaultSttProvider: string;
+  defaultSttModel?: string;
+  sttDevice?: string;
+  fasterWhisperInstalled?: boolean;
   defaultLlmModel: string;
   embeddingProvider: string;
   embeddingModel: string;

@@ -352,7 +352,7 @@ export class MockPracticeApi extends PracticeApi {
         audioBlob,
         q.content || s.questionTitle || '',
         rubricSummary,
-        'groq',
+        undefined,
         true,
       )
       .pipe(

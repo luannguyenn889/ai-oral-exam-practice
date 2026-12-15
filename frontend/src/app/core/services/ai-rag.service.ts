@@ -19,6 +19,7 @@ import {
   StudentHintResponse,
 } from '../../shared/models';
 import {
+  AiConfigState,
   AiLlmModelOption,
   ChunkingStrategyOption,
   EmbeddingProviderOption,
@@ -38,7 +39,11 @@ import {
   RawStudentHintResponse,
   RawSuggestAnswerResponse,
   RerankerProviderOption,
+  SttModelOption,
   SttPipelineResult,
+  SttProviderOption,
+  SttProviderOptionId,
+  SttRuntimeInfo,
 } from './ai-rag.models';
 import {
   mapAiHealth,
@@ -53,6 +58,7 @@ import {
 } from './ai-rag.mappers';
 
 export type {
+  AiConfigState,
   AiLlmModelOption,
   ChunkingStrategyOption,
   EmbeddingProviderOption,
@@ -60,7 +66,11 @@ export type {
   RagIndexJobStatus,
   RagUploadProgressEvent,
   RerankerProviderOption,
+  SttModelOption,
   SttPipelineResult,
+  SttProviderOption,
+  SttProviderOptionId,
+  SttRuntimeInfo,
 };
 
 export interface TtsVoiceOption {
@@ -128,32 +138,67 @@ export class AiRagService {
     return this.http.get<RawAiHealth>(`${this.aiUrl}/ai/health`).pipe(map(mapAiHealth));
   }
 
-  getAiConfig(): Observable<{
-    defaultLlmModel: string;
-    availableLlmModels: AiLlmModelOption[];
-  }> {
-    return this.http.get<RawAiConfigResponse>(`${this.aiUrl}/ai/config`).pipe(
-      map((res) => ({
-        defaultLlmModel: res.default_llm_model,
-        availableLlmModels: res.available_llm_models || [],
+  private mapAiConfigResponse(res: RawAiConfigResponse): AiConfigState {
+    return {
+      defaultLlmModel: res.default_llm_model,
+      availableLlmModels: res.available_llm_models || [],
+      defaultSttProvider: (res.default_stt_provider || 'groq') as SttProviderOptionId,
+      defaultSttModel: res.default_stt_model || '',
+      availableSttProviders: (res.available_stt_providers || []).map((p) => ({
+        id: p.id,
+        label: p.label,
+        mode: p.mode,
+        description: p.description,
+        recommendedModel: p.recommended_model,
+        recommendationReason: p.recommendation_reason,
+        models: (p.models || []).map((m) => ({
+          id: m.id,
+          label: m.label,
+          recommended: Boolean(m.recommended),
+          resourceNote: m.resource_note || '',
+        })),
       })),
-    );
+      sttRuntime: {
+        device: res.stt_runtime?.device || 'cpu',
+        fasterWhisperInstalled: Boolean(res.stt_runtime?.faster_whisper_installed),
+        whisperInstalled: Boolean(res.stt_runtime?.whisper_installed),
+        recommendedComputeType: res.stt_runtime?.recommended_compute_type || 'int8',
+      },
+    };
   }
 
-  updateAiConfig(defaultLlmModel: string): Observable<{
-    defaultLlmModel: string;
-    availableLlmModels: AiLlmModelOption[];
-  }> {
+  getAiConfig(): Observable<AiConfigState> {
     return this.http
-      .put<RawAiConfigResponse>(`${this.aiUrl}/ai/config`, {
-        default_llm_model: defaultLlmModel,
-      })
-      .pipe(
-        map((res) => ({
-          defaultLlmModel: res.default_llm_model,
-          availableLlmModels: res.available_llm_models || [],
-        })),
-      );
+      .get<RawAiConfigResponse>(`${this.aiUrl}/ai/config`)
+      .pipe(map((res) => this.mapAiConfigResponse(res)));
+  }
+
+  updateAiConfig(
+    config:
+      | string
+      | {
+          defaultLlmModel?: string;
+          defaultSttProvider?: SttProviderOptionId;
+          defaultSttModel?: string;
+        },
+  ): Observable<AiConfigState> {
+    const body: Record<string, string> = {};
+    if (typeof config === 'string') {
+      body['default_llm_model'] = config;
+    } else {
+      if (config.defaultLlmModel !== undefined) {
+        body['default_llm_model'] = config.defaultLlmModel;
+      }
+      if (config.defaultSttProvider !== undefined) {
+        body['default_stt_provider'] = config.defaultSttProvider;
+      }
+      if (config.defaultSttModel !== undefined) {
+        body['default_stt_model'] = config.defaultSttModel;
+      }
+    }
+    return this.http
+      .put<RawAiConfigResponse>(`${this.aiUrl}/ai/config`, body)
+      .pipe(map((res) => this.mapAiConfigResponse(res)));
   }
 
   getRagStatus(
@@ -751,8 +796,9 @@ export class AiRagService {
     audioBlob: Blob,
     questionText: string,
     rubricSummary: string,
-    sttProvider: 'groq' | 'gemini' | 'mock' = 'groq',
+    sttProvider?: SttProviderOptionId,
     enableSpellCorrection = true,
+    sttModelName?: string,
   ): Observable<SttPipelineResult> {
     const formData = new FormData();
     const ext = audioBlob.type.includes('wav')
@@ -763,7 +809,12 @@ export class AiRagService {
     formData.append('file', audioBlob, `recording.${ext}`);
     formData.append('question_text', questionText);
     formData.append('rubric_summary', rubricSummary);
-    formData.append('stt_provider', sttProvider);
+    if (sttProvider) {
+      formData.append('stt_provider', sttProvider);
+    }
+    if (sttModelName) {
+      formData.append('stt_model_name', sttModelName);
+    }
     formData.append('enable_spell_correction', String(enableSpellCorrection));
 
     return this.http
