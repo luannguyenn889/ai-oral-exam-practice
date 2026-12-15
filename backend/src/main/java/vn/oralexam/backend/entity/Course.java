@@ -1,6 +1,7 @@
 package vn.oralexam.backend.entity;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -83,6 +84,10 @@ public class Course {
 
     public String getCode() {
         return code;
+    }
+
+    public static String ragKey(String code) {
+        return code == null ? "" : code.replaceAll("[^\\p{L}\\p{N}_-]", "").toUpperCase(Locale.ROOT);
     }
 
     public void setCode(String code) {

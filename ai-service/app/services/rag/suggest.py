@@ -35,6 +35,8 @@ from app.services.rag.embeddings import (
     normalize_course_id,
 )
 from app.services.rag.query_expansion import build_bilingual_query
+from app.services.rag.chroma_client import get_collection_name
+from app.services.rag.index_manifest import active_where
 from app.services.rag.retriever import _attach_neighbor_context, extract_matched_terms, _strip_section_prefix
 from app.services.rag.answer_styles import (
     ANSWER_STYLE_PROFILES,
@@ -160,7 +162,11 @@ def suggest_reference_answer(
         if requested_ids:
             try:
                 collection = get_chroma_collection(effective_provider)
-                fetched = collection.get(ids=requested_ids, include=["documents", "metadatas"])
+                fetched = collection.get(
+                    ids=requested_ids,
+                    where=active_where(normalized_course, get_collection_name(effective_provider)),
+                    include=["documents", "metadatas"],
+                )
                 fetched_map: dict[str, dict[str, Any]] = {}
                 for cid, doc, meta in zip(
                     fetched.get("ids") or [],
@@ -172,7 +178,7 @@ def suggest_reference_answer(
                         "id": str(cid),
                         "text": str(doc or ""),
                         "source": str(meta.get("source", "Không rõ")),
-                        "course_id": str(meta.get("course_id", normalized_course)),
+                        "course_id": normalized_course,
                         "index": int(meta.get("index", 0) or 0),
                         "section_title": str(meta.get("section_title", "")),
                         "page_start": meta.get("page_start"),

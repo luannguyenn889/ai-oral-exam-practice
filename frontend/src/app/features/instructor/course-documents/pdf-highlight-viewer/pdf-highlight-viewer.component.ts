@@ -18,8 +18,11 @@ import type {
   PDFWorker,
   RenderTask,
 } from 'pdfjs-dist';
+import type { OcrPageLayout } from '../../../../core/services/ai-rag.models';
 import { AiRagService } from '../../../../core/services/ai-rag.service';
 import {
+  computeOcrHighlightBoxes,
+  OcrMatchTier,
   PdfHighlightBox,
   PdfTextItemLike,
   buildPageTextIndex,
@@ -63,6 +66,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
 
   @Input({ required: true }) pdfUrl = '';
   @Input() initialPage?: number | null = 1;
+  @Input() highlightKind: 'excerpt' | 'evidence' = 'excerpt';
   @Input() highlightExcerpt = '';
   @Input() highlightTerms: string[] = [];
   @Input() modalMode = false;
@@ -93,6 +97,30 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
   private renderTask: RenderTask | null = null;
   private fetchSub: Subscription | null = null;
   private loadSequence = 0;
+  private renderSequence = 0;
+  private ocrSub: Subscription | null = null;
+  private currentOcrLayout: OcrPageLayout | null = null;
+  ocrLoading = false;
+  ocrError: string | null = null;
+  highlightSource: 'none' | 'native' | 'ocr' = 'none';
+  ocrMatchTier: OcrMatchTier = 'none';
+
+  private resetHighlights(): number {
+    this.ocrSub?.unsubscribe();
+    this.ocrSub = null;
+    this.ocrLoading = false;
+    this.ocrError = null;
+    this.ocrMatchTier = 'none';
+    this.highlightSource = 'none';
+    this.highlightBoxes = [];
+    this.excerptHighlightedOnPage = false;
+    return ++this.renderSequence;
+  }
+
+  private hasText(items: PdfTextItemLike[]): boolean {
+    return items.reduce((sum, item) => sum + (item.str?.trim().length || 0), 0) >= 15;
+  }
+
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['pdfUrl']) {
@@ -100,7 +128,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
       return;
     }
     if (
-      (changes['initialPage'] || changes['highlightExcerpt'] || changes['highlightTerms']) &&
+      (changes['initialPage'] || changes['highlightExcerpt'] || changes['highlightTerms'] || changes['highlightKind']) &&
       this.pdfDoc
     ) {
       void this.jumpToRagPageAndRender();
@@ -163,6 +191,8 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
   }
 
   private cleanupPdfResources(): void {
+    this.resetHighlights();
+    this.currentOcrLayout = null;
     if (this.fetchSub) {
       this.fetchSub.unsubscribe();
       this.fetchSub = null;
@@ -286,6 +316,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
 
   private async jumpToRagPageAndRender(seq = this.loadSequence): Promise<void> {
     if (!this.pdfDoc) return;
+    const jump = this.resetHighlights();
     const basePage = this.clampPage(this.initialPage || 1);
     let targetPage = basePage;
 
@@ -298,6 +329,8 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
         try {
           const page = await this.pdfDoc.getPage(candidatePage);
           const content = await page.getTextContent();
+          if (jump !== this.renderSequence) return;
+          if (candidatePage === basePage && !this.hasText(content.items as PdfTextItemLike[])) break;
           const { pageText } = buildPageTextIndex(content.items as PdfTextItemLike[]);
           if (findChunkRangesInPage(pageText, this.highlightExcerpt).length > 0) {
             targetPage = candidatePage;
@@ -310,6 +343,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
       }
     }
 
+    if (jump !== this.renderSequence) return;
     if (this.ragMatchedPage === null) {
       this.ragMatchedPage = targetPage;
     }
@@ -332,6 +366,8 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
     seq = this.loadSequence,
   ): Promise<void> {
     if (!this.pdfDoc || seq !== this.loadSequence) return;
+    const render = this.resetHighlights();
+    if (this.currentOcrLayout?.page !== this.currentPage) this.currentOcrLayout = null;
     this.renderingPage = true;
 
     if (this.renderTask) {
@@ -345,7 +381,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
 
     try {
       const page = await this.pdfDoc.getPage(this.currentPage);
-      if (seq !== this.loadSequence) return;
+      if (render !== this.renderSequence) return;
 
       const viewport = page.getViewport({ scale: this.scale });
       this.pageWidth = Math.round(viewport.width);
@@ -353,7 +389,7 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
 
       // Chờ 1 tick để Angular cập nhật kích thước canvas wrapper nếu mới mount
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (seq !== this.loadSequence) return;
+      if (render !== this.renderSequence) return;
 
       const canvas = this.pdfCanvasRef?.nativeElement;
       if (!canvas) {
@@ -382,11 +418,11 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
       this.renderTask = task;
 
       const [textContent] = await Promise.all([page.getTextContent(), task.promise]);
-      if (seq !== this.loadSequence) return;
+      if (render !== this.renderSequence) return;
       this.renderTask = null;
 
       const textItems = textContent.items as PdfTextItemLike[];
-      this.pageHasTextLayer = textItems.some((item) => Boolean(item?.str?.trim()));
+      this.pageHasTextLayer = this.hasText(textItems);
 
       if (this.highlightExcerpt.trim() && this.pageHasTextLayer) {
         const res = computePdfHighlightBoxes(
@@ -396,33 +432,64 @@ export class PdfHighlightViewerComponent implements OnChanges, OnDestroy {
           this.highlightExcerpt,
           this.highlightTerms,
         );
-        this.highlightBoxes = res.boxes;
+        this.highlightSource = 'native';
+        this.highlightBoxes = res.boxes.map(box => box.kind === 'excerpt'
+          ? { ...box, kind: this.highlightKind } : box);
         this.excerptHighlightedOnPage = res.excerptFound;
         if (res.excerptFound && this.ragMatchedPage === null) {
           this.ragMatchedPage = this.currentPage;
         }
-      } else {
-        this.highlightBoxes = [];
-        this.excerptHighlightedOnPage = false;
       }
-
       this.renderingPage = false;
-
-      if (scrollToHighlight && this.highlightBoxes.length > 0) {
-        setTimeout(() => {
-          this.firstHighlightRef?.nativeElement.scrollIntoView({
-            behavior: 'smooth',
-            block: 'center',
-          });
-        }, 60);
-      } else if (this.scrollViewportRef?.nativeElement) {
-        this.scrollViewportRef.nativeElement.scrollTop = 0;
+      if (!this.pageHasTextLayer && this.highlightExcerpt.trim()) {
+        this.renderOcrHighlights(page.pageNumber, viewport, scrollToHighlight, render);
+      } else {
+        this.scrollAfterRender(scrollToHighlight, render);
       }
     } catch (err: any) {
-      if (err?.name === 'RenderingCancelledException' || seq !== this.loadSequence) {
+      if (err?.name === 'RenderingCancelledException' || render !== this.renderSequence) {
         return;
       }
       this.renderingPage = false;
+    }
+  }
+
+  private renderOcrHighlights(page: number, viewport: { width: number; height: number; rotation: number },
+    scroll: boolean, render: number): void {
+    this.highlightSource = 'ocr';
+    this.scrollAfterRender(false, render);
+    const apply = (layout: OcrPageLayout) => {
+      if (render !== this.renderSequence || layout.page !== this.currentPage) return;
+      this.currentOcrLayout = layout;
+      this.ocrLoading = false;
+      const result = computeOcrHighlightBoxes(layout, viewport, this.highlightExcerpt, this.highlightTerms, this.highlightKind);
+      this.highlightBoxes = result.boxes;
+      this.ocrMatchTier = result.matchTier;
+      this.excerptHighlightedOnPage = result.boxes.some(box => box.kind !== 'term');
+      if (scroll && result.boxes.length) this.scrollAfterRender(true, render);
+    };
+    if (this.currentOcrLayout) return apply(this.currentOcrLayout);
+    const url = this.aiRagService.deriveOcrLayoutUrl(this.pdfUrl);
+    if (!url) return;
+    this.ocrLoading = true;
+    this.ocrSub = this.aiRagService.getDocumentOcrLayout(url, page).subscribe({
+      next: apply,
+      error: () => {
+        if (render !== this.renderSequence) return;
+        this.ocrLoading = false;
+        this.ocrError = 'Không thể đọc bản scan. Hãy thử xem văn bản thuần.';
+      },
+    });
+  }
+
+  private scrollAfterRender(scroll: boolean, render: number): void {
+    if (scroll && this.highlightBoxes.length) {
+      setTimeout(() => {
+        if (render !== this.renderSequence) return;
+        this.firstHighlightRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    } else if (this.scrollViewportRef?.nativeElement) {
+      this.scrollViewportRef.nativeElement.scrollTop = 0;
     }
   }
 }

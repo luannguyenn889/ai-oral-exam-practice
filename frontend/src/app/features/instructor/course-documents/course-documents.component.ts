@@ -212,16 +212,7 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
             (c) => c.id.toLowerCase() === paramLower || c.code.toLowerCase() === paramLower,
           ) || null;
 
-        if (this.course) {
-          this.aiRagService
-            .syncCourseFolder(this.ragCourseCode, undefined, this.course.id)
-            .subscribe({
-              next: () => this.loadRagStatus(false, true),
-              error: () => this.loadRagStatus(false, true),
-            });
-        } else {
-          this.loadRagStatus(false, true);
-        }
+        this.loadRagStatus(false, true);
       },
       error: () => {
         if (!this.courseId) {
@@ -247,7 +238,7 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
         .subscribe({
           next: (cfg) => {
             this.toast.info(
-              `Đã áp dụng kiểu Embedding "${cfg.embeddingModel}" cho học phần ${this.ragCourseCode} (tự động đồng bộ sang Soạn câu hỏi, Rubric & Chấm bài).`,
+              `Đã lưu lựa chọn Embedding "${cfg.embeddingModel}". Hãy đồng bộ chỉ mục để áp dụng.`,
             );
             this.loadRagStatus(true, false);
             this.checkActiveSyncJob();
@@ -309,15 +300,17 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
       next: (status) => {
         this.ragStatus = status;
         if (syncSavedSelection) {
-          if (status.embeddingProvider) {
-            this.embeddingProvider = status.embeddingProvider;
+          const savedProvider = status.configuredEmbeddingProvider || status.embeddingProvider;
+          const savedStrategy = status.configuredChunkingStrategy || status.chunkingStrategy;
+          if (savedProvider) {
+            this.embeddingProvider = savedProvider;
           }
           if (
-            status.chunkingStrategy === 'recursive' ||
-            status.chunkingStrategy === 'semantic' ||
-            status.chunkingStrategy === 'legacy'
+            savedStrategy === 'recursive' ||
+            savedStrategy === 'semantic' ||
+            savedStrategy === 'legacy'
           ) {
-            this.chunkingStrategy = status.chunkingStrategy;
+            this.chunkingStrategy = savedStrategy;
           }
           if (status.rerankerProvider === 'minilm' || status.rerankerProvider === 'bge-m3') {
             this.rerankerProvider = status.rerankerProvider;
@@ -411,6 +404,10 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
       this.embeddingProvider,
       this.chunkingStrategy,
     );
+  }
+
+  openDocument(event: MouseEvent, url: string): void {
+    this.aiRagService.openDocument(event, url);
   }
 
   getServerFileUrl(fileName: string): string {

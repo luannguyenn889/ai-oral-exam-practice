@@ -12,6 +12,11 @@ from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.schemas.rag_schema import OcrPageLayoutResponse
+from app.services.rag.ocr_layout_cache import get_or_compute_ocr_page_layout
+from app.services.rag.pdf_extractor import ocr_single_pdf_page_layout
+from app.routers.rag_access import ai_access
+from starlette.concurrency import run_in_threadpool
 from app.schemas.rag_schema import (
     CourseRagConfigResponse,
     CourseRagConfigUpdateRequest,
@@ -76,7 +81,7 @@ async def _save_uploaded_document(course_id: str, file: UploadFile) -> StoredDoc
     safe_name = Path(file.filename).name
     max_bytes = max(1, int(getattr(settings, "max_upload_size_mb", 50) or 50)) * 1024 * 1024
 
-    content = await file.read()
+    content = await file.read(max_bytes + 1)
     if len(content) > max_bytes:
         raise HTTPException(
             status_code=413,
@@ -87,7 +92,8 @@ async def _save_uploaded_document(course_id: str, file: UploadFile) -> StoredDoc
     content_type = _DOCUMENT_MEDIA_TYPES.get(
         ext, getattr(file, "content_type", None) or "application/octet-stream"
     )
-    stored_doc = storage.put_document(
+    stored_doc = await run_in_threadpool(
+        storage.put_document,
         course_id=course_id,
         relative_path=safe_name,
         content=content,
@@ -96,7 +102,7 @@ async def _save_uploaded_document(course_id: str, file: UploadFile) -> StoredDoc
     return stored_doc
 
 
-@router.post("/upload/file")
+@router.post("/upload/file", dependencies=ai_access("write", "form"))
 async def upload_document_only(
     course_id: str = Form(default="default"),
     file: UploadFile = File(...),
@@ -124,7 +130,7 @@ async def upload_document_only(
         ) from exc
 
 
-@router.post("/upload", response_model=RagIndexResponse)
+@router.post("/upload", response_model=RagIndexResponse, dependencies=ai_access("write", "form"))
 async def upload_and_index_document(
     course_id: str = Form(default="default"),
     force_reindex: bool = Form(default=False),
@@ -136,7 +142,8 @@ async def upload_and_index_document(
         await _save_uploaded_document(course_id, file)
         resolved_provider = embedding_provider if isinstance(embedding_provider, str) else None
         resolved_strategy = chunking_strategy if isinstance(chunking_strategy, str) else None
-        result = rag_service.index_documents(
+        result = await run_in_threadpool(
+            rag_service.index_documents,
             course_id=course_id,
             force_reindex=force_reindex,
             embedding_provider=resolved_provider,
@@ -151,7 +158,7 @@ async def upload_and_index_document(
         ) from exc
 
 
-@router.get("/courses/{course_id}/config", response_model=CourseRagConfigResponse)
+@router.get("/courses/{course_id}/config", response_model=CourseRagConfigResponse, dependencies=ai_access("read", "path"))
 def get_course_rag_config_endpoint(course_id: str) -> CourseRagConfigResponse:
     cfg = rag_service.get_course_rag_config(course_id)
     return CourseRagConfigResponse(
@@ -164,7 +171,7 @@ def get_course_rag_config_endpoint(course_id: str) -> CourseRagConfigResponse:
     )
 
 
-@router.put("/courses/{course_id}/config", response_model=CourseRagConfigResponse)
+@router.put("/courses/{course_id}/config", response_model=CourseRagConfigResponse, dependencies=ai_access("write", "path"))
 def update_course_rag_config_endpoint(
     course_id: str,
     request: CourseRagConfigUpdateRequest,
@@ -185,7 +192,7 @@ def update_course_rag_config_endpoint(
     )
 
 
-@router.get("/documents/{course_id}/{filename:path}/preview")
+@router.get("/documents/{course_id}/{filename:path}/preview", dependencies=ai_access("read", "path"))
 def preview_course_document(
     course_id: str,
     filename: str,
@@ -213,7 +220,7 @@ def preview_course_document(
         ) from exc
 
 
-@router.get("/documents/{course_id}/{filename:path}/preview-pdf")
+@router.get("/documents/{course_id}/{filename:path}/preview-pdf", dependencies=ai_access("read", "path"))
 def preview_course_document_as_pdf(course_id: str, filename: str) -> FileResponse:
     """Trả về bản PDF xem trước cho .pdf gốc hoặc file Office (.docx, .pptx) qua LibreOffice."""
     target_path, stored_doc = _resolve_course_document(course_id, filename)
@@ -248,7 +255,7 @@ def preview_course_document_as_pdf(course_id: str, filename: str) -> FileRespons
     )
 
 
-@router.get("/documents/{course_id}/{filename:path}/presigned-url")
+@router.get("/documents/{course_id}/{filename:path}/presigned-url", dependencies=ai_access("read", "path"))
 def get_course_document_presigned_url(
     course_id: str,
     filename: str,
@@ -287,7 +294,24 @@ def get_course_document_presigned_url(
     }
 
 
-@router.get("/documents/{course_id}/{filename:path}", response_model=None)
+@router.get("/documents/{course_id}/{filename:path}/ocr-layout",
+            response_model=OcrPageLayoutResponse, dependencies=ai_access("read", "path"))
+def get_course_document_ocr_layout(course_id: str, filename: str, page: int = Query(..., ge=1)):
+    path, doc = _resolve_course_document(course_id, filename)
+    if not doc.relative_path.lower().endswith(".pdf"):
+        raise HTTPException(400, "OCR chỉ hỗ trợ PDF.")
+    digest = get_document_storage().get_content_sha256(course_id, doc.relative_path, doc=doc)
+    try:
+        return get_or_compute_ocr_page_layout(
+            course_id, digest, page, lambda: ocr_single_pdf_page_layout(str(path), page)
+        )
+    except IndexError as exc:
+        raise HTTPException(422, "Trang nằm ngoài phạm vi PDF.") from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(503, "Không thể nhận diện chữ trên trang PDF.") from exc
+
+
+@router.get("/documents/{course_id}/{filename:path}", response_model=None, dependencies=ai_access("read", "path"))
 def download_or_open_course_document(
     course_id: str,
     filename: str,
@@ -337,7 +361,7 @@ class CourseFolderSyncRequest(BaseModel):
     legacy_id: Optional[str] = Field(default=None, description="UUID cũ nếu cần gom tài liệu về mã học phần")
 
 
-@router.post("/courses/sync-folder")
+@router.post("/courses/sync-folder", dependencies=ai_access("internal"))
 def sync_course_folder(request: CourseFolderSyncRequest) -> dict[str, object]:
     """Tạo, đổi tên hoặc di chuyển thư mục lưu trữ tài liệu RAG theo mã học phần."""
     try:
@@ -357,7 +381,7 @@ def sync_course_folder(request: CourseFolderSyncRequest) -> dict[str, object]:
         ) from exc
 
 
-@router.delete("/courses/{course_code}")
+@router.delete("/courses/{course_code}", dependencies=ai_access("internal"))
 def delete_course_rag_folder(
     course_code: str,
     legacy_id: Optional[str] = Query(default=None, description="UUID cũ của học phần nếu có"),
@@ -372,7 +396,7 @@ def delete_course_rag_folder(
         ) from exc
 
 
-@router.delete("/documents/{course_id}/{filename:path}", response_model=RagIndexResponse)
+@router.delete("/documents/{course_id}/{filename:path}", response_model=RagIndexResponse, dependencies=ai_access("write", "path"))
 def delete_course_document(course_id: str, filename: str) -> RagIndexResponse:
     try:
         norm_rel = normalize_relative_path(filename)

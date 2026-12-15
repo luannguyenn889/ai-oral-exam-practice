@@ -10,13 +10,14 @@ Nhiệm vụ:
 from fastapi import APIRouter, HTTPException
 
 from app.config import settings
+from app.routers.rag_access import ai_access
 from app.schemas.eval_schema import EvaluationRequest, EvaluationResponse
 from app.services import grading_service
 
 router = APIRouter(prefix="/ai/evaluations", tags=["evaluations"])
 
 
-@router.post("", response_model=EvaluationResponse)
+@router.post("", response_model=EvaluationResponse, dependencies=ai_access("read", "json"))
 def evaluate_submission(request: EvaluationRequest) -> EvaluationResponse:
     try:
         effective_model = (request.llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
@@ -27,7 +28,6 @@ def evaluate_submission(request: EvaluationRequest) -> EvaluationResponse:
             flush=True,
         )
         print(f"   + Cau hoi    : {request.question[:120]}...", flush=True)
-        print(f"   + Transcript : {request.transcript[:120]}...", flush=True)
         result = grading_service.evaluate_oral_answer(request)
         print(
             f"[AI-SERVICE][EVALUATION DONE] Tong diem: {result.total_score}/{result.max_score} | "

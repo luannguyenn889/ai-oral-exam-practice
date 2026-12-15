@@ -459,6 +459,14 @@
     </div>
   </div>
 
+  @if (ragStatus.warnings?.length) {
+  <ul aria-label="Cảnh báo chỉ mục RAG">
+    @for (warning of ragStatus.warnings; track $index) {
+    <li>{{ warning }}</li>
+    }
+  </ul>
+  }
+
   <!-- KHUNG HIỂN THỊ DANH SÁCH TÀI LIỆU ĐÃ NẠP TRÊN SERVER -->
   @if (ragStatus && ragStatus.files.length > 0) {
   <div class="card" style="margin-top: 1.5rem;">
@@ -487,6 +495,7 @@
           </button>
           <a
             [href]="getServerFileUrl(file)"
+            (click)="openDocument($event, getServerFileUrl(file))"
             target="_blank"
             rel="noopener noreferrer"
             class="btn btn--secondary btn--sm"

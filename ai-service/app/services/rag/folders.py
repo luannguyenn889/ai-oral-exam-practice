@@ -14,9 +14,12 @@ import shutil
 from typing import Any, Optional
 
 from app.config import settings
+from app.services.rag.ocr_layout_cache import rename_course_ocr_cache, delete_course_ocr_cache
 from app.services.rag.course_config import delete_course_rag_config, rename_course_rag_config
 from app.services.rag.document_storage import get_document_storage
 from app.services.rag.embeddings import EMBEDDING_PROVIDERS, normalize_course_id
+from app.services.rag.chroma_client import get_collection_name, _get_course_index_lock
+from app.services.rag.index_manifest import publish_generations
 from app.services.rag.office_preview import invalidate_office_preview_cache
 from app.services.rag.store import (
     get_chroma_collection,
@@ -53,12 +56,16 @@ def _purge_course_vectors(course_keys: list[Optional[str]]) -> int:
             continue
         for key in cleaned_keys:
             try:
-                existing = collection.get(where={"course_id": key}, include=[])
-                ids = existing.get("ids", []) if existing else []
-                if ids:
-                    for start in range(0, len(ids), 500):
-                        collection.delete(ids=ids[start : start + 500])
-                    removed_count += len(ids)
+                name = get_collection_name(prov)
+                with _get_course_index_lock(key):
+                    ids = set(collection.get(where={"course_id": key}, include=[]).get("ids", []))
+                    ids.update(collection.get(where={"logical_course_id": key}, include=[]).get("ids", []))
+                    ids_to_delete = list(ids)
+                    for start in range(0, len(ids_to_delete), 500):
+                        collection.delete(ids=ids_to_delete[start : start + 500])
+                    publish_generations(key, name, {})
+                    invalidate_bm25_cache(key)
+                    removed_count += len(ids_to_delete)
             except Exception:
                 continue
     return removed_count
@@ -158,12 +165,14 @@ def rename_course_folder(
     if norm_old != norm_new:
         migrated_files += storage.move_course_documents(norm_old, norm_new)
         invalidate_office_preview_cache(norm_old)
+        rename_course_ocr_cache(norm_old, norm_new)
         purge_keys.extend([old_code, norm_old])
 
     norm_legacy = normalize_course_id(legacy_id) if legacy_id else None
     if norm_legacy and norm_legacy.lower() not in {norm_old.lower(), norm_new.lower()}:
         migrated_files += storage.move_course_documents(norm_legacy, norm_new)
         invalidate_office_preview_cache(norm_legacy)
+        rename_course_ocr_cache(norm_legacy, norm_new)
         purge_keys.extend([legacy_id, norm_legacy])
 
     if purge_keys:
@@ -210,6 +219,7 @@ def delete_course_folder(course_code: str, legacy_id: Optional[str] = None) -> d
         local_folder = settings.resolve_course_documents_dir(code)
         existed_local = local_folder.exists() and local_folder.is_dir()
         deleted_objects += storage.delete_course_documents(code)
+        delete_course_ocr_cache(code)
         if existed_local and not local_folder.exists():
             deleted_dirs += 1
         invalidate_office_preview_cache(code)

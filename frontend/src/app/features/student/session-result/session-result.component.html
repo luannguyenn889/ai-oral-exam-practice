@@ -163,7 +163,7 @@
               <p class="criterion-feedback">{{ c.feedback }}</p>
             }
 
-            <app-error-citation-list
+            <app-error-citation-list [courseCode]="session.courseCode || session.courseId || ''"
               [citations]="c.errorCitations"
               [fallbackMissing]="c.missingOrIncorrect"
             ></app-error-citation-list>

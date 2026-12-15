@@ -69,6 +69,7 @@ public class QuestionService {
     private final QuestionVersionRepository questionVersionRepository;
     private final RubricVersionRepository rubricVersionRepository;
     private final UserRepository userRepository;
+    private final vn.oralexam.backend.security.JwtTokenService tokenService;
     private final HttpClient aiHttpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(2))
             .build();
@@ -81,13 +82,15 @@ public class QuestionService {
             QuestionRepository questionRepository,
             QuestionVersionRepository questionVersionRepository,
             RubricVersionRepository rubricVersionRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            vn.oralexam.backend.security.JwtTokenService tokenService
     ) {
         this.courseRepository = courseRepository;
         this.questionRepository = questionRepository;
         this.questionVersionRepository = questionVersionRepository;
         this.rubricVersionRepository = rubricVersionRepository;
         this.userRepository = userRepository;
+        this.tokenService = tokenService;
     }
 
     /**
@@ -210,6 +213,11 @@ public class QuestionService {
                     "Bạn cần đăng nhập với tài khoản giảng viên để tạo hoặc cập nhật học phần.");
         }
         String normalizedCode = request.code().trim().toUpperCase();
+        String ragKey = Course.ragKey(normalizedCode);
+        if (ragKey.isEmpty() || courseRepository.findByActiveTrue().stream()
+                .anyMatch(other -> !other.getId().equals(request.id()) && Course.ragKey(other.getCode()).equals(ragKey))) {
+            throw new IllegalArgumentException("Mã học phần không hợp lệ hoặc dùng chung khóa lưu trữ RAG.");
+        }
         Course course;
         String oldCode = null;
 
@@ -230,7 +238,8 @@ public class QuestionService {
             course = courseRepository.findById(request.id())
                     .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy học phần: " + request.id()));
             assertCourseOwnership(course, userId, isAdmin);
-            oldCode = course.getCode();
+            String previousCode = course.getCode();
+            if (!ragKeyInUse(previousCode, course.getId())) oldCode = previousCode;
         } else {
             course = new Course();
             course.setCreatedBy(userId);
@@ -294,7 +303,13 @@ public class QuestionService {
         }
         courseRepository.save(course);
 
-        deleteAiCourseFolder(originalCode, courseUuid);
+        if (!ragKeyInUse(originalCode, course.getId())) deleteAiCourseFolder(originalCode, courseUuid);
+    }
+
+    private boolean ragKeyInUse(String code, UUID exceptCourse) {
+        String key = Course.ragKey(code);
+        return courseRepository.findByActiveTrue().stream()
+                .anyMatch(other -> !other.getId().equals(exceptCourse) && Course.ragKey(other.getCode()).equals(key));
     }
 
     private void syncAiCourseFolder(String courseCode, String oldCode, String legacyId) {
@@ -302,7 +317,7 @@ public class QuestionService {
             String base = (aiServiceBaseUrl != null ? aiServiceBaseUrl : "http://localhost:8000").replaceAll("/$", "");
             StringBuilder json = new StringBuilder("{");
             json.append("\"course_code\":\"").append(escapeJson(courseCode)).append("\"");
-            if (oldCode != null && !oldCode.isBlank()) {
+            if (oldCode != null && !Course.ragKey(oldCode).equals(Course.ragKey(courseCode))) {
                 json.append(",\"old_code\":\"").append(escapeJson(oldCode)).append("\"");
             }
             if (legacyId != null && !legacyId.isBlank()) {
@@ -313,6 +328,7 @@ public class QuestionService {
             HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/ai/rag/courses/sync-folder"))
                     .timeout(Duration.ofSeconds(3))
                     .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + tokenService.createAiInternalToken())
                     .POST(HttpRequest.BodyPublishers.ofString(json.toString(), StandardCharsets.UTF_8))
                     .build();
             aiHttpClient.send(request, HttpResponse.BodyHandlers.discarding());
@@ -332,6 +348,7 @@ public class QuestionService {
             }
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(3))
+                    .header("Authorization", "Bearer " + tokenService.createAiInternalToken())
                     .DELETE()
                     .build();
             aiHttpClient.send(request, HttpResponse.BodyHandlers.discarding());

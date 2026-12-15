@@ -67,7 +67,13 @@ def get_rag_status(
         if unindexed_files and count > 0:
             storage_label = "Cloudflare R2" if storage.backend_name == "r2" else "ổ đĩa"
             warnings.append(f"Có {len(unindexed_files)} tài liệu mới trên {storage_label} chưa được đồng bộ vào chỉ mục.")
-        needs_reindex = outdated_chunks > 0 or (len(files) > 0 and count == 0) or bool(unindexed_files)
+        config_pending = (
+            saved_cfg["embedding_provider"] != saved_cfg["active_embedding_provider"]
+            or saved_cfg["chunking_strategy"] != saved_cfg["active_chunking_strategy"]
+        )
+        if config_pending:
+            warnings.append("Cấu hình mới sẽ được dùng sau khi lập chỉ mục thành công.")
+        needs_reindex = outdated_chunks > 0 or (len(files) > 0 and count == 0) or bool(unindexed_files) or config_pending
 
         return {
             "course_id": norm_course,
@@ -81,6 +87,8 @@ def get_rag_status(
             "reranker_provider": saved_cfg.get("reranker_provider", "bge-m3"),
             "reranker_model": get_active_reranker_name(saved_cfg.get("reranker_provider")),
             "chunking_strategy": indexed_strategy,
+            "configured_embedding_provider": saved_cfg["embedding_provider"],
+            "configured_chunking_strategy": saved_cfg["chunking_strategy"],
             "hybrid_bm25_active": has_bm25,
             "reranker_enabled_by_default": True,
             "needs_reindex": needs_reindex,
@@ -109,6 +117,8 @@ def get_rag_status(
             "reranker_provider": saved_cfg.get("reranker_provider", "bge-m3"),
             "reranker_model": get_active_reranker_name(saved_cfg.get("reranker_provider")),
             "chunking_strategy": saved_cfg.get("chunking_strategy") or DEFAULT_CHUNKING_STRATEGY,
+            "configured_embedding_provider": saved_cfg["embedding_provider"],
+            "configured_chunking_strategy": saved_cfg["chunking_strategy"],
             "hybrid_bm25_active": False,
             "reranker_enabled_by_default": True,
             "needs_reindex": False,

@@ -56,6 +56,7 @@
       @if (serverFileUrl) {
         <a
           [href]="serverFileUrl"
+          (click)="openDocument($event, serverFileUrl)"
           target="_blank"
           rel="noopener noreferrer"
           class="btn btn--secondary btn--sm"
@@ -75,6 +76,7 @@
     <app-pdf-highlight-viewer
       [pdfUrl]="resolvedPdfUrl"
       [initialPage]="pageStart ?? 1"
+      [highlightKind]="highlightKind"
       [highlightExcerpt]="highlightExcerpt"
       [highlightTerms]="highlightTerms"
       [modalMode]="modalMode"

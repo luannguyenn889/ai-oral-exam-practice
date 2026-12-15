@@ -23,11 +23,13 @@ public class DriveSyncController {
     @PostMapping("/upload")
     public ResponseEntity<?> uploadFromDrive(
             @RequestParam("file") MultipartFile file,
-            @RequestParam("courseId") String courseId) {
+            @RequestParam("courseId") String courseId,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
         try {
             RestTemplate restTemplate = new RestTemplate();
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            headers.set(HttpHeaders.AUTHORIZATION, authorization);
 
             MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
             body.add("course_id", courseId);

@@ -335,6 +335,18 @@ export class RagTaskManagerService {
     this.activeSyncJobId = null;
   }
 
+  private reportCompletedJob(courseCode: string, job: RagIndexJobStatus): void {
+    const warnings = job.result?.warnings || [];
+    const files = job.result?.files || {};
+    this.finishProcessingStagedItems(courseCode, 'done', undefined, files);
+    if (warnings.length) {
+      this.toast.warning(`Đồng bộ ${courseCode} có cảnh báo. ${warnings[0]}`);
+      return;
+    }
+    const count = job.result?.totalChunks ?? job.totalChunks;
+    this.toast.success(`Đã đồng bộ học phần ${courseCode} (${count} đoạn).`);
+  }
+
   private applySyncJobSnapshot(job: RagIndexJobStatus): void {
     this.activeSyncJobId = job.jobId;
     this.syncCourseCode = this.normalizeCode(job.courseId) || this.syncCourseCode;
@@ -348,13 +360,23 @@ export class RagTaskManagerService {
     }
   }
 
-  private finishProcessingStagedItems(courseCode: string, status: 'done' | 'error', errorMessage?: string): void {
+  private finishProcessingStagedItems(
+    courseCode: string,
+    status: 'done' | 'error',
+    errorMessage?: string,
+    files: Record<string, string> = {},
+  ): void {
     const code = this.normalizeCode(courseCode);
     const list = this.stagedByCourse.get(code);
     if (!list) return;
     for (const item of list) {
       if (item.status === 'processing' || item.status === 'uploaded') {
-        item.status = status;
+        const fileState = files[item.file.name];
+        const fileError = fileState === 'stale' ? 'Đang dùng chỉ mục cũ'
+          : fileState === 'empty' ? 'Tài liệu không có đoạn hợp lệ'
+          : fileState === 'failed' ? 'Lập chỉ mục thất bại' : undefined;
+        item.status = fileError ? 'error' : status;
+        if (fileError) item.errorMessage = fileError;
         if (status === 'error' && errorMessage) {
           item.errorMessage = errorMessage;
         }
@@ -378,12 +400,7 @@ export class RagTaskManagerService {
             this.isSyncing = false;
             this.isCancellingSync = false;
             this.syncCourseCode = '';
-            this.finishProcessingStagedItems(finishedCourse, 'done');
-            const totalChunks = job.result?.totalChunks ?? job.totalChunks;
-            const totalFiles = job.result?.totalFiles ?? job.totalFiles;
-            this.toast.success(
-              `Đã hoàn tất đồng bộ chỉ mục RAG học phần ${finishedCourse} (${totalChunks} đoạn từ ${totalFiles} tài liệu).`,
-            );
+            this.reportCompletedJob(finishedCourse, job);
             this.ragStatusChangedSubject.next({ courseCode: finishedCourse });
           } else if (job.status === 'cancelled') {
             const cancelledCourse = this.syncCourseCode;
@@ -472,7 +489,7 @@ export class RagTaskManagerService {
             this.stopSyncTimer();
             this.isSyncing = false;
             this.syncCourseCode = '';
-            this.finishProcessingStagedItems(code, 'done');
+            this.reportCompletedJob(code, job);
             this.ragStatusChangedSubject.next({ courseCode: code });
             return;
           }

@@ -30,12 +30,20 @@ public class JwtTokenService {
     }
 
     public String createToken(UUID userId, String email, Set<String> roles) {
+        return createToken(userId, email, roles, EXPIRATION_SECONDS);
+    }
+
+    public String createAiInternalToken() {
+        return createToken(new UUID(0, 0), "ai-internal", Set.of("AI_INTERNAL"), 60);
+    }
+
+    private String createToken(UUID userId, String email, Set<String> roles, long expirySeconds) {
         try {
             String header = ENCODER.encodeToString(objectMapper.writeValueAsBytes(
                     new TokenHeader("HS256", "JWT")));
             String payload = ENCODER.encodeToString(objectMapper.writeValueAsBytes(
                     new TokenPayload(userId.toString(), email, List.copyOf(roles),
-                            Instant.now().getEpochSecond() + EXPIRATION_SECONDS)));
+                            Instant.now().getEpochSecond() + expirySeconds)));
             String content = header + "." + payload;
             return content + "." + ENCODER.encodeToString(sign(content));
         } catch (Exception exception) {

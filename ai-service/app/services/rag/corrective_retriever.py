@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from app.services.rag.embeddings import is_rerank_score_relevant
+from app.services.rag.embeddings import get_min_dense_similarity, is_rerank_score_relevant
 from app.services.rag.query_rewriter import (
     broaden_query_for_retry,
     decompose_query,
@@ -26,6 +26,7 @@ from app.services.rag.store import query_relevant_chunks
 def assess_retrieval_confidence(
     chunks: list[dict[str, Any]],
     reranker_provider: Optional[str] = None,
+    embedding_provider: Optional[str] = None,
 ) -> str:
     """Đánh giá mức độ tin cậy của tập chunk truy xuất được: 'high', 'medium', 'low', hoặc 'none'."""
     if not chunks:
@@ -53,9 +54,10 @@ def assess_retrieval_confidence(
     ]
     if dense_sims:
         top_sim = max(dense_sims)
-        if top_sim >= 0.45:
+        minimum = get_min_dense_similarity(embedding_provider)
+        if top_sim >= min(1.0, minimum + 0.10):
             return "high"
-        if top_sim >= 0.30:
+        if top_sim >= minimum:
             return "medium"
         return "low"
 
@@ -192,7 +194,7 @@ def retrieve_with_advanced_rag(
                 per_query_results.append(res)
         chunks = merge_multi_query_chunks(per_query_results, top_k=top_k) if per_query_results else []
 
-    confidence = assess_retrieval_confidence(chunks, reranker_provider=reranker_provider)
+    confidence = assess_retrieval_confidence(chunks, reranker_provider, embedding_provider)
     retried = False
     retry_query: Optional[str] = None
 
@@ -217,7 +219,7 @@ def retrieve_with_advanced_rag(
                 expand_neighbors=expand_neighbors,
             )
             retry_confidence = assess_retrieval_confidence(
-                retry_chunks, reranker_provider=reranker_provider
+                retry_chunks, reranker_provider, embedding_provider
             )
             rank_order = {"none": 0, "low": 1, "medium": 2, "high": 3}
             if rank_order[retry_confidence] > rank_order[confidence] or (
@@ -228,7 +230,7 @@ def retrieve_with_advanced_rag(
             elif chunks and retry_chunks:
                 chunks = merge_multi_query_chunks([chunks, retry_chunks], top_k=top_k)
                 confidence = assess_retrieval_confidence(
-                    chunks, reranker_provider=reranker_provider
+                    chunks, reranker_provider, embedding_provider
                 )
 
     return {

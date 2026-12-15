@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import time
 from pathlib import Path
@@ -44,6 +45,22 @@ def _avg(vals: list[float]) -> float:
     return round(sum(vals) / len(vals), 4) if vals else 0.0
 
 
+def _gold_source_recall(chunks: list[dict[str, Any]], gold_sources: list[dict[str, Any]]) -> float | None:
+    if not gold_sources:
+        return None
+    hits = 0
+    for gold in gold_sources:
+        page = gold.get("page")
+        if any(chunk.get("source") == gold["source"] and (
+            page is None or (
+                chunk.get("page_start") is not None
+                and chunk["page_start"] <= page <= (chunk.get("page_end") or chunk["page_start"])
+            )
+        ) for chunk in chunks):
+            hits += 1
+    return hits / len(gold_sources)
+
+
 # ---------------------------------------------------------------------------
 # 5.1.A — Thực nghiệm đối chứng: Chỉ Dense vs Chỉ BM25 vs Hybrid (Dense + BM25 + RRF)
 # ---------------------------------------------------------------------------
@@ -52,12 +69,12 @@ def run_retrieval_mode_comparison(
     items: list[dict[str, Any]],
     course_id: str = "CNPM",
     top_k: int = 5,
-    modes: tuple[str, ...] = ("dense", "bm25", "hybrid"),
+    modes: tuple[str, ...] = ("dense", "bm25", "hybrid", "hybrid_rerank", "hybrid_rerank_bilingual"),
     judge_mode: str = "llm",
     sample_size: Optional[int] = None,
     llm_model: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Chạy so sánh 3 chế độ truy xuất (Dense vs BM25 vs Hybrid) với giám khảo độc lập (Gemini LLM-as-a-Judge hoặc Cross-Encoder)."""
+    """Đo riêng Dense, BM25, hợp nhất hybrid, rerank và mở rộng song ngữ."""
     eval_items = (
         stratified_sample(items, sample_size=min(sample_size, len(items)), seed=42)
         if sample_size and sample_size < len(items)
@@ -79,6 +96,14 @@ def run_retrieval_mode_comparison(
     details_by_mode: dict[str, list[dict[str, Any]]] = {}
 
     for mode in modes:
+        variants = {
+            "dense": ("dense", False, False),
+            "bm25": ("bm25", False, False),
+            "hybrid": ("hybrid", False, False),
+            "hybrid_rerank": ("hybrid", True, False),
+            "hybrid_rerank_bilingual": ("hybrid", True, True),
+        }
+        search_mode, rerank, bilingual = variants[mode]
         t0 = time.perf_counter()
         hit_rates: list[float] = []
         recalls: list[float] = []
@@ -86,6 +111,8 @@ def run_retrieval_mode_comparison(
         mrrs: list[float] = []
         noises: list[float] = []
         faiths: list[float] = []
+        latencies: list[float] = []
+        gold_recalls: list[float] = []
         judge_counts: dict[str, int] = {}
         mode_details: list[dict[str, Any]] = []
 
@@ -100,13 +127,20 @@ def run_retrieval_mode_comparison(
             ref_answer = item.get("reference_answer") or ""
             print(f"  [{mode.upper()} {idx}/{len(eval_items)}] Câu #{item['id']}: {q[:65]}...", flush=True)
 
+            query_start = time.perf_counter()
             chunks = query_relevant_chunks(
                 query_text=q,
                 course_id=course_id,
                 top_k=top_k,
-                search_mode=mode,
-                use_rerank=(mode == "hybrid"),
+                search_mode=search_mode,
+                use_rerank=rerank,
+                expand_bilingual=bilingual,
             )
+            latency_ms = (time.perf_counter() - query_start) * 1000
+            latencies.append(latency_ms)
+            gold_recall = _gold_source_recall(chunks, item.get("gold_sources") or [])
+            if gold_recall is not None:
+                gold_recalls.append(gold_recall)
             texts = [str(c.get("expanded_text") or c.get("text") or "") for c in chunks]
 
             if judge_mode == "llm":
@@ -149,6 +183,9 @@ def run_retrieval_mode_comparison(
                     "id": item["id"],
                     "chapter": item.get("chapter", ""),
                     "retrieved_count": len(chunks),
+                    "retrieval_ms": round(latency_ms, 2),
+                    "gold_recall_at_k": gold_recall,
+                    "retrieved_sources": [{"source": chunk.get("source"), "page_start": chunk.get("page_start"), "page_end": chunk.get("page_end")} for chunk in chunks],
                     "hit_rate": hr,
                     "context_recall": cr,
                     "context_precision": cp,
@@ -167,6 +204,9 @@ def run_retrieval_mode_comparison(
             "judge_mode": judge_mode,
             "judge_counts": judge_counts,
             "context_recall": _avg(recalls),
+            "gold_recall_at_k": _avg(gold_recalls) if gold_recalls else None,
+            "gold_samples": len(gold_recalls),
+            "retrieval_p95_ms": round(sorted(latencies)[math.ceil(len(latencies) * 0.95) - 1], 2) if latencies else None,
             "context_precision": _avg(precisions),
             "hit_rate_at_k": _avg(hit_rates),
             "mrr_at_k": _avg(mrrs),
@@ -556,6 +596,7 @@ def run_grading_evaluation(
             llm_model=llm_model,
         )
         res = evaluate_oral_answer(req)
+        citations = [citation for criterion in res.criteria for citation in criterion.error_citations]
         lec = float(rec["lecturer_score"])
         ai = float(res.total_score)
 
@@ -571,6 +612,8 @@ def run_grading_evaluation(
                 "abs_error": round(abs(ai - lec), 4),
                 "signed_error": round(ai - lec, 4),
                 "rag_refs_count": len(res.rag_references or []),
+                "error_citations": len(citations),
+                "verified_quotes": sum(bool(citation.ref_index and citation.evidence_quote) for citation in citations),
             }
         )
         print(f"  [{idx}/{len(graded_records)}] Câu #{rec['id']}: Giảng viên={lec:.1f} | AI={ai:.2f} | |err|={abs(ai - lec):.2f}")
@@ -578,6 +621,11 @@ def run_grading_evaluation(
             time.sleep(sleep_between_calls)
 
     summary = evaluate_grading_alignment(lecturer_scores, ai_scores)
+    if (llm_model or settings.default_llm_model).lower() != "mock":
+        citation_count = sum(item["error_citations"] for item in details)
+        summary["verified_quote_rate"] = (
+            sum(item["verified_quotes"] for item in details) / citation_count if citation_count else None
+        )
     return {
         "course_id": course_id,
         "llm_model": llm_model or settings.default_llm_model,

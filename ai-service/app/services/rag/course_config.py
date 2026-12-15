@@ -9,6 +9,7 @@ Nhiệm vụ:
 from __future__ import annotations
 
 import json
+import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,11 +43,13 @@ def _load_all_locked() -> dict[str, dict[str, Any]]:
 
 def _save_all_locked(data: dict[str, dict[str, Any]]) -> None:
     path = _config_file_path()
+    temporary = path.with_suffix(".tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception as exc:
-        print(f"[AI-SERVICE] Khong luu duoc course_rag_configs.json: {exc}", flush=True)
+        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def get_course_rag_config(course_id: str) -> dict[str, str]:
@@ -80,6 +83,8 @@ def get_course_rag_config(course_id: str) -> dict[str, str]:
         "embedding_provider": provider,
         "chunking_strategy": strategy,
         "reranker_provider": reranker,
+        "active_embedding_provider": normalize_embedding_provider(entry.get("active_embedding_provider") or provider),
+        "active_chunking_strategy": normalize_chunking_strategy(entry.get("active_chunking_strategy") or strategy),
     }
 
 
@@ -112,9 +117,12 @@ def set_course_rag_config(
             else normalize_reranker_provider(current.get("reranker_provider"))
         )
         all_cfg[norm_course] = {
+            **current,
             "embedding_provider": resolved_provider,
             "chunking_strategy": resolved_strategy,
             "reranker_provider": resolved_reranker,
+            "active_embedding_provider": current.get("active_embedding_provider") or normalize_embedding_provider(current.get("embedding_provider")),
+            "active_chunking_strategy": current.get("active_chunking_strategy") or normalize_chunking_strategy(current.get("chunking_strategy")),
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         _save_all_locked(all_cfg)
@@ -127,6 +135,20 @@ def set_course_rag_config(
     }
 
 
+def activate_course_index(course_id: str, provider: str, strategy: str) -> None:
+    norm_course = normalize_course_id(course_id).upper()
+    with _config_lock:
+        all_cfg = _load_all_locked()
+        current = dict(all_cfg.get(norm_course) or {})
+        requested_provider = normalize_embedding_provider(current.get("embedding_provider"))
+        requested_strategy = normalize_chunking_strategy(current.get("chunking_strategy"))
+        if (provider, strategy) != (requested_provider, requested_strategy):
+            return
+        current.update(active_embedding_provider=provider, active_chunking_strategy=strategy)
+        all_cfg[norm_course] = current
+        _save_all_locked(all_cfg)
+
+
 def resolve_course_embedding_provider(
     course_id: str,
     explicit_provider: Optional[str] = None,
@@ -134,7 +156,7 @@ def resolve_course_embedding_provider(
     """Ưu tiên provider truyền trực tiếp; nếu không có thì lấy theo cấu hình đã lưu của học phần."""
     if isinstance(explicit_provider, str) and explicit_provider.strip():
         return normalize_embedding_provider(explicit_provider)
-    return get_course_rag_config(course_id)["embedding_provider"]
+    return get_course_rag_config(course_id)["active_embedding_provider"]
 
 
 def resolve_course_chunking_strategy(

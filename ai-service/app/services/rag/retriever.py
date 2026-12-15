@@ -11,7 +11,6 @@ from app.services.rag.chroma_client import (
     _resolve_store_dep,
     get_chroma_collection,
     get_collection_name,
-    list_course_files,
 )
 from app.services.rag.course_config import (
     resolve_course_embedding_provider,
@@ -26,7 +25,7 @@ from app.services.rag.embeddings import (
     normalize_course_id,
     tokenize_text,
 )
-from app.services.rag.indexer import index_documents
+from app.services.rag.index_manifest import active_where
 from app.services.rag.noise_filter import compute_noise_profile
 from app.services.rag.query_expansion import build_bilingual_query, detect_corpus_languages
 
@@ -85,6 +84,7 @@ def _search_candidates_for_query(
     search_mode: str,
     candidates: dict[str, dict[str, Any]],
     channel: str = "primary",
+    source_files: set[str] | None = None,
 ) -> None:
     """Thực hiện Dense + BM25 cho một truy vấn và điền thứ hạng theo kênh ('primary', 'bilingual', 'secondary')."""
     if not query_str or not query_str.strip():
@@ -140,7 +140,7 @@ def _search_candidates_for_query(
         results = collection.query(
             query_embeddings=query_vector,
             n_results=pool_size,
-            where={"course_id": norm_course},
+            where=active_where(norm_course, get_collection_name(effective_provider), source_files),
             include=["documents", "metadatas", "distances"],
         )
         if results and results.get("documents"):
@@ -155,7 +155,7 @@ def _search_candidates_for_query(
                     chunk_id,
                     doc,
                     meta.get("source", "Không rõ"),
-                    meta.get("course_id", norm_course),
+                    norm_course,
                     meta.get("index", 0),
                     meta.get("section_title", ""),
                     meta.get("noise_score"),
@@ -178,7 +178,8 @@ def _search_candidates_for_query(
             if tokenized_q:
                 bm25_scores = bm25.get_scores(tokenized_q)
                 top_bm25_indices = sorted(
-                    range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True
+                    (i for i, item in enumerate(bm25_docs) if not source_files or item["source"] in source_files),
+                    key=lambda i: bm25_scores[i], reverse=True,
                 )[:pool_size]
 
                 for rank, idx in enumerate(top_bm25_indices, 1):
@@ -306,6 +307,7 @@ def _attach_neighbor_context(
 
         base_text = str(c.get("text", "")).strip()
         parts: list[str] = [base_text]
+        neighbors: list[dict[str, Any]] = []
 
         prev_key = (src, idx - 1)
         if prev_key not in selected_keys and prev_key not in claimed_neighbors:
@@ -316,6 +318,7 @@ def _attach_neighbor_context(
                 if prev_excerpt and prev_excerpt not in parts[0]:
                     prefix_dots = "..." if len(prev_excerpt) < len(prev_body) else ""
                     parts.insert(0, f"{prefix_dots}{prev_excerpt}")
+                    neighbors.append({**prev_doc, "text": prev_excerpt, "retrieved_by": "neighbor"})
                     claimed_neighbors.add(prev_key)
 
         next_key = (src, idx + 1)
@@ -327,10 +330,23 @@ def _attach_neighbor_context(
                 if next_excerpt and next_excerpt not in parts[-1]:
                     suffix_dots = "..." if len(next_excerpt) < len(next_body) else ""
                     parts.append(f"{next_excerpt}{suffix_dots}")
+                    neighbors.append({**next_doc, "text": next_excerpt, "retrieved_by": "neighbor"})
                     claimed_neighbors.add(next_key)
 
         if len(parts) > 1:
             c["expanded_text"] = "\n".join(parts)
+            c["neighbor_references"] = neighbors
+
+
+def chunks_with_neighbor_references(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    result = list(chunks)
+    seen = {item.get("id") for item in chunks}
+    for chunk in chunks:
+        for neighbor in chunk.get("neighbor_references", []):
+            if neighbor.get("id") not in seen:
+                result.append(neighbor)
+                seen.add(neighbor.get("id"))
+    return result
 
 
 def _select_diverse_top_k(
@@ -379,6 +395,7 @@ def query_relevant_chunks(
     secondary_weight: float = 0.35,
     expand_neighbors: bool = False,
     expand_bilingual: bool = True,
+    source_files: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Truy vấn nâng cao các đoạn giáo trình liên quan nhất (Hybrid Dense + BM25 + Song ngữ Việt-Anh + RRF + Rerank + Lọc liên quan)."""
     if not query_text or not query_text.strip():
@@ -397,15 +414,6 @@ def query_relevant_chunks(
     stats = _get_course_stats(collection, norm_course, coll_name)
     course_count = int(stats.get("count", 0))
 
-    if course_count == 0 and list_course_files(norm_course):
-        index_documents(
-            course_id=norm_course,
-            force_reindex=False,
-            embedding_provider=effective_provider,
-        )
-        stats = _get_course_stats(collection, norm_course, coll_name)
-        course_count = int(stats.get("count", 0))
-
     if course_count == 0:
         return []
 
@@ -422,6 +430,7 @@ def query_relevant_chunks(
         search_mode=search_mode,
         candidates=candidates,
         channel="primary",
+        source_files=source_files,
     )
 
     bilingual_query = ""
@@ -440,6 +449,7 @@ def query_relevant_chunks(
             search_mode=search_mode,
             candidates=candidates,
             channel="bilingual",
+            source_files=source_files,
         )
 
     if secondary_query and secondary_query.strip():
@@ -459,6 +469,7 @@ def query_relevant_chunks(
                 search_mode=search_mode,
                 candidates=candidates,
                 channel="secondary",
+                source_files=source_files,
             )
 
     if not candidates:

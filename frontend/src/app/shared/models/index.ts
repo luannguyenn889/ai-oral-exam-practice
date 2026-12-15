@@ -185,6 +185,9 @@ export interface PracticeSession {
 }
 
 export interface RagStatus {
+  configuredEmbeddingProvider?: 'local' | 'e5-small' | 'gemini';
+  configuredChunkingStrategy?: 'recursive' | 'semantic' | 'legacy';
+  warnings?: string[];
   courseId: string;
   status: string;
   totalChunks: number;

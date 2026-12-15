@@ -32,7 +32,7 @@ class _EmptyChromaCollection:
         return None
 
 
-def run_course_rag_config_sync_test() -> None:
+def test_course_rag_config_sync() -> None:
     orig_docs = settings.documents_dir
     fake_collection = _EmptyChromaCollection()
 
@@ -66,8 +66,12 @@ def run_course_rag_config_sync_test() -> None:
             assert fetched.reranker_provider == "bge-m3"
             assert fetched.reranker_model == "BAAI/bge-reranker-v2-m3"
 
-            # 2. GET /ai/rag/status không truyền embedding_provider vẫn trả đúng e5-small, semantic & bge-m3 đã lưu
             with patch.object(rag_store, "get_chroma_collection", return_value=fake_collection):
+                pending = rag.get_course_rag_status(course_id="SOFTWARE IT", embedding_provider=None)
+                assert pending.configured_embedding_provider == "e5-small"
+                assert pending.configured_chunking_strategy == "semantic"
+                assert pending.needs_reindex
+                rag_service.index_documents(course_id="SOFTWARE IT")
                 status_resp = rag.get_course_rag_status(course_id="SOFTWARE IT", embedding_provider=None)
                 assert status_resp.embedding_provider == "e5-small"
                 assert status_resp.chunking_strategy == "semantic"
@@ -172,5 +176,5 @@ def run_course_rag_config_sync_test() -> None:
 
 
 if __name__ == "__main__":
-    run_course_rag_config_sync_test()
+    test_course_rag_config_sync()
     print("OK: Course RAG config persistence & cross-feature sync tests passed.")

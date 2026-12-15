@@ -32,6 +32,8 @@ from app.services.rag.course_config import (
 )
 from app.services.rag.embeddings import normalize_course_id
 from app.services.rag.retriever import _strip_section_prefix
+from app.services.rag.chroma_client import get_collection_name
+from app.services.rag.index_manifest import active_where
 from app.services.rag.store import query_relevant_chunks
 from app.services.rag.answer_styles import (
     ANSWER_STYLE_PROFILES,
@@ -99,15 +101,15 @@ def _sample_course_chunks_evenly(
 ) -> list[dict[str, Any]]:
     """Lấy mẫu phân bổ đều các đoạn văn bản từ ChromaDB để câu hỏi trải đều toàn tài liệu."""
     collection = get_chroma_collection(embedding_provider)
+    allowed_sources = {s.strip() for s in (source_files or []) if s and s.strip()}
     fetched = collection.get(
-        where={"course_id": course_id},
+        where=active_where(course_id, get_collection_name(embedding_provider), allowed_sources),
         include=["documents", "metadatas"],
     )
     ids = fetched.get("ids") or []
     docs = fetched.get("documents") or []
     metas = fetched.get("metadatas") or []
 
-    allowed_sources = {s.strip() for s in (source_files or []) if s and s.strip()}
     all_chunks: list[dict[str, Any]] = []
     for cid, doc, meta in zip(ids, docs, metas):
         meta = meta or {}
@@ -155,20 +157,19 @@ def _collect_generation_chunks(
             retrieved = query_relevant_chunks(
                 query_text=topic.strip(),
                 course_id=course_id,
-                top_k=target_chunks if not allowed_sources else min(target_chunks * 2, 24),
+                top_k=target_chunks,
                 search_mode="hybrid",
                 use_rerank=True,
                 embedding_provider=embedding_provider,
                 reranker_provider=reranker_provider,
                 expand_neighbors=False,
+                source_files=allowed_sources or None,
             )
-            if allowed_sources:
-                retrieved = [c for c in retrieved if str(c.get("source") or "") in allowed_sources]
             chunks = retrieved[:target_chunks]
         except Exception as exc:
-            print(f"[AI-SERVICE] Hybrid RAG failed during question generation ({exc}), falling back to Chroma sampling.", flush=True)
+            print(f"[AI-SERVICE] Hybrid RAG failed during question generation: {exc}", flush=True)
 
-    if len(chunks) < max(2, min(num_questions, 4)):
+    if not topic or not topic.strip():
         sampled = _sample_course_chunks_evenly(
             course_id=course_id,
             embedding_provider=embedding_provider,
@@ -284,11 +285,14 @@ def generate_questions_from_rag(
         reranker_provider=effective_reranker,
     )
     if not chunks:
+        if topic and topic.strip():
+            raise ValueError("Không tìm thấy đoạn giáo trình phù hợp với chủ đề và phạm vi tài liệu đã chọn.")
         raise ValueError(
             f"Học phần '{normalized_course}' chưa có tài liệu giáo trình nào được lập chỉ mục RAG "
             "(hoặc không tìm thấy đoạn phù hợp với các file đã chọn). Vui lòng tải lên và lập chỉ mục tài liệu trước."
         )
 
+    num_questions = min(num_questions, len(chunks))
     source_summary = (
         ", ".join(source_files)
         if source_files
@@ -473,6 +477,8 @@ def generate_questions_from_rag(
                         citations.append(cit_str)
             except (TypeError, ValueError):
                 continue
+        if not citations:
+            continue
 
         criteria_items: list[RubricCriterionItem] = []
         if include_rubric:

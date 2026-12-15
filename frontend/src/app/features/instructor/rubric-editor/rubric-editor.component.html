@@ -256,6 +256,7 @@
                   @if (isPdfChunk(chunk) && chunk.pageStart) {
                     <a
                       [href]="getChunkDocumentUrl(chunk)"
+                      (click)="openDocument($event, getChunkDocumentUrl(chunk))"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="btn btn--ghost btn--xs"

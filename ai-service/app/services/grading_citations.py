@@ -177,7 +177,7 @@ def format_indexed_rag_context(rag_chunks: list[dict[str, Any]]) -> str:
                 else f"Trang {p_start}"
             )
             loc_parts.append(page_label)
-        text = str(chunk.get("expanded_text") or chunk.get("text") or "").strip()
+        text = str(chunk.get("text") or "").strip()
         blocks.append(f"[REF-{idx}] ({' | '.join(loc_parts)})\n{text}")
     return "\n\n".join(blocks)
 
@@ -216,14 +216,18 @@ def resolve_error_citations(
         page_end: Optional[int] = None
         if ref_idx_val is not None:
             matched_chunk = rag_chunks[ref_idx_val - 1]
+            source_text = " ".join(str(matched_chunk.get("text") or "").split())
+            evidence_quote = " ".join(evidence_quote.split())
+            if not evidence_quote or evidence_quote not in source_text:
+                ref_idx_val = None
+
+        if ref_idx_val is not None:
+            matched_chunk = rag_chunks[ref_idx_val - 1]
             chunk_id = str(matched_chunk.get("id") or "") or None
             source = str(matched_chunk.get("source") or "Không rõ")
             section_title = str(matched_chunk.get("section_title") or "").strip()
             page_start = matched_chunk.get("page_start")
             page_end = matched_chunk.get("page_end")
-            if not evidence_quote:
-                raw_text = str(matched_chunk.get("text") or "").strip()
-                evidence_quote = raw_text[:220] + ("..." if len(raw_text) > 220 else "")
         else:
             evidence_quote = ""
 

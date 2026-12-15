@@ -49,6 +49,10 @@ export class RagSearchTesterComponent implements OnChanges {
     return isPdfSource(chunk.source);
   }
 
+  openDocument(event: MouseEvent, url: string): void {
+    this.aiRagService.openDocument(event, url);
+  }
+
   getChunkDocumentUrl(chunk: RagChunkResult): string {
     return this.aiRagService.getChunkDocumentUrl(this.courseCode, chunk);
   }

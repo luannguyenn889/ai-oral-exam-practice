@@ -12,10 +12,11 @@ from app.services.rag.chroma_client import (
 )
 from app.services.rag.chunking import CHUNKING_VERSION
 from app.services.rag.embeddings import normalize_course_id, tokenize_text
+from app.services.rag.index_manifest import active_where
 
 _bm25_cache: dict[str, tuple[Any, list[dict[str, Any]]]] = {}
 _bm25_lock = threading.Lock()
-_course_stats_cache: dict[tuple[str, str, int], dict[str, Any]] = {}
+_course_stats_cache: dict[tuple[str, str, int, str], dict[str, Any]] = {}
 _empty_file_hashes: dict[tuple[str, str, str], str] = {}
 
 
@@ -46,14 +47,15 @@ def _get_course_stats(
     norm_course: str,
     coll_name: str,
 ) -> dict[str, Any]:
-    cache_key = (norm_course, coll_name, id(collection))
+    where = active_where(norm_course, coll_name)
+    cache_key = (norm_course, coll_name, id(collection), repr(where))
     with _bm25_lock:
         cached = _course_stats_cache.get(cache_key)
         if cached is not None:
             return dict(cached)
 
     try:
-        existing = collection.get(where={"course_id": norm_course}, include=["metadatas"])
+        existing = collection.get(where=where, include=["metadatas"])
     except Exception:
         existing = {"ids": [], "metadatas": []}
 
@@ -89,7 +91,8 @@ def get_bm25_index(
     """Khởi tạo hoặc lấy chỉ mục BM25 của một học phần (course_id) từ ChromaDB."""
     norm_course = normalize_course_id(course_id)
     coll_name = get_collection_name(provider)
-    cache_key = f"{norm_course}::{coll_name}"
+    where = active_where(norm_course, coll_name)
+    cache_key = f"{norm_course}::{coll_name}::{where!r}"
     with _bm25_lock:
         if cache_key in _bm25_cache:
             return _bm25_cache[cache_key]
@@ -98,7 +101,7 @@ def get_bm25_index(
     collection = get_coll(provider)
     try:
         course_data = collection.get(
-            where={"course_id": norm_course},
+            where=where,
             include=["documents", "metadatas"],
         )
     except Exception:
@@ -115,7 +118,7 @@ def get_bm25_index(
                     "text": doc,
                     "id": chunk_id,
                     "source": meta.get("source", "Không rõ"),
-                    "course_id": meta.get("course_id", norm_course),
+                    "course_id": norm_course,
                     "index": meta.get("index", 0),
                     "section_title": meta.get("section_title", ""),
                     "noise_score": meta.get("noise_score"),

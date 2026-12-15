@@ -218,7 +218,8 @@ def test_secondary_query_grading_suggest_warnings_and_eval_metrics() -> None:
         )
         assert len(captured) == 1
         assert captured[0]["query_text"] == "Trình bày mô hình Waterfall?"
-        assert "năm bước" in str(captured[0]["secondary_query"])
+        assert "5 giai đoạn tuần tự" in str(captured[0]["secondary_query"])
+        assert "năm bước" not in str(captured[0]["secondary_query"])
         assert captured[0]["expand_neighbors"] is True
 
     # format_rag_context không chứa rác điểm Cosine/RRF nội bộ, có Trang/Slide

@@ -26,7 +26,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String authorization = request.getHeader("Authorization");
         if (authorization != null && authorization.startsWith("Bearer ")) {
             JwtTokenService.TokenClaims claims = tokenService.verify(authorization.substring(7).trim());
-            if (claims != null) {
+            if (claims != null && ((request.getContextPath() + "/api/ai-access").equals(request.getRequestURI())
+                    || claims.roles().stream().noneMatch("AI_INTERNAL"::equalsIgnoreCase))) {
                 List<SimpleGrantedAuthority> authorities = claims.roles().stream()
                         .map(role -> new SimpleGrantedAuthority("ROLE_" + role.toUpperCase(Locale.ROOT)))
                         .toList();

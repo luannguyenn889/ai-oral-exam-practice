@@ -44,6 +44,9 @@ public class UserService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        if ("admin".equalsIgnoreCase(request.role().trim())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Không thể tự đăng ký vai trò quản trị.");
+        }
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Mật khẩu không được vượt quá 72 bytes UTF-8.");

@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from typing import Any
 
 from app.config import settings
@@ -167,18 +168,7 @@ def _extract_fitz_page_preserving_tables(page: Any) -> str:
         return raw_text
 
 
-def _ocr_pdf_pages(
-    file_path: str,
-    page_range: tuple[int, int] | None = None,
-) -> tuple[str, list[tuple[int, str]]]:
-    """Fallback OCR bằng Tesseract khi PDF là bản scan không có lớp text."""
-    try:
-        import fitz
-    except ImportError as exc:
-        raise RuntimeError(
-            "PDF này không có lớp văn bản đọc được. Cần cài PyMuPDF và Tesseract OCR."
-        ) from exc
-
+def _resolve_tesseract_runtime() -> tuple[str, list[str], str]:
     tesseract_cmd = os.environ.get("TESSERACT_CMD") or shutil.which("tesseract")
     if not tesseract_cmd:
         local_app_data = os.environ.get("LOCALAPPDATA", "")
@@ -203,6 +193,7 @@ def _ocr_pdf_pages(
         encoding="utf-8",
         errors="replace",
         check=True,
+        timeout=10,
     )
     available_languages = set(language_result.stdout.splitlines()[1:])
     local_tessdata = settings.resolved_documents_dir.parent / "tessdata"
@@ -215,6 +206,7 @@ def _ocr_pdf_pages(
             encoding="utf-8",
             errors="replace",
             check=True,
+            timeout=10,
         )
         available_languages = set(local_lang_result.stdout.splitlines()[1:])
 
@@ -223,6 +215,84 @@ def _ocr_pdf_pages(
         raise RuntimeError("Tesseract chưa có dữ liệu OCR tiếng Việt hoặc tiếng Anh.")
     language = "+".join(languages)
 
+    return tesseract_cmd, tessdata_args, language
+
+
+def _parse_tesseract_tsv(tsv_text: str, image_width: int, image_height: int) -> tuple[str, list[dict]]:
+    import csv
+    import io
+
+    parts, words = [], []
+    previous = None
+    for row in csv.DictReader(io.StringIO(tsv_text), delimiter="\t", quoting=csv.QUOTE_NONE):
+        text = (row.get("text") or "").strip()
+        if not text or row.get("level", "5") != "5":
+            continue
+        try:
+            x, y, w, h = (int(row[k]) for k in ("left", "top", "width", "height"))
+            key = tuple(int(row[k]) for k in ("block_num", "par_num", "line_num"))
+            confidence = float(row.get("conf") or -1)
+        except (KeyError, TypeError, ValueError):
+            continue
+        right, bottom = min(image_width, x + w), min(image_height, y + h)
+        x, y = max(0, x), max(0, y)
+        if right <= x or bottom <= y or not -1 <= confidence <= 100:
+            continue
+        if previous:
+            parts.append(" " if key == previous else "\n" if key[:2] == previous[:2] else "\n\n")
+        previous = key
+        parts.append(text)
+        words.append(dict(text=text, x=x/image_width, y=y/image_height,
+                          w=(right-x)/image_width, h=(bottom-y)/image_height,
+                          confidence=confidence, block=key[0], paragraph=key[1], line=key[2]))
+    return "".join(parts), words
+
+
+def _recognize_page(page, runtime):
+    import fitz
+    from app.services.rag.ocr_layout_cache import _ocr_cpu_semaphore
+
+    cmd, args, language = runtime
+    with _ocr_cpu_semaphore, tempfile.TemporaryDirectory(prefix="rag_pdf_ocr_") as temp_dir:
+        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+        path = os.path.join(temp_dir, "page.png")
+        pix.save(path)
+        result = subprocess.run(
+            [cmd, path, "stdout", *args, "-l", language, "--oem", "1", "--psm", "3",
+             "-c", "tessedit_create_tsv=1", "tsv"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=60,
+        )
+        text, words = _parse_tesseract_tsv(result.stdout, pix.width, pix.height)
+        return text, dict(page=page.number + 1, rotation=int(page.rotation), image_width=pix.width,
+                          image_height=pix.height, language=language, words=words)
+
+
+def ocr_single_pdf_page_layout(file_path: str, page_number: int) -> dict:
+    try:
+        import fitz
+        with fitz.open(file_path) as doc:
+            if not 1 <= page_number <= len(doc):
+                raise IndexError(page_number)
+            return _recognize_page(doc[page_number - 1], _resolve_tesseract_runtime())[1]
+    except (ImportError, subprocess.SubprocessError, OSError) as exc:
+        raise RuntimeError("OCR unavailable") from exc
+
+
+def _ocr_pdf_pages(
+    file_path: str,
+    page_range: tuple[int, int] | None = None,
+    page_indices: set[int] | None = None,
+    on_page_layout: Callable[[dict], None] | None = None,
+) -> tuple[str, list[tuple[int, str]]]:
+    """Fallback OCR bằng Tesseract khi PDF là bản scan không có lớp text."""
+    try:
+        import fitz
+    except ImportError as exc:
+        raise RuntimeError(
+            "PDF này không có lớp văn bản đọc được. Cần cài PyMuPDF và Tesseract OCR."
+        ) from exc
+
+    runtime = _resolve_tesseract_runtime()
     doc = fitz.open(file_path)
     try:
         total_pages = len(doc)
@@ -231,23 +301,18 @@ def _ocr_pdf_pages(
         start_idx = max(0, page_range[0]) if page_range else 0
         end_idx = min(total_pages - 1, page_range[1]) if page_range else total_pages - 1
         pages_text = []
-        matrix = fitz.Matrix(2, 2)
-        with tempfile.TemporaryDirectory(prefix="rag_pdf_ocr_") as temp_dir:
-            for page_idx in range(start_idx, end_idx + 1):
-                page = doc[page_idx]
-                page_number = page_idx + 1
-                pix = page.get_pixmap(matrix=matrix, alpha=False)
-                image_path = os.path.join(temp_dir, f"page_{page_number:05d}.png")
-                pix.save(image_path)
-                result = subprocess.run(
-                    [tesseract_cmd, image_path, "stdout", *tessdata_args, "-l", language, "--oem", "1", "--psm", "3"],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    check=True,
-                )
-                pages_text.append(result.stdout.strip())
+        for page_idx in range(start_idx, end_idx + 1):
+            if page_indices is not None and page_idx not in page_indices:
+                pages_text.append("")
+                continue
+            try:
+                text, layout = _recognize_page(doc[page_idx], runtime)
+            except subprocess.SubprocessError:
+                pages_text.append("")
+                continue
+            pages_text.append(text)
+            if on_page_layout:
+                on_page_layout(layout)
     finally:
         doc.close()
 
@@ -259,7 +324,38 @@ def _ocr_pdf_pages(
     raise RuntimeError("Tesseract đã chạy nhưng không nhận diện được chữ trong PDF.")
 
 
-def extract_pdf_with_pages(file_path: str) -> tuple[str, list[tuple[int, str]]]:
+def _fill_scanned_pages(
+    file_path: str, pages_text: list[str], start_index: int = 0,
+    on_warning: Callable[[str], None] | None = None,
+    on_ocr_page_layout: Callable[[dict], None] | None = None,
+) -> list[str]:
+    missing = {
+        start_index + offset for offset, page in enumerate(pages_text)
+        if not page.strip() or _PDF_PAGE_NUM_RE.fullmatch(page.strip())
+    }
+    if not missing:
+        return pages_text
+    try:
+        _, entries = _ocr_pdf_pages(
+            file_path,
+            page_range=(start_index, start_index + len(pages_text) - 1),
+            page_indices=missing,
+            **({"on_page_layout": on_ocr_page_layout} if on_ocr_page_layout else {}),
+        )
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        entries = []
+    for page, content in entries:
+        pages_text[page - 1 - start_index] = content
+    unread = sorted({index + 1 for index in missing} - {page for page, _ in entries})
+    if unread and on_warning:
+        on_warning(f"OCR chưa đọc được nội dung ở các trang {', '.join(map(str, unread))}.")
+    return pages_text
+
+
+def extract_pdf_with_pages(
+    file_path: str, on_warning: Callable[[str], None] | None = None,
+    on_ocr_page_layout: Callable[[dict], None] | None = None,
+) -> tuple[str, list[tuple[int, str]]]:
     """Đọc PDF và trả về cả văn bản hoàn chỉnh lẫn ánh xạ theo từng trang để gắn số trang vào chunk."""
     fitz_doc = None
     try:
@@ -269,7 +365,7 @@ def extract_pdf_with_pages(file_path: str) -> tuple[str, list[tuple[int, str]]]:
         pages_text = [_extract_fitz_page_preserving_tables(page) for page in fitz_doc]
         if any(p.strip() for p in pages_text):
             fitz_doc.close()
-            return _clean_pdf_pages_with_map(pages_text)
+            return _clean_pdf_pages_with_map(_fill_scanned_pages(file_path, pages_text, on_warning=on_warning, on_ocr_page_layout=on_ocr_page_layout))
     except Exception:
         if fitz_doc:
             fitz_doc.close()
@@ -283,11 +379,11 @@ def extract_pdf_with_pages(file_path: str) -> tuple[str, list[tuple[int, str]]]:
         reader = pypdf.PdfReader(file_path)
         pages_text = [(page.extract_text() or "").strip() for page in reader.pages]
         if any(p.strip() for p in pages_text):
-            return _clean_pdf_pages_with_map(pages_text)
+            return _clean_pdf_pages_with_map(_fill_scanned_pages(file_path, pages_text, on_warning=on_warning, on_ocr_page_layout=on_ocr_page_layout))
     except Exception:
         pass
 
-    return _ocr_pdf_pages(file_path)
+    return _ocr_pdf_pages(file_path, **({"on_page_layout": on_ocr_page_layout} if on_ocr_page_layout else {}))
 
 
 def extract_pdf_page_window(
@@ -318,7 +414,7 @@ def extract_pdf_page_window(
         ]
         fitz_doc.close()
         if any(p.strip() for p in pages_text):
-            return _clean_pdf_pages(pages_text), start_idx + 1, end_idx + 1
+            return _clean_pdf_pages(_fill_scanned_pages(file_path, pages_text, start_idx)), start_idx + 1, end_idx + 1
     except Exception:
         if fitz_doc:
             fitz_doc.close()
@@ -337,7 +433,7 @@ def extract_pdf_page_window(
             for idx in range(start_idx, end_idx + 1)
         ]
         if any(p.strip() for p in pages_text):
-            return _clean_pdf_pages(pages_text), start_idx + 1, end_idx + 1
+            return _clean_pdf_pages(_fill_scanned_pages(file_path, pages_text, start_idx)), start_idx + 1, end_idx + 1
     except Exception:
         pass
 

@@ -3,9 +3,10 @@
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.config import settings
+from app.routers.rag_access import ai_access
 from app.routers.rag_documents import (
     ALLOWED_EXTENSIONS,
     CourseFolderSyncRequest,
@@ -45,7 +46,7 @@ router = APIRouter(prefix="/ai/rag", tags=["rag"])
 router.include_router(documents_router)
 
 
-@router.post("/index", response_model=RagIndexResponse)
+@router.post("/index", response_model=RagIndexResponse, dependencies=ai_access("write", "json"))
 def index_course_documents(request: RagIndexRequest) -> RagIndexResponse:
     try:
         result = rag_service.index_documents(
@@ -59,7 +60,7 @@ def index_course_documents(request: RagIndexRequest) -> RagIndexResponse:
         raise HTTPException(status_code=500, detail=f"Lỗi khi lập chỉ mục RAG: {exc}") from exc
 
 
-@router.post("/index/start", response_model=RagIndexJobResponse)
+@router.post("/index/start", response_model=RagIndexJobResponse, dependencies=ai_access("write", "json"))
 def start_index_course_documents(request: RagIndexRequest) -> RagIndexJobResponse:
     """Khởi chạy tác vụ đồng bộ & lập chỉ mục ở luồng nền, trả job_id ngay lập tức để UI theo dõi % tiến độ."""
     try:
@@ -70,11 +71,13 @@ def start_index_course_documents(request: RagIndexRequest) -> RagIndexJobRespons
             chunking_strategy=request.chunking_strategy,
         )
         return RagIndexJobResponse(**job)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi khởi chạy tác vụ lập chỉ mục RAG: {exc}") from exc
 
 
-@router.get("/index/jobs/{job_id}", response_model=RagIndexJobResponse)
+@router.get("/index/jobs/{job_id}", response_model=RagIndexJobResponse, dependencies=ai_access("write", "job"))
 def get_index_job_status(job_id: str) -> RagIndexJobResponse:
     job = rag_service.get_index_job(job_id)
     if job is None:
@@ -82,7 +85,7 @@ def get_index_job_status(job_id: str) -> RagIndexJobResponse:
     return RagIndexJobResponse(**job)
 
 
-@router.post("/index/jobs/{job_id}/cancel", response_model=RagIndexJobResponse)
+@router.post("/index/jobs/{job_id}/cancel", response_model=RagIndexJobResponse, dependencies=ai_access("write", "job"))
 def cancel_index_job_endpoint(job_id: str) -> RagIndexJobResponse:
     job = rag_service.cancel_index_job(job_id)
     if job is None:
@@ -90,7 +93,7 @@ def cancel_index_job_endpoint(job_id: str) -> RagIndexJobResponse:
     return RagIndexJobResponse(**job)
 
 
-@router.get("/index/active", response_model=Optional[RagIndexJobResponse])
+@router.get("/index/active", response_model=Optional[RagIndexJobResponse], dependencies=ai_access("write", "query"))
 def get_active_index_job_status(
     course_id: str = Query(default="default", description="Mã học phần cần kiểm tra job đang chạy"),
     embedding_provider: Optional[str] = Query(default=None),
@@ -124,7 +127,7 @@ def _to_chunk_results(chunks: list[dict], fallback_course_id: str) -> list[RagCh
     ]
 
 
-@router.post("/search", response_model=RagSearchResponse)
+@router.post("/search", response_model=RagSearchResponse, dependencies=ai_access("read", "json"))
 def search_course_documents(request: RagSearchRequest) -> RagSearchResponse:
     try:
         chunks = rag_service.query_relevant_chunks(
@@ -153,7 +156,7 @@ def search_course_documents(request: RagSearchRequest) -> RagSearchResponse:
         raise HTTPException(status_code=500, detail=f"Lỗi khi tìm kiếm RAG: {exc}") from exc
 
 
-@router.post("/suggest-answer", response_model=RagSuggestAnswerResponse)
+@router.post("/suggest-answer", response_model=RagSuggestAnswerResponse, dependencies=ai_access("write", "json"))
 def suggest_reference_answer_endpoint(
     request: RagSuggestAnswerRequest,
 ) -> RagSuggestAnswerResponse:
@@ -205,7 +208,7 @@ def suggest_reference_answer_endpoint(
         ) from exc
 
 
-@router.post("/student-hint", response_model=StudentHintResponse)
+@router.post("/student-hint", response_model=StudentHintResponse, dependencies=ai_access("read", "json"))
 def student_hint_endpoint(request: StudentHintRequest) -> StudentHintResponse:
     """Sinh gợi ý 2 cấp độ (từ khóa / dàn ý) giúp sinh viên ôn luyện nói mà không lộ đáp án mẫu."""
     try:
@@ -227,14 +230,14 @@ def student_hint_endpoint(request: StudentHintRequest) -> StudentHintResponse:
         ) from exc
 
 
-@router.post("/chat", response_model=RagChatResponse)
-def rag_chat_endpoint(request: RagChatRequest) -> RagChatResponse:
+@router.post("/chat", response_model=RagChatResponse, dependencies=ai_access("chat", "json"))
+def rag_chat_endpoint(request: RagChatRequest, http_request: Request) -> RagChatResponse:
     """Trợ lý Chatbot AI kết hợp Hybrid RAG, thích ứng theo vai trò Sinh viên / Giảng viên."""
     try:
         result = chat_with_rag_assistant(
             message=request.message,
             history=[item.model_dump() for item in request.history],
-            user_role=request.user_role,
+            user_role=http_request.state.ai_role,
             course_id=request.course_id,
             use_rag=request.use_rag,
             in_exam_room=request.in_exam_room,
@@ -249,7 +252,7 @@ def rag_chat_endpoint(request: RagChatRequest) -> RagChatResponse:
         ) from exc
 
 
-@router.get("/status", response_model=RagStatusResponse)
+@router.get("/status", response_model=RagStatusResponse, dependencies=ai_access("read", "query"))
 def get_course_rag_status(
     course_id: str = Query(default="default", description="Mã học phần cần kiểm tra"),
     embedding_provider: Optional[str] = Query(default=None),
@@ -260,7 +263,7 @@ def get_course_rag_status(
     return RagStatusResponse(**status_dict)
 
 
-@router.get("/presets")
+@router.get("/presets", dependencies=ai_access("staff"))
 def get_preset_questions() -> dict[str, dict[str, str]]:
     """Đọc bộ câu hỏi và Rubric mẫu từ file data/BỘ ĐỀ THI.txt (từ speed-to-text-demo)."""
     preset_path = Path(settings.data_dir)

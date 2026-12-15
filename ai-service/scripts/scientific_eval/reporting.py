@@ -24,7 +24,7 @@ def _configure_matplotlib() -> None:
 
 def plot_retrieval_comparison(retrieval_data: dict[str, Any], output_png: Path) -> Optional[Path]:
     summary = retrieval_data.get("summary") or {}
-    modes = [m for m in ("dense", "bm25", "hybrid") if m in summary]
+    modes = list(summary)
     if not modes:
         return None
 
@@ -33,6 +33,8 @@ def plot_retrieval_comparison(retrieval_data: dict[str, Any], output_png: Path) 
         "dense": "Chỉ Dense\n(Vector)",
         "bm25": "Chỉ BM25\n(Lexical)",
         "hybrid": "Hybrid Search\n(Dense+BM25+RRF)",
+        "hybrid_rerank": "Hybrid + rerank",
+        "hybrid_rerank_bilingual": "Hybrid + rerank + song ngữ",
     }
     metric_keys = [
         ("context_recall", "Context Recall"),
@@ -44,8 +46,8 @@ def plot_retrieval_comparison(retrieval_data: dict[str, Any], output_png: Path) 
         metric_keys.append(("faithfulness", "Faithfulness"))
 
     x = np.arange(len(metric_keys))
-    width = 0.25
-    colors = ["#4C78A8", "#F58518", "#2CA02C"]
+    width = 0.75 / len(modes)
+    colors = ["#4C78A8", "#F58518", "#2CA02C", "#B279A2", "#E45756"]
 
     fig, ax = plt.subplots(figsize=(10, 5.2))
     for i, mode in enumerate(modes):
@@ -355,19 +357,18 @@ def generate_markdown_report(
                 "",
                 f"- Học phần đối chiếu: `{retrieval_data.get('course_id', 'CNPM')}` | Top-K = `{top_k}`",
                 "",
-                f"| Phương pháp | Số câu (N) | Context Recall | Context Precision | Hit Rate@{top_k} | MRR@{top_k} | Noise Rate@{top_k} | Faithfulness |",
-                "|---|---:|---:|---:|---:|---:|---:|---:|",
+                f"| Phương pháp | Số câu (N) | Context Recall | Context Precision | Hit Rate@{top_k} | MRR@{top_k} | Noise Rate@{top_k} | Faithfulness | Recall theo nguồn đã gán nhãn | Truy xuất p95 (ms) |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
             ]
         )
-        for mode in ("dense", "bm25", "hybrid"):
-            if mode not in summary:
-                continue
-            s = summary[mode]
+        for mode, s in summary.items():
             faith_str = f"{s['faithfulness']:.4f}" if s.get("faithfulness") is not None else "N/A"
+            gold_str = f"{s['gold_recall_at_k']:.4f} (N={s['gold_samples']})" if s.get("gold_recall_at_k") is not None else "N/A"
+            p95 = s.get("retrieval_p95_ms")
             lines.append(
                 f"| **{mode.upper()}** | {s['n_questions']} | {s['context_recall']:.4f} | "
                 f"{s['context_precision']:.4f} | {s['hit_rate_at_k']:.4f} | {s['mrr_at_k']:.4f} | "
-                f"{s['noise_rate_at_k']:.4f} | {faith_str} |"
+                f"{s['noise_rate_at_k']:.4f} | {faith_str} | {gold_str} | {p95 if p95 is not None else 'N/A'} |"
             )
         lines.append("")
         if fig1:
@@ -421,7 +422,7 @@ def generate_markdown_report(
         lines.extend(
             [
                 "",
-                "> **Cơ sở tham chiếu khoa học:** Kết quả thực nghiệm đối chiếu với bài báo *\"Searching for Best Practices in Retrieval-Augmented Generation\"* (Wang et al., EMNLP 2024) và các benchmark của LlamaIndex / NVIDIA, xác nhận mốc **512 tokens (overlap 10–20%)** là điểm cân bằng tối ưu giữa độ phủ ngữ cảnh (`Context Recall`) và độ chính xác lọc nhiễu cho tác vụ đối chiếu học thuật.",
+                "Đối chiếu độ phủ, độ chính xác và sai số chấm điểm trong bảng để chọn kích thước đoạn cho học phần đang thử nghiệm.",
                 "",
             ]
         )
@@ -465,7 +466,6 @@ def generate_markdown_report(
             lines.extend(
                 [
                     "",
-                    "> **Nhận định khoa học:** **Hybrid Search (Dense + BM25 + RRF + Rerank)** duy trì ưu thế vượt trội trên toàn bộ 5 bậc nhận thức Bloom, đặc biệt ở nhóm câu hỏi tư duy bậc cao (**Phân tích** và **Đánh giá**) — nơi các phương pháp đơn lẻ (`Dense` hoặc `BM25`) suy giảm mạnh do cần tổng hợp nhiều mệnh đề kiến thức rời rạc trong giáo trình.",
                     "",
                 ]
             )

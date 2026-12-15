@@ -2,23 +2,26 @@
 
 Nhiệm vụ:
 - Khởi chạy lập chỉ mục tài liệu trên luồng nền để tránh timeout/treo HTTP khi tài liệu PDF dày.
-- Ngăn chạy trùng nhiều job đồng thời trên cùng một học phần và cùng nhà cung cấp embedding.
+- Ngăn chạy trùng nhiều job đồng thời trên cùng một học phần.
 - Theo dõi tiến độ thời gian thực (% hoàn thành, file đang xử lý, số đoạn đã embedding) cho UI polling.
 - Cho phép UI tự khôi phục thanh tiến trình khi người dùng tải lại trang (F5).
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+import re
 import threading
 import time
 import uuid
 from typing import Any, Optional
 
-from app.services.rag.chunking import normalize_chunking_strategy
+from app.config import settings
 from app.services.rag.course_config import (
+    get_course_rag_config,
     resolve_course_chunking_strategy,
-    resolve_course_embedding_provider,
-    set_course_rag_config,
 )
 from app.services.rag.embeddings import (
     IndexingCancelledError,
@@ -30,6 +33,33 @@ from app.services.rag.store import index_documents
 _jobs_lock = threading.Lock()
 _jobs: dict[str, dict[str, Any]] = {}
 _MAX_RETAINED_JOBS = 50
+_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rag-index")
+
+
+def _persist_job(job: dict[str, Any]) -> None:
+    directory = settings.resolved_chroma_db_dir / "jobs"
+    path = directory / f"{job['job_id']}.json"
+    temporary_path = path.with_suffix(".tmp")
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        temporary_path.write_text(json.dumps(_snapshot_job(job), ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary_path, path)
+    except OSError as exc:
+        print(f"[AI-SERVICE] Không lưu được trạng thái {job['job_id']}: {exc}", flush=True)
+
+
+def _read_finished_or_interrupted_job(job_id: str) -> Optional[dict[str, Any]]:
+    if not re.fullmatch(r"rag-job-[0-9a-f]{10}", job_id):
+        return None
+    path = settings.resolved_chroma_db_dir / "jobs" / f"{job_id}.json"
+    try:
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if snapshot["status"] in ("queued", "running"):
+        error = "Dịch vụ đã khởi động lại. Hãy chạy đồng bộ lại để tiếp tục."
+        snapshot.update(status="failed", phase="failed", error=error, message=error)
+    return snapshot
 
 
 def _prune_old_jobs_locked() -> None:
@@ -41,7 +71,8 @@ def _prune_old_jobs_locked() -> None:
         if job.get("status") in ("completed", "failed", "cancelled")
     ]
     while len(_jobs) > _MAX_RETAINED_JOBS and completed_ids:
-        _jobs.pop(completed_ids.pop(0), None)
+        jid = completed_ids.pop(0)
+        _jobs.pop(jid, None)
 
 
 def _snapshot_job(job: dict[str, Any]) -> dict[str, Any]:
@@ -93,7 +124,7 @@ def get_active_index_job(
 def get_index_job(job_id: str) -> Optional[dict[str, Any]]:
     with _jobs_lock:
         job = _jobs.get(job_id)
-        return _snapshot_job(job) if job else None
+        return _snapshot_job(job) if job else _read_finished_or_interrupted_job(job_id)
 
 
 def start_index_job(
@@ -104,25 +135,18 @@ def start_index_job(
 ) -> dict[str, Any]:
     """Khởi chạy tác vụ lập chỉ mục ở luồng nền và trả về job_id ngay lập tức."""
     norm_course = normalize_course_id(course_id)
-    if (isinstance(embedding_provider, str) and embedding_provider.strip()) or (
-        isinstance(chunking_strategy, str) and chunking_strategy.strip()
-    ):
-        set_course_rag_config(
-            norm_course,
-            embedding_provider=embedding_provider,
-            chunking_strategy=chunking_strategy,
-        )
-    norm_provider = resolve_course_embedding_provider(norm_course, embedding_provider)
+    norm_provider = normalize_embedding_provider(embedding_provider) if embedding_provider else get_course_rag_config(norm_course)["embedding_provider"]
     norm_strategy = resolve_course_chunking_strategy(norm_course, chunking_strategy)
 
     with _jobs_lock:
-        # Nếu cùng học phần & provider đang chạy nền, tái sử dụng job đó để tránh chạy chồng
+        # Chỉ tái sử dụng job nếu yêu cầu đồng bộ giống nhau.
         for existing in reversed(list(_jobs.values())):
             if (
                 existing.get("course_id") == norm_course
-                and existing.get("embedding_provider") == norm_provider
                 and existing.get("status") in ("queued", "running")
             ):
+                if (existing["embedding_provider"], existing["chunking_strategy"], existing["force_reindex"]) != (norm_provider, norm_strategy, force_reindex):
+                    raise ValueError("Học phần đang có tác vụ đồng bộ với cấu hình khác.")
                 return _snapshot_job(existing)
 
         cancel_event = threading.Event()
@@ -131,7 +155,7 @@ def start_index_job(
         job: dict[str, Any] = {
             "job_id": job_id,
             "course_id": norm_course,
-            "status": "running",
+            "status": "queued",
             "phase": "queued",
             "percent": 1,
             "message": f"Đã đưa tác vụ lập chỉ mục học phần {norm_course} vào hàng đợi...",
@@ -142,6 +166,7 @@ def start_index_job(
             "total_chunks": 0,
             "embedding_provider": norm_provider,
             "chunking_strategy": norm_strategy,
+            "force_reindex": force_reindex,
             "started_ts": now_ts,
             "finished_ts": None,
             "result": None,
@@ -149,6 +174,7 @@ def start_index_job(
             "cancel_event": cancel_event,
         }
         _jobs[job_id] = job
+        _persist_job(job)
         _prune_old_jobs_locked()
         initial_snapshot = _snapshot_job(job)
 
@@ -171,9 +197,18 @@ def start_index_job(
             ):
                 if key in update:
                     current[key] = update[key]
+            if update.get("phase") != current.get("last_persisted_phase") or current["percent"] >= current.get("last_persisted_percent", 0) + 5:
+                _persist_job(current)
+                current["last_persisted_phase"] = current["phase"]
+                current["last_persisted_percent"] = current["percent"]
 
     def _worker() -> None:
         try:
+            with _jobs_lock:
+                if cancel_event.is_set():
+                    raise IndexingCancelledError("Tác vụ lập chỉ mục đã bị hủy.")
+                job["status"] = "running"
+                _persist_job(job)
             res = index_documents(
                 course_id=norm_course,
                 force_reindex=force_reindex,
@@ -194,6 +229,7 @@ def start_index_job(
                         f"Đã hoàn tất đồng bộ {res.get('total_chunks', 0)} đoạn từ "
                         f"{res.get('total_files', 0)} tài liệu."
                     )
+                    _persist_job(current)
         except IndexingCancelledError:
             with _jobs_lock:
                 current = _jobs.get(job_id)
@@ -202,6 +238,7 @@ def start_index_job(
                     current["phase"] = "cancelled"
                     current["finished_ts"] = time.monotonic()
                     current["message"] = "Đã hủy tác vụ lập chỉ mục theo yêu cầu."
+                    _persist_job(current)
         except Exception as exc:
             with _jobs_lock:
                 current = _jobs.get(job_id)
@@ -211,9 +248,9 @@ def start_index_job(
                     current["error"] = str(exc)
                     current["finished_ts"] = time.monotonic()
                     current["message"] = f"Lập chỉ mục thất bại: {exc}"
+                    _persist_job(current)
 
-    worker = threading.Thread(target=_worker, name=f"rag-index-{job_id}", daemon=True)
-    worker.start()
+    _workers.submit(_worker)
     return initial_snapshot
 
 
@@ -222,7 +259,7 @@ def cancel_index_job(job_id: str) -> Optional[dict[str, Any]]:
     with _jobs_lock:
         job = _jobs.get(job_id)
         if not job:
-            return None
+            return _read_finished_or_interrupted_job(job_id)
         if job.get("status") in ("completed", "failed", "cancelled"):
             return _snapshot_job(job)
         ev = job.get("cancel_event")
@@ -230,4 +267,5 @@ def cancel_index_job(job_id: str) -> Optional[dict[str, Any]]:
             ev.set()
         job["phase"] = "cancelling"
         job["message"] = "Đang hủy tác vụ lập chỉ mục..."
+        _persist_job(job)
         return _snapshot_job(job)

@@ -97,6 +97,7 @@ def test_corrective_rag_multi_query_and_retry() -> None:
         course_id="IT3020",
         top_k=4,
         allow_llm=False,
+        embedding_provider="local",
         retriever_fn=_fake_retriever,
     )
     ids = {c["id"] for c in result["chunks"]}
@@ -131,6 +132,7 @@ def test_corrective_rag_retries_when_round_one_empty() -> None:
         course_id="IT3020",
         top_k=4,
         allow_llm=False,
+        embedding_provider="local",
         retriever_fn=_fake_retriever,
     )
     assert result["retried"] is True
@@ -149,28 +151,30 @@ def test_chat_uses_expanded_text_and_history_rewrite(monkeypatch) -> None:
             {
                 "id": "c1",
                 "text": "[2.1 Agile]\nAgile phát triển phần mềm theo từng vòng lặp ngắn.",
-                "expanded_text": (
-                    "[2.1 Agile]\nĐoạn trước bổ sung ngữ cảnh về quy trình linh hoạt.\n"
-                    "Agile phát triển phần mềm theo từng vòng lặp ngắn.\n"
-                    "Đoạn sau giải thích ưu điểm thích ứng thay đổi yêu cầu."
-                ),
+                "neighbor_references": [
+                    {"id": "c0", "source": "Sommerville.pdf", "page_start": 41,
+                     "text": "Đoạn trước bổ sung ngữ cảnh về quy trình linh hoạt."},
+                    {"id": "c2", "source": "Sommerville.pdf", "page_start": 44,
+                     "text": "Đoạn sau giải thích ưu điểm thích ứng thay đổi yêu cầu."},
+                ],
                 "source": "Sommerville.pdf",
                 "section_title": "2.1 Agile",
                 "page_start": 42,
                 "page_end": 43,
-                "dense_sim": 0.78,
+                "dense_sim": 0.90,
             }
         ]
 
     monkeypatch.setattr(rag_chat, "query_relevant_chunks", _fake_query_relevant_chunks)
 
-    # Kiểm tra _format_rag_blocks_and_citations ưu tiên expanded_text cho prompt nhưng giữ snippet gọn từ text
     blocks, citations = rag_chat._format_rag_blocks_and_citations(
-        _fake_query_relevant_chunks(query_text="test")
+        rag_chat.chunks_with_neighbor_references(_fake_query_relevant_chunks(query_text="test"))
     )
     assert "Đoạn trước bổ sung ngữ cảnh" in blocks
     assert "Đoạn sau giải thích ưu điểm" in blocks
     assert "Đoạn trước bổ sung ngữ cảnh" not in citations[0]["snippet"]
+    assert citations[1]["page_start"] == 41
+    assert citations[2]["page_start"] == 44
 
     captured_kwargs.clear()
     res = rag_chat.chat_with_rag_assistant(

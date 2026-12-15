@@ -45,6 +45,9 @@ export function mapRagStatus(res: RawRagStatus): RagStatus {
     totalFiles: res.total_files,
     files: res.files || [],
     embeddingProvider: res.embedding_provider,
+    configuredEmbeddingProvider: res.configured_embedding_provider,
+    configuredChunkingStrategy: res.configured_chunking_strategy,
+    warnings: res.warnings || [],
     embeddingModel: res.embedding_model,
     rerankerProvider: res.reranker_provider,
     rerankerModel: res.reranker_model,
@@ -101,6 +104,8 @@ export function mapIndexJob(res: RawRagIndexJob): RagIndexJobStatus {
           totalChunks: res.result.total_chunks,
           embeddingModel: res.result.embedding_model,
           chunkingStrategy: res.result.chunking_strategy,
+          warnings: res.result.warnings || [],
+          files: res.result.files || {},
         }
       : null,
     error: res.error ?? null,

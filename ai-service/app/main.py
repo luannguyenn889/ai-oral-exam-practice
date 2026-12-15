@@ -26,6 +26,7 @@ from app.services import rag_service
 from app.services.gemini_client import get_gemini_api_keys, has_gemini_api_key
 from app.services.groq_client import get_groq_api_keys, has_groq_api_key
 from app.services.rag.document_storage import get_document_storage
+from app.routers.rag_access import ai_access
 
 
 @asynccontextmanager
@@ -109,7 +110,7 @@ def get_ai_config() -> dict[str, Any]:
     }
 
 
-@app.put("/ai/config", tags=["operations"])
+@app.put("/ai/config", tags=["operations"], dependencies=ai_access("admin"))
 def update_ai_config(payload: AiConfigUpdateRequest) -> dict[str, Any]:
     try:
         updated_model = persist_default_llm_model(payload.default_llm_model)
