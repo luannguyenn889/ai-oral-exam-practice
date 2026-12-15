@@ -143,6 +143,10 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
     return isPdfSource(chunk.source);
   }
 
+  openDocument(event: MouseEvent, url: string): void {
+    this.aiRagService.openDocument(event, url);
+  }
+
   getChunkDocumentUrl(chunk: RagChunkResult): string {
     return this.aiRagService.getChunkDocumentUrl(this.selectedCourseCode, chunk);
   }

@@ -3,6 +3,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from app.routers.rag_access import ai_access
 
 from app.schemas.question_import_schema import (
     QuestionExtractResponse,
@@ -62,6 +63,7 @@ async def extract_questions_from_document(
 
 @router.post(
     "/generate-from-rag",
+    dependencies=ai_access("write", "json"),
     response_model=QuestionExtractResponse,
     status_code=status.HTTP_200_OK,
     summary="AI tự động sinh bộ câu hỏi vấn đáp (+ đáp án mẫu & Rubric) trực tiếp từ kho tài liệu RAG của học phần",

@@ -51,6 +51,9 @@
             </div>
             @if (ec.evidenceQuote) {
               <blockquote class="error-citation-quote">"{{ ec.evidenceQuote }}"</blockquote>
+              @if (courseCode && ec.source && ec.source.toLowerCase().endsWith('.pdf')) {
+                <button type="button" class="btn btn--secondary btn--sm" (click)="openEvidence(ec)">Đối chiếu trên PDF</button>
+              }
             }
           </div>
         }
@@ -63,4 +66,9 @@
       <li>⚠️ {{ m }}</li>
     }
   </ul>
+}
+
+@if (evidence) {
+  <app-rag-chunk-preview-modal [courseCode]="courseCode" [chunk]="evidence"
+    highlightKind="evidence" (closed)="evidence = null" />
 }

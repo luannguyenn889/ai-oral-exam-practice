@@ -49,7 +49,15 @@ class Settings(BaseSettings):
     reranker_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     bge_reranker_model_name: str = "BAAI/bge-reranker-v2-m3"
     warmup_reranker: bool = True
+    ocr_layout_cache_dir: str = "data/ocr_layout_cache"
+    ocr_max_concurrency: int = 2
+
+    @property
+    def resolved_ocr_layout_cache_dir(self) -> Path:
+        return (BASE_DIR / self.ocr_layout_cache_dir).resolve()
+
     max_upload_size_mb: int = 50
+    rag_authorization_url: str = "http://localhost:8080/api/ai-access"
     rag_min_relevance_enabled: bool = True
     rag_bilingual_expansion_enabled: bool = True
     rag_llm_query_expansion_enabled: bool = True

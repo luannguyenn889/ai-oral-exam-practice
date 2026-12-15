@@ -636,11 +636,6 @@ export class MockPracticeApi extends PracticeApi {
   override saveCourse(course: Partial<Course>): Observable<Course> {
     const backendUrl = `${environment.apiBaseUrl}/courses`;
     const isUuid = course.id && course.id.includes('-') && course.id.length > 20;
-    const existingCourse = course.id
-      ? this.mockCourses.find((c) => c.id === course.id)
-      : undefined;
-    const oldCode = isUuid ? existingCourse?.code : undefined;
-
     const payload = {
       id: isUuid ? course.id : null,
       code: (course.code || 'IT-NEW').toUpperCase().trim(),
@@ -676,9 +671,6 @@ export class MockPracticeApi extends PracticeApi {
         } else {
           this.mockCourses.unshift(courseObj);
         }
-        this.aiRagService
-          .syncCourseFolder(courseObj.code, oldCode, courseObj.id)
-          .subscribe({ error: () => {} });
         return courseObj;
       }),
       catchError((err) => {
@@ -708,9 +700,6 @@ export class MockPracticeApi extends PracticeApi {
         this.mockQuestions = this.mockQuestions.filter(
           (q) => q.courseId !== targetId && q.courseId !== targetCode,
         );
-        this.aiRagService
-          .deleteCourseFolder(targetCode, targetId)
-          .subscribe({ error: () => {} });
         return undefined;
       }),
       catchError((err) => {

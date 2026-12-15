@@ -58,6 +58,8 @@ export interface RagIndexJobStatus {
     totalChunks: number;
     embeddingModel: string;
     chunkingStrategy?: string;
+    warnings?: string[];
+    files?: Record<string, 'indexed' | 'unchanged' | 'empty' | 'failed' | 'stale'>;
   } | null;
   error?: string | null;
 }
@@ -93,6 +95,8 @@ export interface RawRagStatus {
   total_files: number;
   files: string[];
   embedding_provider?: EmbeddingProviderOption;
+  configured_embedding_provider?: EmbeddingProviderOption;
+  configured_chunking_strategy?: ChunkingStrategyOption;
   embedding_model: string;
   reranker_provider?: RerankerProviderOption;
   reranker_model: string;
@@ -100,6 +104,7 @@ export interface RawRagStatus {
   hybrid_bm25_active: boolean;
   search_modes_available: string[];
   features: string[];
+  warnings?: string[];
   error?: string | null;
 }
 
@@ -112,6 +117,8 @@ export interface RawRagIndexResponse {
   total_chunks: number;
   embedding_model: string;
   chunking_strategy?: string;
+  warnings?: string[];
+  files?: Record<string, 'indexed' | 'unchanged' | 'empty' | 'failed' | 'stale'>;
 }
 
 export interface RawRagChunkItem {
@@ -295,4 +302,28 @@ export interface RawRagChatResponse {
   course_id?: string | null;
   llm_model: string;
   warnings?: string[];
+}
+
+export interface OcrWordBox {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  confidence: number;
+  block: number;
+  paragraph: number;
+  line: number;
+}
+
+export interface OcrPageLayout {
+  page: number;
+  type: 'ocr';
+  version: number;
+  rotation: number;
+  imageWidth: number;
+  imageHeight: number;
+  language: string;
+  cached: boolean;
+  words: OcrWordBox[];
 }

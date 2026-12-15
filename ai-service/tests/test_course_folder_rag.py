@@ -1,9 +1,11 @@
 """Kiểm thử quản lý thư mục giáo trình theo mã học phần và API đồng bộ/xóa kho RAG."""
 
+import asyncio
 import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+import chromadb
 
 AI_SERVICE_DIR = Path(__file__).resolve().parent.parent
 if str(AI_SERVICE_DIR) not in sys.path:
@@ -16,64 +18,23 @@ from app.services.rag import folders as rag_folders
 from app.services.rag import store as rag_store
 
 
-def _run_sync(coro):
-    """Chạy coroutine đồng bộ không dùng event loop/socketpair."""
-    try:
-        coro.send(None)
-    except StopIteration as exc:
-        return exc.value
-    raise RuntimeError("Coroutine suspended unexpectedly in synchronous test runner.")
-
-
 class _FakeUploadFile:
     def __init__(self, filename: str, data: bytes) -> None:
         self.filename = filename
         self._data = data
 
-    async def read(self) -> bytes:
-        return self._data
-
-
-class _FakeChromaCollection:
-    def __init__(self) -> None:
-        self.items: dict[str, dict[str, object]] = {}
-
-    def get(self, where=None, include=None):
-        where = where or {}
-        target_course = where.get("course_id")
-        matched_ids = []
-        matched_docs = []
-        matched_metas = []
-        for cid, entry in self.items.items():
-            meta = entry["metadata"]
-            if target_course is None or meta.get("course_id") == target_course:
-                matched_ids.append(cid)
-                matched_docs.append(entry["document"])
-                matched_metas.append(meta)
-        result = {"ids": matched_ids}
-        if include and "documents" in include:
-            result["documents"] = matched_docs
-        if include and "metadatas" in include:
-            result["metadatas"] = matched_metas
-        return result
-
-    def upsert(self, ids, documents, metadatas, embeddings=None) -> None:
-        for cid, doc, meta in zip(ids, documents, metadatas):
-            self.items[cid] = {"document": doc, "metadata": dict(meta)}
-
-    def delete(self, ids=None, where=None) -> None:
-        for cid in ids or []:
-            self.items.pop(cid, None)
+    async def read(self, size=-1) -> bytes:
+        return self._data if size < 0 else self._data[:size]
 
 
 def _fake_embed(texts: list[str], task: str = "document", provider=None) -> list[list[float]]:
     return [[float((i % 5) + 1) * 0.1] * 8 for i, _ in enumerate(texts)]
 
 
-def run_course_folder_lifecycle_test() -> None:
+def test_course_folder_lifecycle() -> None:
     orig_docs = settings.documents_dir
     orig_bm25 = dict(rag_service._bm25_cache)
-    fake_collection = _FakeChromaCollection()
+    orig_chroma_dir = settings.chroma_db_dir
 
     with tempfile.TemporaryDirectory(
         prefix="rag_course_folder_test_", ignore_cleanup_errors=True
@@ -81,6 +42,8 @@ def run_course_folder_lifecycle_test() -> None:
         docs_root = Path(tmp_dir) / "documents"
         docs_root.mkdir(parents=True, exist_ok=True)
         settings.documents_dir = str(docs_root)
+        settings.chroma_db_dir = str(Path(tmp_dir) / "chroma")
+        fake_collection = chromadb.PersistentClient(path=settings.chroma_db_dir).get_or_create_collection("folder_test")
         rag_service._bm25_cache.clear()
 
         try:
@@ -101,7 +64,7 @@ def run_course_folder_lifecycle_test() -> None:
                     "Kiến trúc hướng dịch vụ và kiểm thử hộp đen giúp đảm bảo chất lượng hệ thống phần mềm.\n"
                     * 3
                 ).encode("utf-8")
-                res_upload = _run_sync(
+                res_upload = asyncio.run(
                     rag.upload_and_index_document(
                         course_id="IT4010",
                         force_reindex=False,
@@ -115,7 +78,7 @@ def run_course_folder_lifecycle_test() -> None:
                 res_preview = rag.preview_course_document("IT4010", "tai_lieu.txt")
                 assert "Kiến trúc hướng dịch vụ" in str(res_preview["content"])
 
-                res_open = rag.download_or_open_course_document("IT4010", "tai_lieu.txt")
+                res_open = rag.download_or_open_course_document("IT4010", "tai_lieu.txt", redirect=False, download=False)
                 assert Path(res_open.path) == docs_root / "IT4010" / "tai_lieu.txt"
 
                 # 3. Giả lập di chuyển từ thư mục UUID cũ sang mã học phần IT4010
@@ -167,8 +130,9 @@ def run_course_folder_lifecycle_test() -> None:
             rag_service._bm25_cache.clear()
             rag_service._bm25_cache.update(orig_bm25)
             settings.documents_dir = orig_docs
+            settings.chroma_db_dir = orig_chroma_dir
 
 
 if __name__ == "__main__":
-    run_course_folder_lifecycle_test()
+    test_course_folder_lifecycle()
     print("COURSE FOLDER LIFECYCLE TESTS PASSED!")

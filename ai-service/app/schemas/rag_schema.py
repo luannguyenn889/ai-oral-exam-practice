@@ -38,6 +38,7 @@ class RagIndexResponse(BaseModel):
     embedding_model: str
     chunking_strategy: str = "recursive"
     warnings: list[str] = Field(default_factory=list)
+    files: dict[str, Literal["indexed", "unchanged", "empty", "failed", "stale"]] = Field(default_factory=dict)
 
 
 class RagIndexJobResponse(BaseModel):
@@ -109,6 +110,8 @@ class RagSearchResponse(BaseModel):
 
 
 class RagStatusResponse(BaseModel):
+    configured_embedding_provider: Optional[str] = None
+    configured_chunking_strategy: Optional[ChunkingStrategy] = None
     course_id: str
     status: str
     storage_backend: str = "local"
@@ -302,3 +305,27 @@ class RagChatResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+
+
+class OcrWordBox(BaseModel):
+    text: str
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(ge=0, le=1)
+    h: float = Field(ge=0, le=1)
+    confidence: float = -1
+    block: int = 0
+    paragraph: int = 0
+    line: int = 0
+
+
+class OcrPageLayoutResponse(BaseModel):
+    page: int = Field(ge=1)
+    type: Literal["ocr"] = "ocr"
+    version: int = 1
+    rotation: int = 0
+    image_width: int = Field(gt=0)
+    image_height: int = Field(gt=0)
+    language: str = ""
+    cached: bool = False
+    words: list[OcrWordBox] = Field(default_factory=list)

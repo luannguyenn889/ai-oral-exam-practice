@@ -36,8 +36,8 @@ def _resolve_store_dep(name: str, default: Any) -> Any:
     return default
 
 
-def _get_course_index_lock(course_id: str, collection_name: str) -> threading.Lock:
-    key = f"{normalize_course_id(course_id)}::{collection_name}"
+def _get_course_index_lock(course_id: str) -> threading.Lock:
+    key = normalize_course_id(course_id)
     with _course_locks_guard:
         if key not in _course_index_locks:
             _course_index_locks[key] = threading.Lock()

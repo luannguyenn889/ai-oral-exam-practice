@@ -51,7 +51,7 @@ Backend mặc định kết nối PostgreSQL tại `localhost:5432/ai_oral_exam_
 
 ### API đăng ký và đăng nhập
 
-- `POST /api/auth/register` với JSON `{"email":"sv@example.com","fullName":"Nguyen Van A","password":"matkhau123","role":"student"}`. `role` nhận `student`, `instructor` (giáo viên) hoặc `admin` và được lưu đúng vào tài khoản.
+- `POST /api/auth/register` với JSON `{"email":"sv@example.com","fullName":"Nguyen Van A","password":"matkhau123","role":"student"}`. Tự đăng ký hỗ trợ `student` và `instructor`. Quyền `admin` do hệ thống cấp.
 - `POST /api/auth/login` với JSON `{"email":"sv@example.com","password":"matkhau123"}`.
 - Cả hai endpoint trả `accessToken`, `tokenType`, `expiresIn` và thông tin user. Gửi token cho các API cần đăng nhập bằng header `Authorization: Bearer <accessToken>`.
 - Email đã tồn tại trả `409`; thông tin đăng nhập sai hoặc tài khoản bị khóa trả `401`; dữ liệu không hợp lệ trả `400`.
@@ -65,6 +65,10 @@ npm.cmd start
 ```
 
 Mở `http://localhost:4200`. Frontend dùng proxy `/api` sang Spring Boot. Backend health endpoint là `http://localhost:8080/api/health`; AI health endpoint là `http://localhost:8000/health`.
+
+Các API RAG, sinh câu hỏi từ giáo trình và chấm điểm yêu cầu `Authorization: Bearer <access_token>` từ Spring Boot. FastAPI xác minh quyền qua `RAG_AUTHORIZATION_URL` (mặc định `http://localhost:8080/api/ai-access`, Docker dùng `http://backend:8080/api/ai-access`). Người dùng đã đăng nhập đọc được các học phần đang hoạt động. Chủ học phần và quản trị viên có quyền cập nhật tài liệu và chỉ mục. Khi triển khai, đặt `JWT_SECRET` riêng cho môi trường.
+
+Để đánh giá truy xuất với nguồn được gán nhãn, thêm `gold_sources` vào từng mục trong bản sao `benchmark_52.json`. Ví dụ `[{"source":"giaotrinh.pdf","page":42}]` dùng số trang của tệp. Lệnh `retrieval` trong `scripts/scientific_eval/run_eval.py` báo cáo Recall@k cho những câu đã gán nguồn và p95 cho từng cấu hình truy xuất.
 
 ## Lệnh build
 

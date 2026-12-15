@@ -9,6 +9,7 @@ Nhiệm vụ:
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from google.genai import types
@@ -22,7 +23,7 @@ from app.services.rag.course_config import (
     resolve_course_reranker_provider,
 )
 from app.services.rag.embeddings import normalize_course_id
-from app.services.rag.retriever import _strip_section_prefix
+from app.services.rag.retriever import _strip_section_prefix, chunks_with_neighbor_references
 from app.services.rag.store import query_relevant_chunks
 
 
@@ -31,7 +32,6 @@ def _format_rag_blocks_and_citations(
 ) -> tuple[str, list[dict[str, Any]]]:
     blocks: list[str] = []
     citations: list[dict[str, Any]] = []
-    seen_keys: set[tuple[str, str, Any]] = set()
 
     for idx, chunk in enumerate(chunks, start=1):
         source = str(chunk.get("source") or "Giáo trình").strip()
@@ -41,11 +41,6 @@ def _format_rag_blocks_and_citations(
         raw_core = _strip_section_prefix(str(chunk.get("text") or "")).strip()
         clean_core = " ".join(_clean_html_to_text(raw_core).split())
         snippet = clean_core[:200] + ("..." if len(clean_core) > 200 else "")
-
-        raw_expanded = _strip_section_prefix(
-            str(chunk.get("expanded_text") or chunk.get("text") or "")
-        ).strip()
-        clean_body = " ".join(_clean_html_to_text(raw_expanded).split())
 
         loc_parts = [f"Nguồn: {source}"]
         if section:
@@ -57,20 +52,14 @@ def _format_rag_blocks_and_citations(
                 else f"Trang {p_start}"
             )
             loc_parts.append(page_label)
-        blocks.append(f"[REF-{idx}] ({' | '.join(loc_parts)})\n{clean_body[:1100]}")
-
-        dedup_key = (source, section, p_start)
-        if dedup_key not in seen_keys:
-            seen_keys.add(dedup_key)
-            citations.append(
-                {
-                    "source": source,
-                    "section_title": section,
-                    "page_start": p_start,
-                    "page_end": p_end,
-                    "snippet": snippet,
-                }
-            )
+        blocks.append(f"[REF-{idx}] ({' | '.join(loc_parts)})\n{clean_core[:1100]}")
+        citations.append({
+            "source": source,
+            "section_title": section,
+            "page_start": p_start,
+            "page_end": p_end,
+            "snippet": snippet,
+        })
     return "\n\n".join(blocks), citations
 
 
@@ -164,8 +153,8 @@ def chat_with_rag_assistant(
             )
             chunks = retrieval["chunks"]
             rag_confidence = str(retrieval.get("confidence") or "none")
-            if chunks:
-                rag_context_str, citations = _format_rag_blocks_and_citations(chunks)
+            if chunks and rag_confidence in ("high", "medium"):
+                rag_context_str, citations = _format_rag_blocks_and_citations(chunks_with_neighbor_references(chunks))
                 used_rag = True
         except Exception as exc:
             warnings.append(f"Không truy xuất được giáo trình RAG ({exc}); trả lời theo kiến thức tổng quát.")
@@ -175,7 +164,7 @@ def chat_with_rag_assistant(
             warnings.append("Chưa cấu hình GEMINI_API_KEY khả dụng, đang trả lời ở chế độ dự phòng.")
         return {
             "reply": _build_fallback_reply(clean_msg, user_role, citations),
-            "citations": citations,
+            "citations": citations[:1],
             "used_rag": used_rag,
             "course_id": normalized_course,
             "llm_model": "mock-fallback" if target_model.lower() != "mock" else "mock",
@@ -200,7 +189,7 @@ def chat_with_rag_assistant(
         else (
             f"LƯU Ý RAG: Không tìm thấy đoạn trích giáo trình đủ liên quan trong học phần {normalized_course}. "
             "Hãy trả lời thận trọng bằng kiến thức nền tảng và KHÔNG bịa tên mục hoặc số trang giáo trình.\n\n"
-            if use_rag and normalized_course and rag_confidence == "none"
+            if use_rag and normalized_course
             else ""
         )
     )
@@ -213,7 +202,7 @@ def chat_with_rag_assistant(
         f"TIN NHẮN MỚI CỦA NGƯỜI DÙNG:\n{clean_msg}\n\n"
         "QUY TẮC TRẢ LỜI:\n"
         "1. BẮT BUỘC viết bằng tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả.\n"
-        "2. Nếu có ngữ cảnh giáo trình RAG liên quan, ưu tiên bám sát nội dung giáo trình đó và không bịa số trang.\n"
+        "2. Sau mỗi ý dựa trên giáo trình, ghi [REF-k] tương ứng. Chỉ sử dụng mã trong ngữ cảnh đã cho.\n"
         "3. Trình bày gọn gàng bằng văn bản thuần (xuống dòng và dùng `- ` cho các ý chính), tránh dùng thẻ HTML hay bảng Markdown rối mắt.\n"
         "4. Độ dài vừa phải (khoảng 60–220 từ trừ khi người dùng yêu cầu phân tích sâu)."
     )
@@ -227,12 +216,16 @@ def chat_with_rag_assistant(
             )
         )
         reply_text = _clean_html_to_text((response.text or "").strip())
+        used_refs = dict.fromkeys(int(ref) for ref in re.findall(r"\[REF-([0-9]{1,3})\]", reply_text))
+        selected_citations = [citations[ref - 1] for ref in used_refs if 1 <= ref <= len(citations)]
+        reply_text = re.sub(r"[ \t]*\[REF-[0-9]{1,3}\]", "", reply_text).strip()
         if not reply_text:
             reply_text = _build_fallback_reply(clean_msg, user_role, citations)
+            selected_citations = citations[:1]
         return {
             "reply": reply_text,
-            "citations": citations,
-            "used_rag": used_rag,
+            "citations": selected_citations,
+            "used_rag": bool(selected_citations),
             "course_id": normalized_course,
             "llm_model": target_model,
             "warnings": warnings,
@@ -242,7 +235,7 @@ def chat_with_rag_assistant(
         warnings.append(f"LLM gặp sự cố ({exc}), đã chuyển sang phản hồi dự phòng.")
         return {
             "reply": _build_fallback_reply(clean_msg, user_role, citations),
-            "citations": citations,
+            "citations": citations[:1],
             "used_rag": used_rag,
             "course_id": normalized_course,
             "llm_model": f"{target_model} (fallback)",

@@ -39,6 +39,7 @@ from app.services.grading_citations import (
     format_indexed_rag_context as _format_indexed_rag_context,
     resolve_error_citations as _resolve_error_citations,
 )
+from app.services.rag.retriever import chunks_with_neighbor_references
 
 
 def _build_default_rubric(request: EvaluationRequest) -> list[dict[str, Any]]:
@@ -158,6 +159,7 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
     rag_chunks: list[dict[str, Any]] = []
     rag_context_str = ""
     rag_refs: list[RagReference] = []
+    rag_warning = ""
 
     if request.rag_config.enabled:
         # Truy vấn RAG bằng Câu hỏi + Đáp án mẫu & Rubric (nguồn chuẩn),
@@ -166,18 +168,25 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
             request.reference_answer or "",
             rubric_items,
         )
-        rag_chunks = rag_service.query_relevant_chunks(
-            query_text=request.question,
-            course_id=request.course_id,
-            top_k=request.rag_config.top_k,
-            score_threshold=request.rag_config.score_threshold,
-            search_mode=request.rag_config.search_mode,
-            use_rerank=request.rag_config.use_rerank,
-            embedding_provider=effective_provider,
-            reranker_provider=effective_reranker,
-            secondary_query=ground_truth_secondary_query,
-            expand_neighbors=request.rag_config.expand_neighbors,
-        )
+        try:
+            rag_chunks = rag_service.query_relevant_chunks(
+                query_text=request.question,
+                course_id=request.course_id,
+                top_k=request.rag_config.top_k,
+                score_threshold=request.rag_config.score_threshold,
+                search_mode=request.rag_config.search_mode,
+                use_rerank=request.rag_config.use_rerank,
+                embedding_provider=effective_provider,
+                reranker_provider=effective_reranker,
+                secondary_query=ground_truth_secondary_query,
+                expand_neighbors=request.rag_config.expand_neighbors,
+            )
+        except Exception as exc:
+            print(f"[AI-SERVICE] Không truy xuất được nguồn đối chiếu khi chấm: {exc}", flush=True)
+            rag_warning = "Truy xuất giáo trình gặp lỗi. Cần giảng viên kiểm tra kết quả."
+        if not rag_chunks and not rag_warning:
+            rag_warning = "Chưa tìm thấy đoạn giáo trình phù hợp để đối chiếu."
+        rag_chunks = chunks_with_neighbor_references(rag_chunks)
         rag_context_str = _format_indexed_rag_context(rag_chunks)
         for chunk in rag_chunks:
             preview = chunk.get("text", "")
@@ -199,7 +208,11 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
 
     llm_model = (request.llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
     if llm_model.lower() == "mock":
-        return _evaluate_mock(request, rubric_items, rag_refs, start_ts, effective_provider)
+        result = _evaluate_mock(request, rubric_items, rag_refs, start_ts, effective_provider)
+        if rag_warning:
+            result.uncertainty_notes.append(rag_warning)
+            result.needs_human_review = True
+        return result
 
     # 2. Xây dựng Prompt chấm điểm phân định rõ trọng số: Đáp án mẫu & Rubric (chính) > RAG Context (bổ trợ)
     rubric_json_str = json.dumps(rubric_items, ensure_ascii=False, indent=2)
@@ -343,8 +356,8 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON (không kèm bất k�
         improvements=improvements_list,
         uncertainty_notes=[
             str(u) for u in (parsed.get("uncertainty_notes") or []) if str(u).strip()
-        ],
-        needs_human_review=bool(parsed.get("needs_human_review", False)),
+        ] + ([rag_warning] if rag_warning else []),
+        needs_human_review=bool(rag_warning or parsed.get("needs_human_review", False)),
         rag_references=rag_refs,
         metadata=EvaluationMetadata(
             llm_model=llm_model,

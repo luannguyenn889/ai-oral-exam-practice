@@ -20,6 +20,8 @@ import { RagDocumentPreviewComponent } from '../rag-document-preview/rag-documen
         [totalChars]="totalChars"
         [serverFileUrl]="serverFileUrl"
         [pdfPreviewUrl]="pdfPreviewUrl"
+        [highlightKind]="highlightKind"
+        (textRequested)="requestText()"
         [highlightExcerpt]="chunk.text"
         [highlightTerms]="chunk.matchedTerms || []"
         [pageStart]="chunk.pageStart ?? null"
@@ -33,6 +35,7 @@ export class RagChunkPreviewModalComponent implements OnChanges {
   private readonly aiRagService = inject(AiRagService);
   private readonly toast = inject(ToastService);
 
+  @Input() highlightKind: 'excerpt' | 'evidence' = 'excerpt';
   @Input() courseCode = '';
   @Input() chunk: RagChunkResult | null = null;
   @Output() closed = new EventEmitter<void>();
@@ -70,6 +73,19 @@ export class RagChunkPreviewModalComponent implements OnChanges {
         )
       : '';
 
+    if (this.pdfPreviewUrl) {
+      this.loading = false;
+      return;
+    }
+    this.fetchText(targetChunk);
+  }
+
+  requestText(): void {
+    if (this.chunk && !this.loading && !this.content) this.fetchText(this.chunk);
+  }
+
+  private fetchText(targetChunk: RagChunkResult): void {
+    this.loading = true;
     const useWindow = isPdfSource(targetChunk.source) && Boolean(targetChunk.pageStart);
     this.aiRagService
       .previewCourseDocument(
@@ -79,7 +95,7 @@ export class RagChunkPreviewModalComponent implements OnChanges {
       )
       .subscribe({
         next: (res) => {
-          if (this.chunk?.chunkId !== targetChunk.chunkId) return;
+          if (this.chunk !== targetChunk) return;
           if (res.pdfPreviewAvailable) {
             this.pdfPreviewUrl = this.aiRagService.getDocumentPdfPreviewUrl(
               this.courseCode,
@@ -91,13 +107,13 @@ export class RagChunkPreviewModalComponent implements OnChanges {
             // Fallback về toàn văn nếu đoạn trích nằm ngoài cửa sổ ±3 trang
             this.aiRagService.previewCourseDocument(this.courseCode, targetChunk.source).subscribe({
               next: (fullRes) => {
-                if (this.chunk?.chunkId !== targetChunk.chunkId) return;
+                if (this.chunk !== targetChunk) return;
                 this.content = fullRes.content;
                 this.totalChars = fullRes.totalChars;
                 this.loading = false;
               },
               error: () => {
-                if (this.chunk?.chunkId !== targetChunk.chunkId) return;
+                if (this.chunk !== targetChunk) return;
                 this.content = res.content;
                 this.totalChars = res.totalChars;
                 this.loading = false;
@@ -110,7 +126,7 @@ export class RagChunkPreviewModalComponent implements OnChanges {
           this.loading = false;
         },
         error: (err) => {
-          if (this.chunk?.chunkId !== targetChunk.chunkId) return;
+          if (this.chunk !== targetChunk) return;
           this.loading = false;
           this.toast.error(err?.error?.detail || 'Không thể đọc nội dung tài liệu từ Server.');
           this.closed.emit();

@@ -1,5 +1,7 @@
 import { Injectable, inject } from '@angular/core';
+import { ToastService } from './toast.service';
 import { HttpClient, HttpEvent, HttpEventType } from '@angular/common/http';
+import type { OcrPageLayout } from './ai-rag.models';
 import { Observable, filter, map, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
@@ -83,7 +85,39 @@ export interface DocumentPreviewResult {
   providedIn: 'root',
 })
 export class AiRagService {
+  private readonly ocrLayoutCache = new Map<string, OcrPageLayout>();
+
+  deriveOcrLayoutUrl(pdfUrl: string): string | null {
+    const url = pdfUrl.split(/[?#]/)[0];
+    return url.startsWith(this.aiUrl + '/ai/rag/documents/') && /\.pdf$/i.test(url)
+      ? url + '/ocr-layout' : null;
+  }
+
+  getDocumentOcrLayout(url: string, page: number): Observable<OcrPageLayout> {
+    const key = url + '?page=' + page;
+    const hit = this.ocrLayoutCache.get(key);
+    if (hit) {
+      this.ocrLayoutCache.delete(key);
+      this.ocrLayoutCache.set(key, hit);
+      return of(hit);
+    }
+    type Response = Omit<OcrPageLayout, 'imageWidth' | 'imageHeight'> &
+      { image_width: number; image_height: number };
+    return this.http.get<Response>(url, { params: { page } }).pipe(
+      map(({ image_width, image_height, ...layout }) => ({
+        ...layout, imageWidth: image_width, imageHeight: image_height,
+      })),
+      tap(layout => {
+        this.ocrLayoutCache.set(key, layout);
+        if (this.ocrLayoutCache.size > 20) {
+          this.ocrLayoutCache.delete(this.ocrLayoutCache.keys().next().value!);
+        }
+      }),
+    );
+  }
+
   private http = inject(HttpClient);
+  private readonly toast = inject(ToastService);
   private readonly aiUrl = environment.aiServiceUrl || 'http://localhost:8000';
   private readonly previewCache = new Map<string, DocumentPreviewResult>();
   private readonly previewCacheMax = 30;
@@ -417,6 +451,33 @@ export class AiRagService {
     return `${this.aiUrl}/ai/rag/documents/${encodeURIComponent(courseId)}/${encodeURIComponent(filename)}`;
   }
 
+  openDocument(event: MouseEvent, url: string): void {
+    event.preventDefault();
+    const [fileUrl, fragment] = url.split('#', 2);
+    if (!fileUrl.startsWith(`${this.aiUrl}/ai/rag/documents/`)) return;
+
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
+    this.http.get(fileUrl, { responseType: 'blob' }).subscribe({
+      next: (blob) => {
+        const objectUrl = URL.createObjectURL(blob);
+        if (tab && !tab.closed) {
+          tab.location.replace(fragment ? `${objectUrl}#${fragment}` : objectUrl);
+        } else {
+          const link = document.createElement('a');
+          link.href = objectUrl;
+          link.download = decodeURIComponent(fileUrl.split('/').pop() || 'tai-lieu').split('/').pop() || 'tai-lieu';
+          link.click();
+        }
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      },
+      error: () => {
+        tab?.close();
+        this.toast.error('Không mở được tài liệu. Vui lòng kiểm tra phiên đăng nhập và quyền truy cập.');
+      },
+    });
+  }
+
   getChunkDocumentUrl(
     courseId: string,
     chunk: Pick<RagChunkResult, 'source' | 'pageStart'>,
@@ -455,6 +516,9 @@ export class AiRagService {
       }
     }
     const urlSegment = `/ai/rag/documents/${encodeURIComponent(courseId)}/${filename ? encodeURIComponent(filename) : ''}`;
+    for (const key of this.ocrLayoutCache.keys()) {
+      if (key.includes(urlSegment)) this.ocrLayoutCache.delete(key);
+    }
     for (const urlKey of Array.from(this.pdfBinaryCache.keys())) {
       if (urlKey.includes(urlSegment)) {
         this.pdfBinaryCache.delete(urlKey);
@@ -566,49 +630,6 @@ export class AiRagService {
           totalChunks: res.total_chunks,
         })),
       );
-  }
-
-  syncCourseFolder(
-    courseCode: string,
-    oldCode?: string,
-    legacyId?: string,
-  ): Observable<{
-    course_code: string;
-    folder_path: string;
-    migrated_files: number;
-    status: string;
-  }> {
-    return this.http.post<{
-      course_code: string;
-      folder_path: string;
-      migrated_files: number;
-      status: string;
-    }>(`${this.aiUrl}/ai/rag/courses/sync-folder`, {
-      course_code: courseCode,
-      old_code: oldCode || null,
-      legacy_id: legacyId || null,
-    });
-  }
-
-  deleteCourseFolder(
-    courseCode: string,
-    legacyId?: string,
-  ): Observable<{
-    course_code: string;
-    deleted_dirs: number;
-    removed_chunks: number;
-    status: string;
-  }> {
-    const params: Record<string, string> = {};
-    if (legacyId) {
-      params['legacy_id'] = legacyId;
-    }
-    return this.http.delete<{
-      course_code: string;
-      deleted_dirs: number;
-      removed_chunks: number;
-      status: string;
-    }>(`${this.aiUrl}/ai/rag/courses/${encodeURIComponent(courseCode)}`, { params });
   }
 
   searchCourseDocuments(params: {

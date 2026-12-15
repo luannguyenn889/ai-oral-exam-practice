@@ -24,7 +24,6 @@ export class RegisterComponent {
   readonly roles: { value: UserRole; label: string }[] = [
     { value: 'student', label: 'Sinh viên' },
     { value: 'instructor', label: 'Giáo viên' },
-    { value: 'admin', label: 'Quản trị viên' },
   ];
   readonly form = this.formBuilder.nonNullable.group({
     fullName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(160)]],

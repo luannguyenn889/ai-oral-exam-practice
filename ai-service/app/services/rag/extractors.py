@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from typing import Any, Optional
 
 import docx
@@ -103,14 +104,15 @@ def extract_text_from_txt(file_path: str, raise_on_error: bool = False) -> str:
 
 
 def extract_document_with_pages(
-    file_path: str, raise_on_error: bool = True
+    file_path: str, raise_on_error: bool = True, on_warning: Callable[[str], None] | None = None,
+    on_ocr_page_layout: Callable[[dict], None] | None = None,
 ) -> tuple[str, list[tuple[int, str]]]:
     """Hàm thống nhất đọc đa định dạng (.docx, .pdf, .pptx, .txt) kèm ánh xạ số trang/slide nếu có."""
     extension = os.path.splitext(file_path)[1].lower()
     if extension == ".docx":
         return extract_text_from_docx(file_path, raise_on_error=raise_on_error), []
     if extension == ".pdf":
-        return extract_pdf_with_pages(file_path)
+        return extract_pdf_with_pages(file_path, on_warning=on_warning, on_ocr_page_layout=on_ocr_page_layout)
     if extension == ".pptx":
         return extract_pptx_with_slides(file_path, raise_on_error=raise_on_error)
     return extract_text_from_txt(file_path, raise_on_error=raise_on_error), []

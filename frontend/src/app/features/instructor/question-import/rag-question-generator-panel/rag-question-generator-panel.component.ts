@@ -93,6 +93,9 @@ export class RagQuestionGeneratorPanelComponent implements OnChanges {
         next: (result) => {
           this.isGenerating = false;
           this.generatingChange.emit(false);
+          if (result.questions.length < num) {
+            this.toastService.info(`Tạo được ${result.questions.length}/${num} câu từ tài liệu phù hợp.`);
+          }
           this.generated.emit(result);
         },
         error: (err) => {

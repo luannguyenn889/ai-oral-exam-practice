@@ -56,13 +56,21 @@
           class="pdf-viewer__status"
           [class.pdf-viewer__status--matched]="excerptHighlightedOnPage"
         >
-          {{
-            excerptHighlightedOnPage
-              ? 'Đã tô vàng trực tiếp trên trang'
-              : !pageHasTextLayer
-                ? 'Trang ảnh scan (không có lớp chữ để tô vàng)'
-                : 'Không khớp đoạn này ở trang ' + currentPage
-          }}
+          @if (ocrLoading) {
+            <span class="ocr-spinner" aria-hidden="true"></span> Đang nhận diện chữ trang scan…
+          } @else if (ocrError) {
+            {{ ocrError }}
+          } @else if (highlightSource === 'ocr') {
+            @if (ocrMatchTier === 'keywords') {
+              Đã tô từ khóa đặc trưng trên bản scan
+            } @else if (excerptHighlightedOnPage) {
+              ✓ Đã tìm thấy đoạn trích trên bản scan
+            } @else {
+              Không khớp trên bản scan. Hãy xem văn bản thuần để đối chiếu.
+            }
+          } @else if (!renderingPage) {
+            {{ excerptHighlightedOnPage ? 'Đã tô sáng đoạn trích' : 'Không khớp ở trang ' + currentPage }}
+          }
         </span>
       }
 
@@ -119,6 +127,7 @@
               <div
                 #firstHighlightEl
                 class="pdf-highlight-box"
+                [class.pdf-highlight-box--evidence]="box.kind === 'evidence'"
                 [class.pdf-highlight-box--term]="box.kind === 'term'"
                 [style.left.px]="box.left"
                 [style.top.px]="box.top"
@@ -128,6 +137,7 @@
             } @else {
               <div
                 class="pdf-highlight-box"
+                [class.pdf-highlight-box--evidence]="box.kind === 'evidence'"
                 [class.pdf-highlight-box--term]="box.kind === 'term'"
                 [style.left.px]="box.left"
                 [style.top.px]="box.top"

@@ -10,12 +10,23 @@ from __future__ import annotations
 import pytest
 
 from app.config import settings
+from app.routers import rag_access
 from app.services.rag.document_storage import reset_document_storage
 
 
 @pytest.fixture(autouse=True)
-def _isolate_document_storage_for_tests(monkeypatch):
+def _isolate_document_storage_for_tests(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "document_storage_mode", "local")
+    monkeypatch.setattr(settings, "chroma_db_dir", str(tmp_path / "chroma_db"))
+    monkeypatch.setattr(settings, "ocr_layout_cache_dir", str(tmp_path / "ocr"))
     reset_document_storage(None)
     yield
     reset_document_storage(None)
+
+
+@pytest.fixture(autouse=True)
+def _stub_ai_gateway(monkeypatch):
+    async def authorize(request):
+        return "instructor"
+
+    monkeypatch.setattr(rag_access, "require_ai_access", authorize)

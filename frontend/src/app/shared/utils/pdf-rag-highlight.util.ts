@@ -4,12 +4,14 @@ import {
   stripRagChunkPrefix,
 } from './rag-highlight.util';
 
+import type { OcrPageLayout, OcrWordBox } from '../../core/services/ai-rag.models';
+
 export interface PdfHighlightBox {
   left: number;
   top: number;
   width: number;
   height: number;
-  kind: 'excerpt' | 'term';
+  kind: 'excerpt' | 'term' | 'evidence';
 }
 
 export interface PdfTextItemLike {
@@ -208,4 +210,153 @@ export function computePdfHighlightBoxes(
     boxes: [...mergeLineBoxes(excerptBoxes), ...termBoxes],
     excerptFound,
   };
+}
+
+export type OcrMatchTier = 'none' | 'exact' | 'normalized' | 'fuzzy' | 'keywords';
+type Range = { start: number; end: number };
+type Match = { matchTier: OcrMatchTier; similarity: number; ranges: Range[] };
+
+export function normalizeOcrText(text: string, stripDiacritics = false): string {
+  const normalized = text.normalize('NFC').toLowerCase().replace(/-\s*\n\s*/g, '')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  return stripDiacritics ? normalized.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd') : normalized;
+}
+
+export function buildOcrPageTextIndex(words: OcrWordBox[]) {
+  let pageText = '';
+  const items = words.map((word, i) => {
+    const prev = words[i - 1];
+    if (prev) pageText += prev.block !== word.block || prev.paragraph !== word.paragraph
+      ? '\n\n' : prev.line !== word.line ? '\n' : ' ';
+    const rawStart = pageText.length;
+    pageText += word.text;
+    return { word, rawStart, rawEnd: pageText.length };
+  });
+  return { pageText, items };
+}
+
+// Keep original UTF-16 offsets even when one token spans two printed lines.
+function tokens(text: string) {
+  return Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+(?:-[ \t]*\r?\n\s*[\p{L}\p{M}\p{N}]+)*/gu), m => ({
+    start: m.index!, end: m.index! + m[0].length,
+    value: normalizeOcrText(m[0]), folded: normalizeOcrText(m[0], true),
+  }));
+}
+
+function tokenScore(a: string, b: string): number {
+  if (a === b) return 1;
+  const size = Math.max(a.length, b.length);
+  const limit = size >= 7 ? 2 : 1;
+  if (size < 4 || size > 48 || Math.abs(a.length - b.length) > limit) return 0;
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = i - 1;
+    row[0] = i;
+    let min = i;
+    for (let j = 1; j <= b.length; j++) {
+      const old = row[j];
+      row[j] = Math.min(old + 1, row[j - 1] + 1, diagonal + Number(a[i - 1] !== b[j - 1]));
+      diagonal = old;
+      min = Math.min(min, row[j]);
+    }
+    if (min > limit) return 0;
+  }
+  return row[b.length] <= limit ? 1 - row[b.length] / size : 0;
+}
+
+export function findFuzzyChunkRanges(pageText: string, chunkText: string): Match {
+  const body = stripRagChunkPrefix(chunkText);
+  const page = tokens(pageText), chunk = tokens(body);
+  const n = chunk.length;
+  const none: Match = { matchTier: 'none', ranges: [], similarity: 0 };
+  if (!n || !page.length) return none;
+  const direct = locateChunkInDocument(pageText, chunkText);
+  // The native locator also accepts partial prefixes. Only a full match is exact.
+  const literal = direct.found && direct.match === body ? direct.before.length : pageText.indexOf(body);
+  const span = (i: number, length: number) => ({ start: page[i].start, end: page[i + length - 1].end });
+  let best = 0, at = 0;
+  for (let i = 0; i + n <= page.length; i++) {
+    if (chunk.every((t, j) => t.value === page[i + j].value)) {
+      const range = span(i, n);
+      const exact = literal === range.start || pageText.slice(range.start, range.end) === body;
+      return { matchTier: exact ? 'exact' : 'normalized', similarity: exact ? 1 : .97, ranges: [range] };
+    }
+  }
+  for (let i = 0; i + n <= page.length; i++) {
+    let sum = 0;
+    for (let j = 0; j < n; j++) {
+      sum += tokenScore(chunk[j].folded, page[i + j].folded);
+      if (sum + n - j - 1 < Math.max(.65, best) * n) break;
+    }
+    if (sum / n > best) { best = sum / n; at = i; }
+    if (best === 1) break;
+  }
+  if (best >= .9) return { matchTier: 'fuzzy', similarity: best, ranges: [span(at, n)] };
+  const ranges: Range[] = [];
+  if (best >= .65) {
+    let run = 0;
+    for (let j = 0; j <= n; j++) {
+      if (j < n && chunk[j].folded === page[at + j].folded) {
+        run++;
+        if (best < .8 && chunk[j].folded.length >= 4) ranges.push(span(at + j, 1));
+      } else {
+        if (best >= .8 && run >= 2) ranges.push(span(at + j - run, run));
+        run = 0;
+      }
+    }
+    if (ranges.length) return { matchTier: best >= .8 ? 'fuzzy' : 'keywords', similarity: best, ranges };
+  }
+  // Cross-page citations can begin or end midway through the chunk.
+  // Use shorter anchors if a page break leaves only five or six words.
+  for (let size = Math.min(7, page.length, n - 1); size >= 5 && !ranges.length; size--) {
+    let last = -1;
+    for (let j = 0; j <= n - size; j++) {
+      const anchor = chunk.slice(j, j + size);
+      const i = page.findIndex((_, k) => k > last && anchor.every((t, p) => t.folded === page[k + p]?.folded));
+      if (i < 0) continue;
+      // A partial match entirely inside a full-length window is weak evidence of a page break.
+      if (i >= j && i + n - j <= page.length) continue;
+      const hit = span(i, size);
+      if (last >= 0 && i <= last + size + 1) ranges[ranges.length - 1].end = hit.end;
+      else ranges.push(hit);
+      last = i;
+    }
+  }
+  return ranges.length ? { matchTier: 'fuzzy', similarity: .85, ranges } : { ...none, similarity: best };
+}
+
+export function rotateNormalizedRect({ x, y, w, h }: Pick<OcrWordBox, 'x'|'y'|'w'|'h'>, delta: number) {
+  switch ((delta + 360) % 360) {
+    case 90: return { x: 1-y-h, y: x, w: h, h: w };
+    case 180: return { x: 1-x-w, y: 1-y-h, w, h };
+    case 270: return { x: y, y: 1-x-w, w: h, h: w };
+    default: return { x, y, w, h };
+  }
+}
+
+export function computeOcrHighlightBoxes(layout: OcrPageLayout,
+  viewport: { width: number; height: number; rotation: number }, chunkText: string,
+  matchedTerms: string[], primaryKind: 'excerpt'|'evidence' = 'excerpt') {
+  const { pageText, items } = buildOcrPageTextIndex(layout.words);
+  const match = findFuzzyChunkRanges(pageText, chunkText);
+  const lines = new Map<string, PdfHighlightBox[]>();
+  const terms = new Set(matchedTerms.flatMap(t => normalizeOcrText(t, true).split(' ')).filter(Boolean));
+  const termBoxes: PdfHighlightBox[] = [];
+  for (const { word, rawStart, rawEnd } of items) {
+    const inside = match.ranges.some(r => r.start < rawEnd && r.end > rawStart);
+    const keywords = match.matchTier === 'keywords';
+    if (!inside && !keywords) continue;
+    const rect = rotateNormalizedRect(word, viewport.rotation - layout.rotation);
+    const box = { left: rect.x * viewport.width, top: rect.y * viewport.height,
+      width: rect.w * viewport.width, height: rect.h * viewport.height };
+    if (inside && !keywords) {
+      const key = [word.block, word.paragraph, word.line].join('/');
+      if (!lines.has(key)) lines.set(key, []);
+      lines.get(key)!.push({ ...box, kind: primaryKind });
+    }
+    if ((keywords && inside) || normalizeOcrText(word.text, true).split(' ').some(t => terms.has(t))) {
+      termBoxes.push({ ...box, kind: 'term' });
+    }
+  }
+  return { ...match, boxes: [...Array.from(lines.values()).flatMap(mergeLineBoxes), ...termBoxes] };
 }

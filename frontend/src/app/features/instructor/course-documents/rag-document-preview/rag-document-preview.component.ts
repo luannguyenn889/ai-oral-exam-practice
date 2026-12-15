@@ -4,6 +4,7 @@ import {
   ElementRef,
   EventEmitter,
   Input,
+  inject,
   OnChanges,
   Output,
   SimpleChanges,
@@ -18,6 +19,7 @@ import {
   splitRagHighlightSegments,
 } from '../../../../shared/utils/rag-highlight.util';
 import { PdfHighlightViewerComponent } from '../pdf-highlight-viewer/pdf-highlight-viewer.component';
+import { AiRagService } from '../../../../core/services/ai-rag.service';
 
 @Component({
   selector: 'app-rag-document-preview',
@@ -27,12 +29,20 @@ import { PdfHighlightViewerComponent } from '../pdf-highlight-viewer/pdf-highlig
   styleUrl: './rag-document-preview.component.css',
 })
 export class RagDocumentPreviewComponent implements OnChanges {
+  private readonly aiRagService = inject(AiRagService);
+
+  openDocument(event: MouseEvent, url: string): void {
+    this.aiRagService.openDocument(event, url);
+  }
+
   @Input({ required: true }) fileName = '';
+  @Output() textRequested = new EventEmitter<void>();
   @Input() loading = false;
   @Input() content = '';
   @Input() totalChars = 0;
   @Input() serverFileUrl = '';
   @Input() pdfPreviewUrl = '';
+  @Input() highlightKind: 'excerpt' | 'evidence' = 'excerpt';
   @Input() highlightExcerpt = '';
   @Input() highlightTerms: string[] = [];
   @Input() pageStart?: number | null = null;
@@ -92,6 +102,7 @@ export class RagDocumentPreviewComponent implements OnChanges {
   toggleViewMode(): void {
     if (!this.isPdfDocument) return;
     this.viewMode = this.viewMode === 'pdf' ? 'text' : 'pdf';
+    if (this.viewMode === 'text') this.textRequested.emit();
     if (this.viewMode === 'text' && this.excerptSegments.found) {
       setTimeout(() => {
         this.highlightTarget?.nativeElement.scrollIntoView({
