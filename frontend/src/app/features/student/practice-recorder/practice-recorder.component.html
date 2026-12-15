@@ -78,9 +78,7 @@
         Bước 1: Thu âm câu trả lời hoặc Tải file âm thanh
       </h2>
       <p class="mic-box__desc">
-        Hệ thống sử dụng <strong>Groq Cloud STT (whisper-large-v3)</strong> kết hợp
-        <strong>Gemini AI</strong> để tự động chuẩn hóa các thuật ngữ chuyên ngành CNTT theo ngữ
-        cảnh đề bài.
+        Sau khi bạn nộp bản ghi, AI sẽ chép lại câu trả lời. Bạn có thể đọc và chỉnh sửa bản chép lời trước khi gửi chấm điểm.
       </p>
 
       <div class="privacy-notice">
@@ -100,9 +98,11 @@
           <div class="timer-bar-card__top">
             <span class="timer-bar-card__status">
               <span class="material-symbols-outlined">
-                {{ isOverTimeLimit ? 'warning' : isRecording ? 'radio_button_checked' : 'timer' }}
+                {{ isPaused ? 'pause_circle' : isOverTimeLimit ? 'warning' : isRecording ? 'radio_button_checked' : 'timer' }}
               </span>
-              @if (isOverTimeLimit) {
+              @if (isPaused) {
+                Đã tạm dừng thu âm
+              } @else if (isOverTimeLimit) {
                 Đã vượt thời gian gợi ý (+{{ formatDuration(recordingSeconds - timeLimitSeconds) }})
               } @else if (isNearTimeLimit) {
                 Sắp hết thời gian gợi ý (còn {{ formatDuration(remainingSeconds) }})
@@ -127,20 +127,29 @@
           <button
             type="button"
             class="btn btn--primary btn--lg mic-btn"
-            [disabled]="submitting"
+            [disabled]="startingRecording || finishingRecording || submitting"
             (click)="startRecording()"
           >
             <span class="material-symbols-outlined">mic</span>
-            Bắt đầu thu âm bằng Microphone
+            {{ finishingRecording ? 'Đang chuẩn bị bản ghi…' : 'Bắt đầu thu âm bằng Microphone' }}
           </button>
         } @else {
           <button
             type="button"
             class="btn btn--danger btn--lg mic-btn mic-btn--recording"
+            [class.mic-btn--paused]="isPaused"
             (click)="stopRecording()"
           >
             <span class="material-symbols-outlined">stop_circle</span>
             Dừng thu âm ({{ formatDuration(recordingSeconds) }})
+          </button>
+          <button type="button" class="btn btn--secondary btn--lg" (click)="togglePause()">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ isPaused ? 'play_arrow' : 'pause' }}</span>
+            {{ isPaused ? 'Tiếp tục' : 'Tạm dừng' }}
+          </button>
+          <button type="button" class="btn btn--ghost btn--lg" (click)="cancelRecording()">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            Hủy bản ghi
           </button>
         }
 
@@ -148,7 +157,7 @@
           <input
             type="file"
             accept=".wav,.mp3,.webm,.m4a,.ogg"
-            [disabled]="isRecording || submitting"
+            [disabled]="startingRecording || isRecording || finishingRecording || submitting"
             (change)="onAudioFileSelected($event)"
             hidden
           />
@@ -156,19 +165,10 @@
           Tải file âm thanh (.wav, .mp3, .webm)
         </label>
 
-        <button
-          type="button"
-          class="btn btn--ghost btn--lg"
-          [disabled]="isRecording || submitting"
-          (click)="useSimulatedRecording()"
-        >
-          <span class="material-symbols-outlined">bolt</span>
-          Dùng thử bản ghi mẫu (Không cần Mic)
-        </button>
       </div>
 
-      @if (selectedFileName) {
-        <div class="audio-ready-box">
+      @if (selectedFileName && !isRecording && !finishingRecording) {
+        <div #audioReady class="audio-ready-box">
           <div class="audio-ready-box__info">
             <span class="material-symbols-outlined">check_circle</span>
             <div>
@@ -184,32 +184,31 @@
           @if (audioPreviewUrl) {
             <audio [src]="audioPreviewUrl" controls class="audio-player"></audio>
           }
+          @if (submissionError) {
+            <div role="alert">{{ submissionError }}</div>
+          }
 
           <div class="audio-ready-box__actions">
             <button
               type="button"
               class="btn btn--primary btn--lg"
-              [disabled]="submitting"
+              [disabled]="startingRecording || submitting"
               (click)="submitAudioAndTranscribe()"
             >
               <span class="material-symbols-outlined">
-                {{ submitting ? 'hourglass_top' : 'send' }}
+                {{ submitting ? 'hourglass_top' : submissionError ? 'refresh' : 'send' }}
               </span>
-              {{
-                submitting
-                  ? 'Đang nhận dạng giọng nói & chuẩn hóa thuật ngữ CNTT...'
-                  : 'Nộp âm thanh & Chuyển thành văn bản (Bước 2)'
-              }}
+              {{ submitLabel }}
             </button>
 
             <button
               type="button"
               class="btn btn--ghost"
-              [disabled]="submitting"
-              (click)="clearRecording()"
+              [disabled]="startingRecording || submitting"
+              (click)="startRecording()"
             >
-              <span class="material-symbols-outlined">delete_outline</span>
-              Xóa &amp; Thu lại
+              <span class="material-symbols-outlined">mic</span>
+              Thu lại
             </button>
           </div>
         </div>

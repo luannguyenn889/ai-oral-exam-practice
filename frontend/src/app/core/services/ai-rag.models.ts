@@ -66,14 +66,81 @@ export interface RagIndexJobStatus {
 
 // --- Raw API DTOs from Python AI Service ---
 
+export type SttProviderOptionId =
+  | 'groq'
+  | 'faster-whisper'
+  | 'gemini'
+  | 'phowhisper'
+  | 'whisper'
+  | 'mock';
+
 export interface AiLlmModelOption {
   id: string;
   label: string;
 }
 
+export interface SttModelOption {
+  id: string;
+  label: string;
+  recommended: boolean;
+  resourceNote: string;
+}
+
+export interface SttProviderOption {
+  id: SttProviderOptionId;
+  label: string;
+  mode: 'cloud' | 'local' | 'mock';
+  description: string;
+  recommendedModel: string;
+  recommendationReason: string;
+  models: SttModelOption[];
+}
+
+export interface SttRuntimeInfo {
+  device: string;
+  fasterWhisperInstalled: boolean;
+  whisperInstalled: boolean;
+  recommendedComputeType: string;
+}
+
+export interface AiConfigState {
+  defaultLlmModel: string;
+  availableLlmModels: AiLlmModelOption[];
+  defaultSttProvider: SttProviderOptionId;
+  defaultSttModel: string;
+  availableSttProviders: SttProviderOption[];
+  sttRuntime: SttRuntimeInfo;
+}
+
+export interface RawSttModelOption {
+  id: string;
+  label: string;
+  recommended?: boolean;
+  resource_note?: string;
+}
+
+export interface RawSttProviderOption {
+  id: SttProviderOptionId;
+  label: string;
+  mode: 'cloud' | 'local' | 'mock';
+  description: string;
+  recommended_model: string;
+  recommendation_reason: string;
+  models: RawSttModelOption[];
+}
+
 export interface RawAiConfigResponse {
   default_llm_model: string;
   available_llm_models: AiLlmModelOption[];
+  default_stt_provider?: SttProviderOptionId;
+  default_stt_model?: string;
+  available_stt_providers?: RawSttProviderOption[];
+  stt_runtime?: {
+    device?: string;
+    faster_whisper_installed?: boolean;
+    whisper_installed?: boolean;
+    recommended_compute_type?: string;
+  };
 }
 
 export interface RawAiHealth {
@@ -81,6 +148,9 @@ export interface RawAiHealth {
   service: string;
   version: string;
   default_stt_provider: string;
+  default_stt_model?: string;
+  stt_device?: string;
+  faster_whisper_installed?: boolean;
   default_llm_model: string;
   embedding_provider: string;
   embedding_model: string;

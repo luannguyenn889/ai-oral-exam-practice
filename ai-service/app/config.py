@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     groq_api_keys: str = ""
 
     default_stt_provider: str = "groq"
+    default_stt_model: str = ""
+    faster_whisper_compute_type: str = "auto"  # "auto" (float16 trên CUDA / int8 trên CPU), "int8", "float16", "float32"
     default_llm_model: str = "gemini-3.5-flash-lite"
     default_tts_voice: str = "vi-VN-HoaiMyNeural"
     tts_rate: str = "+0%"
@@ -184,6 +186,274 @@ AVAILABLE_LLM_MODELS: list[dict[str, str]] = [
 ]
 
 
+SUPPORTED_STT_PROVIDERS = (
+    "groq",
+    "faster-whisper",
+    "gemini",
+    "phowhisper",
+    "whisper",
+    "mock",
+)
+
+
+def build_available_stt_providers(device: str = "cpu") -> list[dict[str, object]]:
+    """Trả về danh sách provider STT kèm danh sách mô hình và gợi ý phù hợp phần cứng."""
+    has_gpu = (device or "").lower() == "cuda"
+    fw_recommended = "large-v3-turbo" if has_gpu else "small"
+    fw_reason = (
+        "Máy có GPU CUDA: khuyên dùng large-v3-turbo (float16) để đạt tốc độ rất nhanh và độ chính xác tiếng Việt/CNTT cao."
+        if has_gpu
+        else "Máy đang chạy CPU: khuyên dùng small (int8) để cân bằng tốt giữa tốc độ xử lý cục bộ và độ chính xác tiếng Việt."
+    )
+    whisper_recommended = "medium" if has_gpu else "small"
+    whisper_reason = (
+        "Máy có GPU CUDA: medium cho độ chính xác cao; tuy nhiên nên ưu tiên Faster-Whisper để nhanh hơn ~4 lần."
+        if has_gpu
+        else "Máy đang chạy CPU: small là mức cân bằng tốt nhất (nên ưu tiên Faster-Whisper để giảm RAM và tăng tốc)."
+    )
+    pho_recommended = "vinai/PhoWhisper-medium" if has_gpu else "vinai/PhoWhisper-small"
+    pho_reason = (
+        "Máy có GPU CUDA: PhoWhisper-medium cho độ chính xác tiếng Việt rất cao."
+        if has_gpu
+        else "Máy đang chạy CPU: PhoWhisper-small nhẹ và ổn định cho tiếng Việt phổ thông."
+    )
+
+    return [
+        {
+            "id": "groq",
+            "label": "Groq Cloud API (Siêu nhanh · Cloud)",
+            "mode": "cloud",
+            "description": "Chạy trên hạ tầng Cloud Groq (LPU), tốc độ gần như tức thì, cần GROQ_API_KEY.",
+            "recommended_model": "whisper-large-v3",
+            "recommendation_reason": "whisper-large-v3 đạt độ chính xác cao nhất cho tiếng Việt & thuật ngữ CNTT trên Groq Cloud.",
+            "models": [
+                {
+                    "id": "whisper-large-v3",
+                    "label": "whisper-large-v3 (Khuyên dùng · Chính xác cao nhất cho tiếng Việt & CNTT)",
+                    "recommended": True,
+                    "resource_note": "Cloud API · Không tốn RAM/GPU máy",
+                },
+                {
+                    "id": "whisper-large-v3-turbo",
+                    "label": "whisper-large-v3-turbo (Nhanh hơn · Tiết kiệm quota)",
+                    "recommended": False,
+                    "resource_note": "Cloud API · Tốc độ cao",
+                },
+            ],
+        },
+        {
+            "id": "faster-whisper",
+            "label": "Faster-Whisper (Chạy cục bộ · Miễn phí · Dùng tài nguyên máy)",
+            "mode": "local",
+            "description": "Thư viện mã nguồn mở SYSTRAN/faster-whisper (CTranslate2): chạy hoàn toàn cục bộ, miễn phí, không giới hạn quota, nhanh hơn OpenAI Whisper ~4 lần và ít tốn RAM/VRAM hơn.",
+            "recommended_model": fw_recommended,
+            "recommendation_reason": fw_reason,
+            "models": [
+                {
+                    "id": "tiny",
+                    "label": "tiny (~75MB · Rất nhanh trên CPU, phù hợp máy yếu / test nhanh)",
+                    "recommended": False,
+                    "resource_note": "RAM ~1GB · CPU yếu vẫn chạy mượt",
+                },
+                {
+                    "id": "base",
+                    "label": "base (~145MB · Nhanh trên CPU, độ chính xác khá)",
+                    "recommended": False,
+                    "resource_note": "RAM ~1.2GB · CPU phổ thông",
+                },
+                {
+                    "id": "small",
+                    "label": "small (~480MB · Khuyên dùng cho CPU · Cân bằng tốc độ & tiếng Việt)",
+                    "recommended": not has_gpu,
+                    "resource_note": "RAM ~2GB · Tối ưu nhất trên CPU (int8)",
+                },
+                {
+                    "id": "medium",
+                    "label": "medium (~1.5GB · Chính xác cao tiếng Việt · Nên có GPU ≥ 4GB VRAM)",
+                    "recommended": False,
+                    "resource_note": "RAM/VRAM ~4-5GB · GPU tầm trung hoặc CPU mạnh",
+                },
+                {
+                    "id": "large-v3-turbo",
+                    "label": "large-v3-turbo (~1.6GB · Khuyên dùng cho GPU · Rất nhanh & chuẩn xác)",
+                    "recommended": has_gpu,
+                    "resource_note": "VRAM ~4-6GB · Tối ưu nhất trên GPU CUDA (float16)",
+                },
+                {
+                    "id": "large-v3",
+                    "label": "large-v3 (~3.1GB · Độ chính xác tối đa · Cần GPU ≥ 6GB VRAM)",
+                    "recommended": False,
+                    "resource_note": "VRAM ~6-8GB · Chậm trên CPU",
+                },
+                {
+                    "id": "distil-large-v3",
+                    "label": "distil-large-v3 (~1.5GB · Nhanh, tối ưu tiếng Anh & thuật ngữ CNTT)",
+                    "recommended": False,
+                    "resource_note": "VRAM ~4GB · Ưu thế câu trả lời nhiều tiếng Anh",
+                },
+            ],
+        },
+        {
+            "id": "gemini",
+            "label": "Google Gemini Audio (Cloud · Hiểu ngữ cảnh tốt)",
+            "mode": "cloud",
+            "description": "Gửi trực tiếp file âm thanh tới Gemini API, hiểu tốt ngữ cảnh CNTT, cần GEMINI_API_KEY.",
+            "recommended_model": "gemini-2.5-flash",
+            "recommendation_reason": "gemini-2.5-flash hỗ trợ xử lý audio ổn định và nhận dạng thuật ngữ tiếng Việt + tiếng Anh tốt.",
+            "models": [
+                {
+                    "id": "gemini-2.5-flash",
+                    "label": "gemini-2.5-flash (Khuyên dùng · Hỗ trợ audio tốt, chính xác)",
+                    "recommended": True,
+                    "resource_note": "Cloud API · Dùng GEMINI_API_KEY",
+                },
+                {
+                    "id": "gemini-3.5-flash-lite",
+                    "label": "gemini-3.5-flash-lite (Nhanh · Quota cao)",
+                    "recommended": False,
+                    "resource_note": "Cloud API · Chi phí/quota thấp",
+                },
+                {
+                    "id": "gemini-3.5-flash",
+                    "label": "gemini-3.5-flash (Cân bằng chất lượng & tốc độ)",
+                    "recommended": False,
+                    "resource_note": "Cloud API",
+                },
+            ],
+        },
+        {
+            "id": "phowhisper",
+            "label": "VinAI PhoWhisper (Chạy cục bộ · Chuyên tiếng Việt)",
+            "mode": "local",
+            "description": "Mô hình Whisper tinh chỉnh riêng cho tiếng Việt của VinAI (Transformers), miễn phí, chạy cục bộ bằng tài nguyên máy.",
+            "recommended_model": pho_recommended,
+            "recommendation_reason": pho_reason,
+            "models": [
+                {
+                    "id": "vinai/PhoWhisper-tiny",
+                    "label": "vinai/PhoWhisper-tiny (Nhẹ nhất · Chạy nhanh trên CPU)",
+                    "recommended": False,
+                    "resource_note": "RAM ~1.5GB · CPU phổ thông",
+                },
+                {
+                    "id": "vinai/PhoWhisper-base",
+                    "label": "vinai/PhoWhisper-base (Nhẹ · Phù hợp CPU)",
+                    "recommended": False,
+                    "resource_note": "RAM ~2GB · CPU",
+                },
+                {
+                    "id": "vinai/PhoWhisper-small",
+                    "label": "vinai/PhoWhisper-small (Khuyên dùng cho CPU · Chuẩn tiếng Việt)",
+                    "recommended": not has_gpu,
+                    "resource_note": "RAM ~3GB · Cân bằng cho CPU",
+                },
+                {
+                    "id": "vinai/PhoWhisper-medium",
+                    "label": "vinai/PhoWhisper-medium (Khuyên dùng cho GPU · Chính xác cao)",
+                    "recommended": has_gpu,
+                    "resource_note": "VRAM ~5GB · Nên có GPU",
+                },
+                {
+                    "id": "vinai/PhoWhisper-large",
+                    "label": "vinai/PhoWhisper-large (Độ chính xác cao nhất · Cần GPU mạnh)",
+                    "recommended": False,
+                    "resource_note": "VRAM ≥ 8GB",
+                },
+            ],
+        },
+        {
+            "id": "whisper",
+            "label": "OpenAI Whisper gốc (Chạy cục bộ · PyTorch)",
+            "mode": "local",
+            "description": "Thư viện openai-whisper gốc (PyTorch), miễn phí, dùng tài nguyên máy. Nên ưu tiên Faster-Whisper nếu cần tốc độ nhanh hơn.",
+            "recommended_model": whisper_recommended,
+            "recommendation_reason": whisper_reason,
+            "models": [
+                {
+                    "id": "tiny",
+                    "label": "tiny (Rất nhẹ · Test nhanh)",
+                    "recommended": False,
+                    "resource_note": "RAM ~1GB",
+                },
+                {
+                    "id": "base",
+                    "label": "base (Nhẹ · Chạy được trên CPU)",
+                    "recommended": False,
+                    "resource_note": "RAM ~1.5GB",
+                },
+                {
+                    "id": "small",
+                    "label": "small (Khuyên dùng cho CPU · Cân bằng tốc độ & chất lượng)",
+                    "recommended": not has_gpu,
+                    "resource_note": "RAM ~2.5GB",
+                },
+                {
+                    "id": "medium",
+                    "label": "medium (Khuyên dùng cho GPU · Chính xác cao)",
+                    "recommended": has_gpu,
+                    "resource_note": "VRAM ~5GB",
+                },
+                {
+                    "id": "large-v3",
+                    "label": "large-v3 (Cao nhất · Cần GPU ≥ 8GB VRAM)",
+                    "recommended": False,
+                    "resource_note": "VRAM ~8-10GB",
+                },
+            ],
+        },
+        {
+            "id": "mock",
+            "label": "Mock STT (Giả lập · Không cần Mic/API)",
+            "mode": "mock",
+            "description": "Trả về transcript mẫu để kiểm thử nhanh luồng sửa lỗi & chấm điểm RAG không tốn tài nguyên.",
+            "recommended_model": "mock-stt",
+            "recommendation_reason": "Chỉ dùng cho mục đích kiểm thử luồng mà không gọi STT thật.",
+            "models": [
+                {
+                    "id": "mock-stt",
+                    "label": "mock-stt (Transcript giả lập)",
+                    "recommended": True,
+                    "resource_note": "Không tốn tài nguyên",
+                },
+            ],
+        },
+    ]
+
+
+def get_default_stt_model_for_provider(provider: str, device: str = "cpu") -> str:
+    normalized = (provider or "groq").strip().lower().replace("_", "-")
+    for item in build_available_stt_providers(device=device):
+        if item["id"] == normalized:
+            return str(item["recommended_model"])
+    return "whisper-large-v3"
+
+
+def _persist_env_vars(updates: dict[str, str]) -> None:
+    if ENV_FILE_PATH.exists():
+        lines = ENV_FILE_PATH.read_text(encoding="utf-8").splitlines()
+    else:
+        lines = []
+
+    remaining = dict(updates)
+    new_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        matched_key = None
+        for key in list(remaining.keys()):
+            if stripped.startswith(f"{key}="):
+                matched_key = key
+                break
+        if matched_key is not None:
+            new_lines.append(f"{matched_key}={remaining.pop(matched_key)}")
+        else:
+            new_lines.append(line)
+
+    for key, value in remaining.items():
+        new_lines.append(f"{key}={value}")
+
+    ENV_FILE_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
 def persist_default_llm_model(model_name: str) -> str:
     """Cập nhật `default_llm_model` ngay lập tức trong bộ nhớ và lưu vào file `.env`."""
     cleaned = (model_name or "").strip()
@@ -194,23 +464,32 @@ def persist_default_llm_model(model_name: str) -> str:
 
     settings.default_llm_model = cleaned
     os.environ["DEFAULT_LLM_MODEL"] = cleaned
-
-    if ENV_FILE_PATH.exists():
-        lines = ENV_FILE_PATH.read_text(encoding="utf-8").splitlines()
-    else:
-        lines = []
-
-    updated = False
-    new_lines: list[str] = []
-    for line in lines:
-        if line.strip().startswith("DEFAULT_LLM_MODEL="):
-            new_lines.append(f"DEFAULT_LLM_MODEL={cleaned}")
-            updated = True
-        else:
-            new_lines.append(line)
-    if not updated:
-        new_lines.append(f"DEFAULT_LLM_MODEL={cleaned}")
-
-    ENV_FILE_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    _persist_env_vars({"DEFAULT_LLM_MODEL": cleaned})
     return cleaned
+
+
+def persist_stt_config(stt_provider: str, stt_model: str = "") -> tuple[str, str]:
+    """Cập nhật `default_stt_provider` và `default_stt_model` ngay lập tức và lưu vào `.env`."""
+    normalized_provider = (stt_provider or "").strip().lower().replace("_", "-")
+    if normalized_provider not in SUPPORTED_STT_PROVIDERS:
+        raise ValueError(
+            f"Không hỗ trợ STT provider '{stt_provider}'. "
+            f"Các giá trị hợp lệ: {', '.join(SUPPORTED_STT_PROVIDERS)}."
+        )
+
+    cleaned_model = (stt_model or "").strip()
+    if len(cleaned_model) > 120:
+        raise ValueError("Tên mô hình STT quá dài (tối đa 120 ký tự).")
+
+    settings.default_stt_provider = normalized_provider
+    settings.default_stt_model = cleaned_model
+    os.environ["DEFAULT_STT_PROVIDER"] = normalized_provider
+    os.environ["DEFAULT_STT_MODEL"] = cleaned_model
+    _persist_env_vars(
+        {
+            "DEFAULT_STT_PROVIDER": normalized_provider,
+            "DEFAULT_STT_MODEL": cleaned_model,
+        }
+    )
+    return normalized_provider, cleaned_model
 

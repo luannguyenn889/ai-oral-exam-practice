@@ -11,17 +11,22 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+SttProviderLiteral = Literal[
+    "groq", "faster-whisper", "gemini", "whisper", "phowhisper", "mock"
+]
+
+
 class TranscriptionRequest(BaseModel):
     audio_path: str = Field(..., description="Đường dẫn tới file âm thanh cần nhận dạng")
     question_text: str = Field(default="", description="Nội dung câu hỏi đề thi để định hướng sửa lỗi thuật ngữ")
     rubric_summary: str = Field(default="", description="Tóm tắt các từ khóa/tiêu chí trong Rubric")
-    stt_provider: Literal["groq", "gemini", "whisper", "phowhisper", "mock"] = Field(
-        default="groq",
-        description="Bộ nhận dạng giọng nói: groq (whisper-large-v3), gemini, whisper, phowhisper, hoặc mock",
+    stt_provider: Optional[SttProviderLiteral] = Field(
+        default=None,
+        description="Bộ nhận dạng giọng nói: groq, faster-whisper (cục bộ miễn phí), gemini, whisper, phowhisper, hoặc mock. Để trống sẽ dùng DEFAULT_STT_PROVIDER.",
     )
     stt_model_name: Optional[str] = Field(
         default=None,
-        description="Tên model cụ thể (ví dụ: base/small cho whisper, vinai/PhoWhisper-small cho phowhisper)",
+        description="Tên model cụ thể (ví dụ: small/large-v3-turbo cho faster-whisper, whisper-large-v3 cho groq, vinai/PhoWhisper-small cho phowhisper)",
     )
     enable_spell_correction: bool = Field(
         default=True,

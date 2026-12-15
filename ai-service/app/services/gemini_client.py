@@ -3,19 +3,22 @@
 Nhiệm vụ:
 - Đọc danh sách khóa từ `GEMINI_API_KEYS` (phân tách bằng dấu phẩy) và `GEMINI_API_KEY`.
 - Phân phối request lần lượt qua các khóa (Round-Robin) để giảm tải RPM.
-- Khi một khóa gặp lỗi quota/rate-limit (429, RESOURCE_EXHAUSTED) hoặc lỗi xác thực/tạm thời,
+- Khi một khóa gặp lỗi quota/rate-limit (429, RESOURCE_EXHAUSTED) hoặc lỗi xác thực,
   tự động đưa vào cooldown ngắn và chuyển sang khóa dự phòng tiếp theo.
+- Khi Gemini trả 503, thử lại có giới hạn với cùng client và tăng thời gian chờ.
 """
 
 from __future__ import annotations
 
 import os
+import random
 import re
 import threading
 import time
 from typing import Callable, Optional, TypeVar
 
 from google import genai
+from google.genai import errors
 
 from app.config import settings
 
@@ -27,6 +30,7 @@ _cooldown_until: dict[str, float] = {}
 
 _QUOTA_COOLDOWN_SECONDS = 60.0
 _AUTH_COOLDOWN_SECONDS = 300.0
+_UNAVAILABLE_RETRY_DELAYS = (1.0, 2.0)
 
 
 def _split_keys(raw: str) -> list[str]:
@@ -70,9 +74,6 @@ def _classify_error_cooldown(exc: Exception) -> Optional[float]:
             "quota",
             "rate limit",
             "too many requests",
-            "503",
-            "unavailable",
-            "overloaded",
         )
     ):
         return _QUOTA_COOLDOWN_SECONDS
@@ -104,6 +105,17 @@ def _ordered_keys_for_attempt(keys: list[str]) -> list[str]:
         return ready + cooling
 
 
+def _call_with_backoff(fn: Callable[[genai.Client], T], client: genai.Client) -> T:
+    for delay in _UNAVAILABLE_RETRY_DELAYS:
+        try:
+            return fn(client)
+        except errors.ServerError as exc:
+            if exc.code != 503:
+                raise
+        time.sleep(delay + random.uniform(0, 0.5))
+    return fn(client)
+
+
 def run_with_gemini_client(
     fn: Callable[[genai.Client], T],
     explicit_key: Optional[str] = None,
@@ -120,8 +132,10 @@ def run_with_gemini_client(
     for idx, key in enumerate(ordered_keys):
         try:
             client = genai.Client(api_key=key)
-            return fn(client)
+            return _call_with_backoff(fn, client)
         except Exception as exc:
+            if isinstance(exc, errors.ServerError) and exc.code == 503:
+                raise
             last_exc = exc
             cooldown = _classify_error_cooldown(exc)
             if cooldown is None or idx == len(ordered_keys) - 1:

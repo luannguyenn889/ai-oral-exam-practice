@@ -189,7 +189,7 @@
   margin-bottom: var(--space-4);
 }
 
-.mic-btn--recording {
+.mic-btn--recording:not(.mic-btn--paused) {
   animation: pulse-record 1.4s infinite;
 }
 

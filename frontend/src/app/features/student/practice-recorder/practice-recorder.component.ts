@@ -1,6 +1,20 @@
-import { Component, inject, OnDestroy, OnInit } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  NgZone,
+  OnDestroy,
+  OnInit,
+  ViewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { map, Observable, of, switchMap, tap } from 'rxjs';
 import { PracticeApi } from '../../../data-access/api/practice.api';
 import { ToastService } from '../../../core/services/toast.service';
 import { Question } from '../../../shared/models';
@@ -26,6 +40,12 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private practiceApi = inject(PracticeApi);
   private toast = inject(ToastService);
+  private readonly zone = inject(NgZone);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
+
+  @ViewChild('audioReady') private audioReady?: ElementRef<HTMLElement>;
 
   questionId = '';
   question: Question | null = null;
@@ -36,17 +56,35 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
 
   // Audio recording state
   isRecording = false;
+  isPaused = false;
+  startingRecording = false;
+  finishingRecording = false;
   recordingSeconds = 0;
   private timerInterval: ReturnType<typeof setInterval> | null = null;
+  private recordingStartedAt: number | null = null;
+  private recordedMilliseconds = 0;
   private mediaRecorder: MediaRecorder | null = null;
-  private audioChunks: Blob[] = [];
+  private destroyed = false;
 
   recordedBlob: Blob | null = null;
   audioPreviewUrl: string | null = null;
   selectedFileName: string | null = null;
 
   submitting = false;
+  submissionError: string | null = null;
+  private sessionId: string | null = null;
+  private audioUploaded = false;
   private overLimitNotified = false;
+
+  get submitLabel(): string {
+    if (this.submitting) {
+      return this.audioUploaded ? 'Đang nhận dạng giọng nói…' : 'Đang gửi bản ghi…';
+    }
+    if (this.submissionError) {
+      return this.audioUploaded ? 'Thử lại nhận dạng' : 'Thử gửi lại';
+    }
+    return 'Nộp âm thanh & Chuyển thành văn bản (Bước 2)';
+  }
 
   get timeLimitSeconds(): number {
     return this.question?.timeLimitSeconds || 180;
@@ -78,12 +116,20 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
+    this.releaseRecorder();
+    this.revokePreview();
+  }
+
+  private releaseRecorder(): void {
     this.stopTimer();
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
-      this.mediaRecorder.stop();
-    }
-    if (this.audioPreviewUrl) {
-      URL.revokeObjectURL(this.audioPreviewUrl);
+    const recorder = this.mediaRecorder;
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.ondataavailable = null;
+      if (recorder.state !== 'inactive') recorder.stop();
+      recorder.stream.getTracks().forEach(track => track.stop());
+      this.mediaRecorder = null;
     }
   }
 
@@ -130,74 +176,124 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
   }
 
   async startRecording(): Promise<void> {
+    if (this.startingRecording || this.mediaRecorder || this.submitting) return;
+    this.startingRecording = true;
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      this.audioChunks = [];
-      this.mediaRecorder = new MediaRecorder(stream);
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (this.destroyed) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const audioChunks: Blob[] = [];
+      const recorder = new MediaRecorder(stream);
 
-      this.mediaRecorder.ondataavailable = (e) => {
+      recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
-          this.audioChunks.push(e.data);
+          audioChunks.push(e.data);
         }
       };
 
-      this.mediaRecorder.onstop = () => {
-        const blob = new Blob(this.audioChunks, { type: 'audio/webm' });
+      recorder.onstop = () => this.zone.run(() => {
+        recorder.stream.getTracks().forEach(track => track.stop());
+        this.mediaRecorder = null;
+        this.isRecording = false;
+        this.isPaused = false;
+        this.finishingRecording = false;
+        this.stopTimer();
+        this.changeDetector.markForCheck();
+        const blob = new Blob(audioChunks, { type: 'audio/webm' });
+        if (!blob.size) {
+          this.toast.error('Bản ghi không có dữ liệu âm thanh. Vui lòng thu lại.');
+          return;
+        }
         this.setAudioBlob(blob, 'Ban_ghi_am_truc_tiep.webm');
-        stream.getTracks().forEach((track) => track.stop());
-      };
+        afterNextRender({
+          write: () => this.audioReady?.nativeElement.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+          }),
+        }, { injector: this.injector });
+      });
 
-      this.mediaRecorder.start();
+      recorder.start();
+      this.mediaRecorder = recorder;
+      this.clearAudio();
       this.isRecording = true;
-      this.recordingSeconds = 0;
-      this.overLimitNotified = false;
       this.startTimer();
     } catch {
+      stream?.getTracks().forEach(track => track.stop());
+      if (this.destroyed) return;
       this.toast.error(
-        'Không thể truy cập Microphone. Bạn có thể chọn tải file âm thanh (.wav, .mp3, .webm) hoặc bấm nút Dùng thử bản ghi mẫu.',
+        'Không thể truy cập microphone. Bạn vẫn có thể tải file âm thanh để luyện tập.',
       );
+    } finally {
+      this.startingRecording = false;
+      if (!this.destroyed) this.changeDetector.markForCheck();
     }
   }
 
   stopRecording(): void {
     if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      this.finishingRecording = true;
       this.mediaRecorder.stop();
     }
     this.isRecording = false;
+    this.isPaused = false;
     this.stopTimer();
+  }
+
+  togglePause(): void {
+    const recorder = this.mediaRecorder;
+    if (recorder?.state === 'recording') {
+      recorder.pause();
+      this.isPaused = true;
+      this.stopTimer();
+    } else if (recorder?.state === 'paused') {
+      recorder.resume();
+      this.isPaused = false;
+      this.startTimer();
+    }
+  }
+
+  cancelRecording(): void {
+    if (!this.isRecording) return;
+    this.releaseRecorder();
+    this.isRecording = false;
+    this.isPaused = false;
+    this.clearAudio();
   }
 
   onAudioFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     if (!input.files || input.files.length === 0) return;
     const file = input.files[0];
+    input.value = '';
+    this.clearAudio();
     this.setAudioBlob(file, file.name);
   }
 
-  useSimulatedRecording(): void {
-    const dummyBlob = new Blob(['simulated-oral-exam-audio'], { type: 'audio/webm' });
-    this.recordingSeconds = 75;
-    this.setAudioBlob(dummyBlob, 'Ban_ghi_am_mau_demo.webm');
-    this.toast.info('Đã nạp bản ghi âm mẫu để bạn trải nghiệm nhanh bước sửa Transcript & chấm RAG.');
-  }
-
-  clearRecording(): void {
-    if (this.isRecording || this.submitting) return;
+  private revokePreview(): void {
     if (this.audioPreviewUrl) {
       URL.revokeObjectURL(this.audioPreviewUrl);
       this.audioPreviewUrl = null;
     }
+  }
+
+  private clearAudio(): void {
+    this.revokePreview();
     this.recordedBlob = null;
     this.selectedFileName = null;
     this.recordingSeconds = 0;
+    this.recordedMilliseconds = 0;
     this.overLimitNotified = false;
-    this.toast.info('Đã xóa bản ghi âm hiện tại. Bạn có thể thu lại hoặc chọn file khác.');
+    this.sessionId = null;
+    this.audioUploaded = false;
+    this.submissionError = null;
   }
 
   private setAudioBlob(blob: Blob, filename: string): void {
-    if (this.audioPreviewUrl) {
-      URL.revokeObjectURL(this.audioPreviewUrl);
-    }
+    this.revokePreview();
     this.recordedBlob = blob;
     this.selectedFileName = filename;
     if (blob.size > 100) {
@@ -208,56 +304,77 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
   }
 
   submitAudioAndTranscribe(): void {
-    if (!this.question || !this.recordedBlob) return;
+    if (!this.question || !this.recordedBlob || this.submitting ||
+        this.startingRecording || this.isRecording || this.finishingRecording) return;
+    const audio = this.recordedBlob;
     this.submitting = true;
+    this.submissionError = null;
+    const sessionId$ = this.sessionId
+      ? of(this.sessionId)
+      : this.practiceApi.createPracticeSession(this.question.id).pipe(
+        map(session => session.id),
+      );
 
-    this.practiceApi.createPracticeSession(this.question.id).subscribe({
-      next: (session) => {
-        this.practiceApi.uploadAudio(session.id, this.recordedBlob!).subscribe({
-          next: () => {
-            this.practiceApi.requestTranscription(session.id).subscribe({
-              next: () => {
-                this.submitting = false;
-                this.toast.success('Đã chuyển giọng nói thành văn bản và chuẩn hóa thuật ngữ CNTT!');
-                this.router.navigate(['/student/sessions', session.id, 'transcript']);
-              },
-              error: () => {
-                this.submitting = false;
-                this.toast.error('Có lỗi khi nhận dạng giọng nói. Vui lòng thử lại.');
-              },
-            });
-          },
-          error: () => {
-            this.submitting = false;
-            this.toast.error('Không thể tải lên bản ghi âm.');
-          },
-        });
-      },
+    sessionId$.pipe(
+      switchMap(sessionId => {
+        this.sessionId = sessionId;
+        const upload$: Observable<unknown> = this.audioUploaded
+          ? of(null)
+          : this.practiceApi.uploadAudio(sessionId, audio).pipe(
+            tap(() => { this.audioUploaded = true; }),
+          );
+        return upload$.pipe(
+          switchMap(() => this.practiceApi.requestTranscription(sessionId)),
+          tap(() => {
+            this.toast.success('Đã chuyển giọng nói thành văn bản. Bạn có thể kiểm tra bản chép lời.');
+            void this.router.navigate(['/student/sessions', sessionId, 'transcript']);
+          }),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      complete: () => { this.submitting = false; },
       error: () => {
         this.submitting = false;
-        this.toast.error('Không thể khởi tạo phiên luyện tập.');
+        if (this.audioUploaded) {
+          this.submissionError = 'Nhận dạng giọng nói chưa thành công. Bạn có thể thử lại với bản ghi này.';
+        } else if (this.sessionId) {
+          this.submissionError = 'Chưa tải được bản ghi âm. Bạn có thể thử gửi lại.';
+        } else {
+          this.submissionError = 'Chưa tạo được phiên luyện tập. Bạn có thể thử gửi lại.';
+        }
       },
     });
   }
 
   private startTimer(): void {
-    this.stopTimer();
+    this.recordingStartedAt = performance.now();
     this.timerInterval = setInterval(() => {
-      this.recordingSeconds++;
+      this.updateRecordingSeconds();
       if (!this.overLimitNotified && this.recordingSeconds > this.timeLimitSeconds) {
         this.overLimitNotified = true;
         this.toast.warning(
           `Bạn đã vượt quá thời gian gợi ý (${this.formatDuration(this.timeLimitSeconds)}). Bạn có thể tóm ý kết thúc và bấm Dừng thu âm.`,
         );
       }
-    }, 1000);
+    }, 250);
   }
 
   private stopTimer(): void {
-    if (this.timerInterval) {
+    if (this.timerInterval !== null) {
       clearInterval(this.timerInterval);
       this.timerInterval = null;
     }
+    if (this.recordingStartedAt !== null) {
+      this.recordedMilliseconds += performance.now() - this.recordingStartedAt;
+      this.recordingStartedAt = null;
+      this.updateRecordingSeconds();
+    }
+  }
+
+  private updateRecordingSeconds(): void {
+    const activeMilliseconds = this.recordingStartedAt === null ? 0 : performance.now() - this.recordingStartedAt;
+    this.recordingSeconds = Math.floor((this.recordedMilliseconds + activeMilliseconds) / 1000);
   }
 }
 

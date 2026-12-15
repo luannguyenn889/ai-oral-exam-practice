@@ -20,9 +20,16 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from app.config import AVAILABLE_LLM_MODELS, persist_default_llm_model, settings
+from app.config import (
+    AVAILABLE_LLM_MODELS,
+    build_available_stt_providers,
+    get_default_stt_model_for_provider,
+    persist_default_llm_model,
+    persist_stt_config,
+    settings,
+)
 from app.routers import evaluations, question_import, rag, transcriptions, tts
-from app.services import rag_service
+from app.services import rag_service, stt_service
 from app.services.gemini_client import get_gemini_api_keys, has_gemini_api_key
 from app.services.groq_client import get_groq_api_keys, has_groq_api_key
 from app.services.rag.document_storage import get_document_storage
@@ -99,45 +106,86 @@ app.include_router(tts.router)
 
 
 class AiConfigUpdateRequest(BaseModel):
-    default_llm_model: str = Field(..., min_length=1, max_length=100)
+    default_llm_model: str | None = Field(default=None, min_length=1, max_length=100)
+    default_stt_provider: str | None = Field(default=None, min_length=1, max_length=40)
+    default_stt_model: str | None = Field(default=None, max_length=120)
+
+
+def _build_ai_config_payload() -> dict[str, Any]:
+    stt_runtime = stt_service.get_stt_runtime_info()
+    device = str(stt_runtime.get("device") or "cpu")
+    effective_stt_model = (
+        settings.default_stt_model.strip()
+        or get_default_stt_model_for_provider(settings.default_stt_provider, device=device)
+    )
+    return {
+        "default_llm_model": settings.default_llm_model,
+        "available_llm_models": AVAILABLE_LLM_MODELS,
+        "default_stt_provider": settings.default_stt_provider,
+        "default_stt_model": effective_stt_model,
+        "available_stt_providers": build_available_stt_providers(device=device),
+        "stt_runtime": stt_runtime,
+    }
 
 
 @app.get("/ai/config", tags=["operations"])
 def get_ai_config() -> dict[str, Any]:
-    return {
-        "default_llm_model": settings.default_llm_model,
-        "available_llm_models": AVAILABLE_LLM_MODELS,
-    }
+    return _build_ai_config_payload()
 
 
 @app.put("/ai/config", tags=["operations"], dependencies=ai_access("admin"))
 def update_ai_config(payload: AiConfigUpdateRequest) -> dict[str, Any]:
+    if (
+        payload.default_llm_model is None
+        and payload.default_stt_provider is None
+        and payload.default_stt_model is None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Cần truyền ít nhất một cấu hình để cập nhật (default_llm_model hoặc default_stt_provider).",
+        )
+
     try:
-        updated_model = persist_default_llm_model(payload.default_llm_model)
+        if payload.default_llm_model is not None:
+            persist_default_llm_model(payload.default_llm_model)
+            try:
+                from app.services.rag.query_expansion import _llm_translate_search_query
+
+                _llm_translate_search_query.cache_clear()
+            except Exception:
+                pass
+
+        if payload.default_stt_provider is not None or payload.default_stt_model is not None:
+            target_provider = payload.default_stt_provider or settings.default_stt_provider
+            target_model = (
+                payload.default_stt_model
+                if payload.default_stt_model is not None
+                else settings.default_stt_model
+            )
+            persist_stt_config(target_provider, target_model)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    try:
-        from app.services.rag.query_expansion import _llm_translate_search_query
-
-        _llm_translate_search_query.cache_clear()
-    except Exception:
-        pass
-
-    return {
-        "default_llm_model": updated_model,
-        "available_llm_models": AVAILABLE_LLM_MODELS,
-    }
+    return _build_ai_config_payload()
 
 
 @app.get("/health", tags=["operations"])
 @app.get("/ai/health", tags=["operations"])
 def health() -> dict[str, Any]:
+    stt_runtime = stt_service.get_stt_runtime_info()
+    device = str(stt_runtime.get("device") or "cpu")
+    effective_stt_model = (
+        settings.default_stt_model.strip()
+        or get_default_stt_model_for_provider(settings.default_stt_provider, device=device)
+    )
     return {
         "status": "UP",
         "service": "ai-service",
         "version": "0.2.0",
         "default_stt_provider": settings.default_stt_provider,
+        "default_stt_model": effective_stt_model,
+        "stt_device": device,
+        "faster_whisper_installed": bool(stt_runtime.get("faster_whisper_installed")),
         "default_llm_model": settings.default_llm_model,
         "embedding_provider": settings.embedding_provider,
         "embedding_model": settings.embedding_model_name,

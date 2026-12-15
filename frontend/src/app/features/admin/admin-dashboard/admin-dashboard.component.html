@@ -48,14 +48,143 @@
       <div class="card admin-stat-card">
         <h3>Cấu hình Nhận dạng Giọng nói (STT)</h3>
         <div class="admin-kv">
-          <span>Provider mặc định:</span>
-          <strong>{{ health.defaultSttProvider | uppercase }} (whisper-large-v3)</strong>
+          <span>Provider đang dùng:</span>
+          <strong>{{ activeSttProvider | uppercase }} ({{ activeSttModel }})</strong>
+        </div>
+        <div class="admin-kv">
+          <span>Phần cứng xử lý cục bộ:</span>
+          <strong>
+            {{ sttRuntime.device === 'cuda' ? 'GPU CUDA' : 'CPU' }}
+            ({{ sttRuntime.recommendedComputeType }})
+          </strong>
         </div>
         <div class="admin-kv">
           <span>Trạng thái GROQ_API_KEY:</span>
           <span [class.key-ok]="health.groqKeyConfigured" [class.key-missing]="!health.groqKeyConfigured">
             {{ health.groqKeyConfigured ? 'Đã cấu hình (.env)' : 'Chưa cấu hình' }}
           </span>
+        </div>
+        <div class="admin-kv">
+          <span>Thư viện Faster-Whisper:</span>
+          <span
+            [class.key-ok]="sttRuntime.fasterWhisperInstalled"
+            [class.key-missing]="!sttRuntime.fasterWhisperInstalled"
+          >
+            {{ sttRuntime.fasterWhisperInstalled ? 'Đã cài đặt (Sẵn sàng cục bộ)' : 'Chưa cài đặt' }}
+          </span>
+        </div>
+
+        <div class="admin-llm-form">
+          <label class="admin-llm-label" for="admin-stt-provider-select">
+            Chọn bộ nhận dạng giọng nói (STT Provider):
+          </label>
+          <select
+            id="admin-stt-provider-select"
+            class="admin-select"
+            [(ngModel)]="selectedSttProvider"
+            (ngModelChange)="onSttProviderChanged()"
+            [disabled]="savingSttConfig"
+          >
+            @for (provider of availableSttProviders; track provider.id) {
+              <option [value]="provider.id">{{ provider.label }}</option>
+            }
+          </select>
+
+          @if (selectedSttProviderOption; as opt) {
+            <div class="stt-recommend-box" [class.stt-recommend-box--local]="opt.mode === 'local'">
+              <div class="stt-recommend-box__top">
+                <span class="stt-mode-badge" [class.stt-mode-badge--local]="opt.mode === 'local'">
+                  {{
+                    opt.mode === 'local'
+                      ? 'Chạy cục bộ · Miễn phí · Dùng tài nguyên máy'
+                      : opt.mode === 'cloud'
+                        ? 'Cloud API'
+                        : 'Chế độ giả lập'
+                  }}
+                </span>
+                @if (opt.id === 'faster-whisper') {
+                  <a
+                    class="stt-repo-link"
+                    href="https://github.com/SYSTRAN/faster-whisper"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    SYSTRAN/faster-whisper ↗
+                  </a>
+                }
+              </div>
+
+              <p class="stt-recommend-box__desc">{{ opt.description }}</p>
+
+              <div class="stt-recommend-box__rec">
+                <div>
+                  <strong>Gợi ý mô hình nên dùng:</strong>
+                  <code>{{ opt.recommendedModel }}</code>
+                  <p class="stt-recommend-box__reason">{{ opt.recommendationReason }}</p>
+                </div>
+                @if (effectiveSelectedSttModel !== opt.recommendedModel) {
+                  <button
+                    type="button"
+                    class="btn btn--ghost btn--sm"
+                    (click)="applyRecommendedSttModel()"
+                    [disabled]="savingSttConfig"
+                  >
+                    Chọn gợi ý
+                  </button>
+                }
+              </div>
+
+              @if (opt.id === 'faster-whisper' && !sttRuntime.fasterWhisperInstalled) {
+                <p class="stt-install-hint">
+                  Chưa cài thư viện cục bộ. Chạy lệnh trong <code>ai-service</code>:
+                  <code>pip install faster-whisper</code> (hoặc <code>pip install -e .[local-stt]</code>) rồi khởi động lại AI Service.
+                </p>
+              }
+            </div>
+          }
+
+          <label class="admin-llm-label" for="admin-stt-model-select">
+            Chọn mô hình STT ({{ selectedSttProvider }}):
+          </label>
+          <select
+            id="admin-stt-model-select"
+            class="admin-select"
+            [(ngModel)]="selectedSttModel"
+            [disabled]="savingSttConfig"
+          >
+            @for (m of currentSttModels; track m.id) {
+              <option [value]="m.id">{{ m.label }}</option>
+            }
+            <option value="__custom__">Khác (nhập tên model thủ công)...</option>
+          </select>
+
+          @if (selectedSttModel === '__custom__') {
+            <input
+              type="text"
+              class="admin-input"
+              [(ngModel)]="customSttModel"
+              placeholder="Ví dụ: small, large-v3-turbo, whisper-large-v3"
+              [disabled]="savingSttConfig"
+            />
+          }
+
+          @if (selectedSttModelInfo?.resourceNote) {
+            <span class="stt-resource-note">
+              Tài nguyên ước tính: {{ selectedSttModelInfo?.resourceNote }}
+            </span>
+          }
+
+          <div class="admin-llm-actions">
+            <button
+              type="button"
+              class="btn btn--primary btn--sm"
+              (click)="saveSttConfig()"
+              [disabled]="savingSttConfig || !effectiveSelectedSttModel || !isSttConfigDirty"
+            >
+              <span class="material-symbols-outlined">save</span>
+              {{ savingSttConfig ? 'Đang lưu...' : 'Áp dụng cấu hình STT' }}
+            </button>
+          </div>
         </div>
       </div>
 
