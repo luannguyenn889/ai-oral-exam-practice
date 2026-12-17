@@ -16,6 +16,7 @@ import {
 } from '../../../core/services/rag-task-manager.service';
 import { PracticeApi } from '../../../data-access/api/practice.api';
 import { ToastService } from '../../../core/services/toast.service';
+import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { Course, RagStatus } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
@@ -49,6 +50,7 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
   private readonly drivePicker = inject(GoogleDrivePickerService);
   private readonly practiceApi = inject(PracticeApi);
   private readonly toast = inject(ToastService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
   private readonly authService = inject(AuthService);
 
   private ragStatusSub: Subscription | null = null;
@@ -62,6 +64,7 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
   isDragging = false;
 
   // Trạng thái đọc & xóa file trực tiếp tại Server
+  isServerFilesCollapsed = false;
   previewingFile: string | null = null;
   previewLoading = false;
   previewContent = '';
@@ -76,6 +79,10 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
 
   get ragCourseCode(): string {
     return (this.course?.code || this.courseId || '').trim().toUpperCase();
+  }
+
+  toggleServerFiles(): void {
+    this.isServerFilesCollapsed = !this.isServerFilesCollapsed;
   }
 
   get googleAccessToken(): string | null {
@@ -382,7 +389,17 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
     this.ragTaskManager.removeStagedFile(this.ragCourseCode, index);
   }
 
-  clearStagedFiles(): void {
+  async clearStagedFiles(): Promise<void> {
+    if (this.stagedFiles.length === 0) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Xóa danh sách tệp chờ tải lên',
+      message: `Bạn có chắc muốn bỏ ${this.stagedFiles.length} tệp đang nằm trong hàng chờ tải lên không?`,
+      confirmLabel: 'Xóa hàng chờ',
+      cancelLabel: 'Giữ lại',
+      tone: 'warning',
+      icon: 'delete_sweep',
+    });
+    if (!confirmed) return;
     this.ragTaskManager.clearStagedFiles(this.ragCourseCode);
   }
 
@@ -452,8 +469,19 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
     this.previewPdfUrl = '';
   }
 
-  deleteDocument(fileName: string): void {
+  async deleteDocument(fileName: string): Promise<void> {
     if (this.deletingFile) return;
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Xóa tài liệu khỏi Server & RAG',
+      message: `Bạn có chắc chắn muốn xóa tài liệu "${fileName}"?`,
+      detail: 'Tệp gốc và các vector đã lập chỉ mục trên kho RAG sẽ bị xóa vĩnh viễn và không thể hoàn tác.',
+      confirmLabel: 'Xóa tài liệu',
+      cancelLabel: 'Hủy bỏ',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!confirmed) return;
+
     this.deletingFile = fileName;
     this.aiRagService.deleteCourseDocument(this.ragCourseCode, fileName).subscribe({
       next: () => {

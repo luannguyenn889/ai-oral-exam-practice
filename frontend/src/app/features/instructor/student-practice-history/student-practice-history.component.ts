@@ -1,11 +1,14 @@
-import { Component, ElementRef, inject, OnInit, ViewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, inject, OnInit, ViewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { PracticeApi } from '../../../data-access/api/practice.api';
 import { AuthService } from '../../../core/auth/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
-import { Course, InstructorPracticeRecord } from '../../../shared/models';
+import { Course, InstructorPracticeRecord, RubricCriterion } from '../../../shared/models';
+import { restoreFocusElement, trapFocusInDialog } from '../../../shared/utils/modal-a11y.util';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
@@ -32,8 +35,22 @@ export class StudentPracticeHistoryComponent implements OnInit {
   private practiceApi = inject(PracticeApi);
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('recordsTop') recordsTopRef?: ElementRef<HTMLElement>;
+  @ViewChild('reviewModalCloseBtn') reviewModalCloseBtn?: ElementRef<HTMLButtonElement>;
+  private lastFocusedElement: HTMLElement | null = null;
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.selectedRecord) {
+      this.closeReviewModal();
+    }
+  }
+
+  onModalKeydown(event: KeyboardEvent): void {
+    trapFocusInDialog(event, event.currentTarget as HTMLElement | null);
+  }
 
   courses: Course[] = [];
   records: InstructorPracticeRecord[] = [];
@@ -49,6 +66,8 @@ export class StudentPracticeHistoryComponent implements OnInit {
 
   // Modal chi tiết & chốt điểm (Human-in-the-loop)
   selectedRecord: InstructorPracticeRecord | null = null;
+  private reviewCriteria: RubricCriterion[] = [];
+  private reviewQuestionSub?: Subscription;
   reviewScore = 0;
   reviewNotes = '';
   isSavingReview = false;
@@ -205,13 +224,32 @@ export class StudentPracticeHistoryComponent implements OnInit {
   }
 
   openReviewModal(record: InstructorPracticeRecord): void {
+    this.lastFocusedElement = document.activeElement as HTMLElement | null;
+    this.reviewQuestionSub?.unsubscribe();
+    this.reviewCriteria = [];
     this.selectedRecord = record;
+    setTimeout(() => this.reviewModalCloseBtn?.nativeElement.focus(), 0);
     const baseScore =
       record.reviewedByInstructor && record.instructorScore !== null && record.instructorScore !== undefined
         ? record.instructorScore
         : (record.totalScore ?? 0);
     this.reviewScore = Number(baseScore.toFixed(2));
     this.reviewNotes = record.instructorNotes || '';
+    if (record.questionId && record.evaluation?.criteria.length) {
+      this.reviewQuestionSub = this.practiceApi.getQuestion(record.questionId)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (question) => { this.reviewCriteria = question.rubric?.criteria ?? []; },
+          error: () => {
+            // Older records can still be reviewed if the question is no longer available.
+          },
+        });
+    }
+  }
+
+  getCriterionLabel(criterionId: string, index: number): string {
+    const name = this.reviewCriteria.find(criterion => criterion.id === criterionId)?.name.trim();
+    return name || `Tiêu chí #${index + 1}`;
   }
 
   get scoreDelta(): number | null {
@@ -230,7 +268,11 @@ export class StudentPracticeHistoryComponent implements OnInit {
 
   closeReviewModal(): void {
     if (this.isSavingReview) return;
+    this.reviewQuestionSub?.unsubscribe();
     this.selectedRecord = null;
+    const toRestore = this.lastFocusedElement;
+    this.lastFocusedElement = null;
+    restoreFocusElement(toRestore);
   }
 
   submitReview(): void {

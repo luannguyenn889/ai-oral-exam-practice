@@ -1,11 +1,21 @@
-@if (modalMode) {
-  <div class="rag-preview-backdrop" (click)="closed.emit()" role="dialog" aria-modal="true">
-    <div class="card file-preview-card file-preview-card--modal" (click)="$event.stopPropagation()">
+﻿@if (modalMode) {
+  <div
+    class="rag-preview-backdrop"
+    (click)="closePreview()"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rag-preview-title"
+  >
+    <div
+      class="card file-preview-card file-preview-card--modal"
+      (keydown)="onModalKeydown($event)"
+      (click)="$event.stopPropagation()"
+    >
       <ng-container *ngTemplateOutlet="previewBody" />
     </div>
   </div>
 } @else {
-  <div class="card file-preview-card" style="margin-top: 1.5rem;">
+  <div class="card file-preview-card rag-preview-inline">
     <ng-container *ngTemplateOutlet="previewBody" />
   </div>
 }
@@ -13,11 +23,11 @@
 <ng-template #previewBody>
   <div class="file-preview-card__header">
     <div class="file-preview-card__info">
-      <span class="material-symbols-outlined file-preview-card__icon">
+      <span class="material-symbols-outlined file-preview-card__icon" aria-hidden="true">
         {{ isPdfDocument && viewMode === 'pdf' ? 'picture_as_pdf' : 'article' }}
       </span>
       <div>
-        <h3 class="file-preview-card__title">
+        <h3 id="rag-preview-title" class="file-preview-card__title">
           {{ fileName }}
         </h3>
         <div class="file-preview-card__meta">
@@ -47,7 +57,7 @@
     <div class="file-preview-card__actions">
       @if (isPdfDocument) {
         <button type="button" class="btn btn--ghost btn--sm" (click)="toggleViewMode()">
-          <span class="material-symbols-outlined">
+          <span class="material-symbols-outlined" aria-hidden="true">
             {{ viewMode === 'pdf' ? 'segment' : 'picture_as_pdf' }}
           </span>
           {{ viewMode === 'pdf' ? 'Xem văn bản thuần' : 'Xem trang PDF' }}
@@ -61,12 +71,12 @@
           rel="noopener noreferrer"
           class="btn btn--secondary btn--sm"
         >
-          <span class="material-symbols-outlined">open_in_new</span>
+          <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
           {{ pageStart ? 'Mở file gốc (Trang ' + pageStart + ')' : 'Mở file gốc Server' }}
         </a>
       }
-      <button type="button" class="btn btn--ghost btn--sm" (click)="closed.emit()">
-        <span class="material-symbols-outlined">close</span>
+      <button #modalCloseBtn type="button" class="btn btn--ghost btn--sm" (click)="closePreview()" aria-label="Đóng xem trước tài liệu">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
         Đóng
       </button>
     </div>

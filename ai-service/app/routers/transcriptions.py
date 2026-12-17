@@ -15,9 +15,11 @@ import os
 import tempfile
 from typing import Literal, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 
 from app.config import settings
+from app.routers.rag_access import ai_access
 from app.schemas.stt_schema import (
     SpellCorrectionRequest,
     SpellCorrectionResponse,
@@ -26,6 +28,7 @@ from app.schemas.stt_schema import (
     TranscriptionResponse,
 )
 from app.services import stt_service
+from app.services.sse_utils import ProgressEmitter, stream_sync_task
 
 router = APIRouter(prefix="/ai/transcriptions", tags=["transcriptions"])
 
@@ -128,3 +131,62 @@ async def transcribe_uploaded_audio(
                 os.remove(temp_path)
             except OSError:
                 pass
+
+
+@router.post("/upload/stream", dependencies=ai_access("read", "form"))
+async def transcribe_uploaded_audio_stream(
+    request: Request,
+    file: UploadFile = File(...),
+    course_id: str = Form(default=""),
+    session_id: str = Form(default=""),
+    question_text: str = Form(default=""),
+    rubric_summary: str = Form(default=""),
+    stt_provider: Optional[SttProviderLiteral] = Form(default=None),
+    stt_model_name: Optional[str] = Form(default=None),
+    enable_spell_correction: bool = Form(default=True),
+    correction_model: Optional[str] = Form(default=None),
+) -> StreamingResponse:
+    ext = os.path.splitext(file.filename or "audio.webm")[1] or ".webm"
+    with tempfile.NamedTemporaryFile(suffix=ext, prefix="oral_upload_", delete=False) as tmp:
+        temp_path = tmp.name
+        content = await file.read()
+        tmp.write(content)
+
+    print(
+        f"[AI-SERVICE][STT-UPLOAD-STREAM] File={file.filename} ({len(content)} bytes) | "
+        f"Session={session_id or '-'} | Course={course_id or '-'} | "
+        f"Provider={stt_provider} | SpellCorrection={enable_spell_correction}",
+        flush=True,
+    )
+
+    def _run(emit: ProgressEmitter) -> TranscriptionResponse:
+        result = stt_service.run_transcription_pipeline(
+            audio_path=temp_path,
+            question_text=question_text,
+            rubric_summary=rubric_summary,
+            stt_provider=stt_provider,
+            stt_model_name=stt_model_name,
+            enable_spell_correction=enable_spell_correction,
+            correction_model=correction_model,
+            on_progress=emit,
+        )
+        print(
+            f"[AI-SERVICE][STT-UPLOAD-STREAM DONE] Model={result['stt_model']} | "
+            f"Time={result['processing_time_ms']}ms",
+            flush=True,
+        )
+        return TranscriptionResponse(**result)
+
+    def _cleanup() -> None:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+
+    return stream_sync_task(
+        request,
+        _run,
+        error_prefix="Lỗi khi nhận dạng giọng nói",
+        on_cleanup=_cleanup,
+    )

@@ -17,7 +17,7 @@ import json
 import os
 import re
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from google import genai
 from google.genai import types
@@ -140,7 +140,10 @@ def _evaluate_mock(
     )
 
 
-def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
+def evaluate_oral_answer(
+    request: EvaluationRequest,
+    on_progress: Optional[Callable[[str, dict[str, Any]], None]] = None,
+) -> EvaluationResponse:
     """
     Thực hiện chấm điểm câu trả lời vấn đáp sử dụng bộ Prompt từ speed-to-text-demo
     kết hợp Hybrid RAG (Dense + BM25 + RRF) và chấm chi tiết từng tiêu chí trong Rubric.
@@ -162,6 +165,8 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
     rag_warning = ""
 
     if request.rag_config.enabled:
+        if on_progress is not None:
+            on_progress("stage", {"stage": "retrieving_rag"})
         # Truy vấn RAG bằng Câu hỏi + Đáp án mẫu & Rubric (nguồn chuẩn),
         # KHÔNG dùng transcript của sinh viên để tránh kéo đoạn nhiễu khi SV trả lời sai/lạc đề.
         ground_truth_secondary_query = _build_ground_truth_secondary_query(
@@ -208,7 +213,11 @@ def evaluate_oral_answer(request: EvaluationRequest) -> EvaluationResponse:
 
     llm_model = (request.llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
     if llm_model.lower() == "mock":
+        if on_progress is not None:
+            on_progress("stage", {"stage": "grading_rubric"})
         result = _evaluate_mock(request, rubric_items, rag_refs, start_ts, effective_provider)
+        if on_progress is not None:
+            on_progress("stage", {"stage": "verifying_citations"})
         if rag_warning:
             result.uncertainty_notes.append(rag_warning)
             result.needs_human_review = True
@@ -266,6 +275,9 @@ Nguyên tắc phân định trọng số khi chấm điểm:
 BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON (không kèm bất kỳ lời dẫn nào) khớp với schema.
 """
 
+    if on_progress is not None:
+        on_progress("stage", {"stage": "grading_rubric"})
+
     is_local = "ollama" in llm_model.lower() or llm_model.startswith("gemma3")
     if is_local:
         ollama_model_name = llm_model.split()[0] if " " in llm_model else llm_model
@@ -295,6 +307,9 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON (không kèm bất k�
         .replace("‘", "'")
     )
     parsed = json.loads(result_text)
+
+    if on_progress is not None:
+        on_progress("stage", {"stage": "verifying_citations"})
 
     # 3. Hậu kiểm (Post-validation): Khóa biên điểm từng tiêu chí và tự cộng lại total_score
     raw_criteria_map: dict[str, dict[str, Any]] = {}

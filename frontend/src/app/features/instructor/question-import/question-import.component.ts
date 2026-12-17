@@ -1,11 +1,13 @@
-import { Component, inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, HostListener, inject, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { PracticeApi } from '../../../data-access/api/practice.api';
 import { Course, ExtractedQuestion, QuestionExtractResult } from '../../../shared/models';
 import { ToastService } from '../../../core/services/toast.service';
+import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
 import { AuthService } from '../../../core/auth/auth.service';
+import { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
 import { RagQuestionGeneratorPanelComponent } from './rag-question-generator-panel/rag-question-generator-panel.component';
 
@@ -23,15 +25,29 @@ interface QuestionImportDraft {
   templateUrl: './question-import.component.html',
   styleUrl: './question-import.component.css',
 })
-export class QuestionImportComponent implements OnInit, OnDestroy {
+export class QuestionImportComponent implements OnInit, OnDestroy, HasUnsavedChanges {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private practiceApi = inject(PracticeApi);
   private toastService = inject(ToastService);
+  private confirmDialog = inject(ConfirmDialogService);
   private authService = inject(AuthService);
 
   courses: Course[] = [];
   selectedCourseId = '';
+  hasCommitted = false;
+
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.questions.length > 0 && !this.isSubmitting && !this.hasCommitted;
+  }
 
   // Chế độ nhập: 'file' (bóc tách file Word/Excel) hoặc 'rag' (AI sinh bộ câu hỏi từ giáo trình RAG)
   importMode: 'file' | 'rag' = 'file';
@@ -170,6 +186,7 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
   }
 
   onRagQuestionsGenerated(result: QuestionExtractResult): void {
+    this.hasCommitted = false;
     this.extractResult = result;
     this.questions = result.questions.map((q) => ({
       ...q,
@@ -262,6 +279,7 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
     this.isAnalyzing = true;
     this.practiceApi.extractQuestionsFromFile(this.selectedFile, this.selectedCourseId).subscribe({
       next: (result) => {
+        this.hasCommitted = false;
         this.isAnalyzing = false;
         this.extractResult = result;
         this.questions = result.questions.map((q) => ({
@@ -418,7 +436,16 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
     );
   }
 
-  discardDraft(): void {
+  async discardDraft(): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Bỏ bản nháp nhập hàng loạt',
+      message: 'Bản nháp đã lưu tạm trên trình duyệt sẽ bị xóa vĩnh viễn.',
+      confirmLabel: 'Bỏ bản nháp',
+      cancelLabel: 'Giữ lại',
+      tone: 'warning',
+      icon: 'delete_sweep',
+    });
+    if (!confirmed) return;
     this.pendingDraft = null;
     this.clearDraft();
     this.toastService.info('Đã bỏ bản nháp nhập hàng loạt.');
@@ -505,13 +532,35 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
   }
 
   removeQuestionById(tempId: string): void {
+    const index = this.questions.findIndex((q) => q.tempId === tempId);
+    if (index === -1) return;
+    const removed = this.questions[index];
+    const wasCollapsed = this.collapsedCards.has(tempId);
+    const wasExpandedRubric = this.expandedRubrics.has(tempId);
+
     this.questions = this.questions.filter((q) => q.tempId !== tempId);
     this.collapsedCards.delete(tempId);
     this.expandedRubrics.delete(tempId);
     this.validateAllQuestions();
+
+    this.toastService.info(
+      `Đã xóa câu hỏi "${removed.title || removed.code}" khỏi danh sách.`,
+      6000,
+      {
+        label: 'Hoàn tác',
+        callback: () => {
+          const insertAt = Math.min(index, this.questions.length);
+          this.questions.splice(insertAt, 0, removed);
+          if (wasCollapsed) this.collapsedCards.add(tempId);
+          if (wasExpandedRubric) this.expandedRubrics.add(tempId);
+          this.validateAllQuestions();
+        },
+      },
+    );
   }
 
   addNewQuestionRow(): void {
+    this.hasCommitted = false;
     const nextNo = this.questions.length + 1;
     this.questions.push({
       tempId: `manual-${Date.now()}`,
@@ -538,7 +587,18 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
     this.validateAllQuestions();
   }
 
-  resetAll(): void {
+  async resetAll(): Promise<void> {
+    if (this.questions.length > 0) {
+      const confirmed = await this.confirmDialog.confirm({
+        title: 'Đặt lại danh sách nhập câu hỏi',
+        message: `Thao tác này sẽ xóa toàn bộ ${this.questions.length} câu hỏi đang biên soạn và tệp đã chọn.`,
+        confirmLabel: 'Xóa và chọn lại',
+        cancelLabel: 'Quay lại',
+        tone: 'danger',
+        icon: 'restart_alt',
+      });
+      if (!confirmed) return;
+    }
     this.selectedFile = null;
     this.extractResult = null;
     this.questions = [];
@@ -580,6 +640,7 @@ export class QuestionImportComponent implements OnInit, OnDestroy {
     this.practiceApi.commitBatchQuestions(this.selectedCourseId, this.questions).subscribe({
       next: (res) => {
         this.isSubmitting = false;
+        this.hasCommitted = true;
         this.clearDraft();
         this.toastService.success(res.message || `Đã nhập thành công ${res.importedCount} câu hỏi vào ngân hàng!`);
         this.router.navigate(['/instructor/questions'], {

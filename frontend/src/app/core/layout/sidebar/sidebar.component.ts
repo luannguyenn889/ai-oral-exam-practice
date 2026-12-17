@@ -6,6 +6,12 @@ export interface SidebarItem {
   label: string;
   path: string;
   icon: string;
+  group?: string;
+}
+
+export interface SidebarGroup {
+  label: string | null;
+  items: SidebarItem[];
 }
 
 @Component({
@@ -19,6 +25,29 @@ export class SidebarComponent {
   private router = inject(Router);
   @Input() items: SidebarItem[] = [];
   @Input() role: UserRole = 'student';
+
+  get groupedItems(): SidebarGroup[] {
+    const hasGroups = this.items.some((item) => !!item.group);
+    if (!hasGroups) {
+      return [{ label: null, items: this.items }];
+    }
+
+    const groups: SidebarGroup[] = [];
+    const byLabel = new Map<string, SidebarGroup>();
+
+    for (const item of this.items) {
+      const label = item.group ?? 'Khác';
+      let group = byLabel.get(label);
+      if (!group) {
+        group = { label, items: [] };
+        byLabel.set(label, group);
+        groups.push(group);
+      }
+      group.items.push(item);
+    }
+
+    return groups;
+  }
 
   isItemActive(item: SidebarItem): boolean {
     const cleanUrl = this.router.url.split('?')[0].split('#')[0];

@@ -1,4 +1,4 @@
-import { Component, inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, ElementRef, HostListener, inject, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -9,6 +9,7 @@ import { Subscription } from 'rxjs';
 import { AnswerStyleOption, Course, Question, RagChunkResult } from '../../../shared/models';
 import { ToastService } from '../../../core/services/toast.service';
 import { AuthService } from '../../../core/auth/auth.service';
+import { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
 import { isPdfSource } from '../../../shared/utils/rag-highlight.util';
 import { RagHighlightedTextComponent } from '../../../shared/components/rag-highlighted-text/rag-highlighted-text.component';
@@ -27,7 +28,7 @@ import { RagChunkPreviewModalComponent } from '../course-documents/rag-chunk-pre
   templateUrl: './question-editor.component.html',
   styleUrl: './question-editor.component.css',
 })
-export class QuestionEditorComponent implements OnInit, OnDestroy {
+export class QuestionEditorComponent implements OnInit, OnDestroy, HasUnsavedChanges {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private practiceApi = inject(PracticeApi);
@@ -37,10 +38,16 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   private chatBridgeSub: Subscription | null = null;
   private authService = inject(AuthService);
 
+  @ViewChild('courseSelect') courseSelectRef?: ElementRef<HTMLSelectElement>;
+  @ViewChild('questionTitleInput') questionTitleRef?: ElementRef<HTMLInputElement>;
+  @ViewChild('questionContentInput') questionContentRef?: ElementRef<HTMLTextAreaElement>;
+
   isEditMode = false;
   questionId: string | null = null;
   loading = false;
   saving = false;
+  formSubmitted = false;
+  isDirty = false;
   courses: Course[] = [];
 
   // Form Model
@@ -94,6 +101,42 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   ragSuggestNotice = '';
   answerReviewStatus: 'manual' | 'ai_draft' | 'approved' = 'manual';
   approvedAt = '';
+
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.isDirty && !this.saving;
+  }
+
+  markDirty(): void {
+    if (!this.loading) {
+      this.isDirty = true;
+    }
+  }
+
+  get courseError(): string | null {
+    if (!this.formSubmitted) return null;
+    if (!this.courseId) return 'Vui lòng chọn môn học.';
+    return null;
+  }
+
+  get titleError(): string | null {
+    if (!this.formSubmitted) return null;
+    if (!this.title.trim()) return 'Vui lòng nhập tiêu đề tóm tắt câu hỏi.';
+    return null;
+  }
+
+  get contentError(): string | null {
+    if (!this.formSubmitted) return null;
+    if (!this.content.trim()) return 'Vui lòng nhập nội dung câu hỏi phát vấn.';
+    return null;
+  }
 
   get selectedAnswerStyleMeta() {
     return (
@@ -198,11 +241,13 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
       if (!cleaned) return;
       if (payload.target === 'content') {
         this.content = cleaned;
+        this.markDirty();
         this.toastService.success('Đã chèn nội dung từ Trợ lý AI vào Câu hỏi phát vấn.');
       } else {
         this.sampleAnswer = cleaned;
         this.answerReviewStatus = 'ai_draft';
         this.approvedAt = '';
+        this.markDirty();
         this.toastService.success('Đã áp dụng nội dung từ Trợ lý AI vào Đáp án mẫu. Giảng viên vui lòng rà soát và duyệt.');
       }
     });
@@ -259,7 +304,10 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   }
 
   setDifficulty(diff: 'easy' | 'medium' | 'hard'): void {
-    this.difficulty = diff;
+    if (this.difficulty !== diff) {
+      this.difficulty = diff;
+      this.markDirty();
+    }
   }
 
   generateAiAnswerFromRag(useSelectedChunksOnly = false): void {
@@ -301,6 +349,7 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
           this.stopAiTimer();
           const cleaned = cleanHtmlToPlainText(res.sampleAnswer);
           this.sampleAnswer = cleaned;
+          this.markDirty();
           const resolvedStyle = res.answerStyle || targetStyle;
           this.selectedAnswerStyle = resolvedStyle;
           this.draftsByStyle[resolvedStyle] = cleaned;
@@ -363,6 +412,7 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   }
 
   onSampleAnswerChange(): void {
+    this.markDirty();
     if (this.hasDraftForStyle(this.selectedAnswerStyle)) {
       this.draftsByStyle[this.selectedAnswerStyle] = this.sampleAnswer;
     }
@@ -373,16 +423,20 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
   }
 
   save(proceedToRubric = false): void {
+    this.formSubmitted = true;
+    if (!this.courseId) {
+      this.courseSelectRef?.nativeElement.focus();
+      this.toastService.warning('Vui lòng chọn môn học.');
+      return;
+    }
     if (!this.title.trim()) {
+      this.questionTitleRef?.nativeElement.focus();
       this.toastService.warning('Vui lòng nhập tiêu đề câu hỏi.');
       return;
     }
     if (!this.content.trim()) {
+      this.questionContentRef?.nativeElement.focus();
       this.toastService.warning('Vui lòng nhập nội dung câu hỏi phát vấn.');
-      return;
-    }
-    if (!this.courseId) {
-      this.toastService.warning('Vui lòng chọn môn học.');
       return;
     }
 
@@ -407,6 +461,8 @@ export class QuestionEditorComponent implements OnInit, OnDestroy {
     this.practiceApi.saveQuestion(questionPayload).subscribe({
       next: (saved) => {
         this.saving = false;
+        this.isDirty = false;
+        this.formSubmitted = false;
         this.toastService.success(
           this.isEditMode ? 'Cập nhật câu hỏi thành công!' : 'Tạo mới câu hỏi thành công!',
         );

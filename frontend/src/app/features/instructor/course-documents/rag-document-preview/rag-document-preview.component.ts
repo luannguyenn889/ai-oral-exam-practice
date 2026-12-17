@@ -3,9 +3,11 @@ import {
   Component,
   ElementRef,
   EventEmitter,
+  HostListener,
   Input,
   inject,
   OnChanges,
+  OnDestroy,
   Output,
   SimpleChanges,
   ViewChild,
@@ -18,6 +20,7 @@ import {
   locateChunkInDocument,
   splitRagHighlightSegments,
 } from '../../../../shared/utils/rag-highlight.util';
+import { restoreFocusElement, trapFocusInDialog } from '../../../../shared/utils/modal-a11y.util';
 import { PdfHighlightViewerComponent } from '../pdf-highlight-viewer/pdf-highlight-viewer.component';
 import { AiRagService } from '../../../../core/services/ai-rag.service';
 
@@ -28,7 +31,7 @@ import { AiRagService } from '../../../../core/services/ai-rag.service';
   templateUrl: './rag-document-preview.component.html',
   styleUrl: './rag-document-preview.component.css',
 })
-export class RagDocumentPreviewComponent implements OnChanges {
+export class RagDocumentPreviewComponent implements OnChanges, OnDestroy {
   private readonly aiRagService = inject(AiRagService);
 
   openDocument(event: MouseEvent, url: string): void {
@@ -51,6 +54,38 @@ export class RagDocumentPreviewComponent implements OnChanges {
   @Output() closed = new EventEmitter<void>();
 
   @ViewChild('highlightTarget') highlightTarget?: ElementRef<HTMLElement>;
+  @ViewChild('modalCloseBtn') modalCloseBtn?: ElementRef<HTMLButtonElement>;
+  private lastFocusedElement: HTMLElement | null = null;
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.modalMode) {
+      this.closePreview();
+    }
+  }
+
+  onModalKeydown(event: KeyboardEvent): void {
+    if (this.modalMode) {
+      trapFocusInDialog(event, event.currentTarget as HTMLElement | null);
+    }
+  }
+
+  closePreview(): void {
+    const toRestore = this.lastFocusedElement;
+    this.lastFocusedElement = null;
+    this.closed.emit();
+    if (this.modalMode) {
+      restoreFocusElement(toRestore);
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (this.modalMode && this.lastFocusedElement) {
+      const toRestore = this.lastFocusedElement;
+      this.lastFocusedElement = null;
+      restoreFocusElement(toRestore);
+    }
+  }
 
   viewMode: 'pdf' | 'text' = 'pdf';
   resolvedPdfUrl = '';
@@ -71,6 +106,13 @@ export class RagDocumentPreviewComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['modalMode'] && this.modalMode) {
+      this.lastFocusedElement = document.activeElement as HTMLElement | null;
+      setTimeout(() => this.modalCloseBtn?.nativeElement.focus(), 0);
+    } else if (changes['fileName'] && this.modalMode && !this.lastFocusedElement) {
+      this.lastFocusedElement = document.activeElement as HTMLElement | null;
+      setTimeout(() => this.modalCloseBtn?.nativeElement.focus(), 0);
+    }
     const hadPdfUrl = this.resolvedPdfUrl !== '';
     if (
       changes['fileName'] ||

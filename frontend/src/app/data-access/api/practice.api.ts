@@ -11,6 +11,23 @@ import {
   MaeStatistics,
 } from '../../shared/models';
 
+export type PracticeTranscriptionStage = 'transcribing' | 'correcting';
+
+export type PracticeTranscriptionStreamEvent =
+  | { type: 'stage'; stage: PracticeTranscriptionStage; provider?: string }
+  | { type: 'segment'; start: number; end: number; text: string }
+  | { type: 'result'; status: string; jobId?: string };
+
+export type PracticeEvaluationStage =
+  | 'retrieving_rag'
+  | 'grading_rubric'
+  | 'verifying_citations'
+  | 'saving_result';
+
+export type PracticeEvaluationStreamEvent =
+  | { type: 'stage'; stage: PracticeEvaluationStage }
+  | { type: 'result'; status: string; jobId?: string; sessionId?: string; persisted?: boolean };
+
 export abstract class PracticeApi {
   abstract getCourses(mineOnly?: boolean): Observable<Course[]>;
   abstract getQuestions(courseId?: string): Observable<Question[]>;
@@ -19,6 +36,7 @@ export abstract class PracticeApi {
   abstract getPracticeSession(sessionId: string): Observable<PracticeSession>;
   abstract uploadAudio(sessionId: string, audioFile: Blob): Observable<PracticeSession>;
   abstract requestTranscription(sessionId: string): Observable<{ status: string; jobId?: string }>;
+  requestTranscriptionStream?(sessionId: string): Observable<PracticeTranscriptionStreamEvent>;
   abstract saveConfirmedTranscript(
     sessionId: string,
     transcript: string,
@@ -26,6 +44,7 @@ export abstract class PracticeApi {
   abstract requestEvaluation(
     sessionId: string,
   ): Observable<{ status: string; jobId?: string; sessionId?: string; persisted?: boolean }>;
+  requestEvaluationStream?(sessionId: string): Observable<PracticeEvaluationStreamEvent>;
   abstract getEvaluation(sessionId: string): Observable<Evaluation>;
   abstract getPracticeHistory(userId?: string): Observable<PracticeSession[]>;
   abstract fetchProtectedAudioBlob(audioUrl: string): Observable<Blob>;

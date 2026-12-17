@@ -1,8 +1,12 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, delay, throwError, catchError, map, switchMap } from 'rxjs';
+import { Observable, of, delay, throwError, catchError, concat, map, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { PracticeApi } from '../api/practice.api';
+import {
+  PracticeApi,
+  PracticeEvaluationStreamEvent,
+  PracticeTranscriptionStreamEvent,
+} from '../api/practice.api';
 import {
   Course,
   Question,
@@ -379,6 +383,84 @@ export class MockPracticeApi extends PracticeApi {
       );
   }
 
+  override requestTranscriptionStream(
+    sessionId: string,
+  ): Observable<PracticeTranscriptionStreamEvent> {
+    const s = this.findSession(sessionId);
+    if (!s) {
+      return throwError(() => new Error('Không tìm thấy phiên luyện tập này.'));
+    }
+    const q: Question | undefined =
+      (s as any)._question || this.mockQuestions.find((item) => item.id === s.questionId);
+    if (!q) {
+      return throwError(
+        () => new Error('Không tìm thấy thông tin câu hỏi của phiên luyện tập.'),
+      );
+    }
+    const audioBlob = this.sessionAudioBlobs.get(sessionId);
+
+    if (!audioBlob || audioBlob.size < 50) {
+      return throwError(
+        () =>
+          new Error(
+            'Không tìm thấy file ghi âm giọng nói của bạn. Vui lòng ghi âm lại trước khi chuyển văn bản.',
+          ),
+      );
+    }
+
+    const rubricSummary = (q.rubric?.criteria || [])
+      .map((c: any) => `${c.name}: ${c.description}`)
+      .join('; ');
+
+    const resolvedCourse = this.mockCourses.find(
+      (c) =>
+        c.id === (s.courseId || q.courseId) ||
+        c.code.toUpperCase() === (s.courseId || q.courseId || '').toUpperCase(),
+    );
+    const ragCourseCode =
+      resolvedCourse?.code || (s as any)._courseCode || s.courseCode || s.courseId || q.courseId || '';
+
+    return this.aiRagService
+      .transcribeUploadedAudioStream({
+        audioBlob,
+        questionText: q.content || s.questionTitle || '',
+        rubricSummary,
+        courseId: ragCourseCode,
+        sessionId: s.id,
+        enableSpellCorrection: true,
+      })
+      .pipe(
+        map((event): PracticeTranscriptionStreamEvent => {
+          if (event.type === 'stage') {
+            return event;
+          }
+          if (event.type === 'segment') {
+            return event;
+          }
+          const res = event.result;
+          s.status = 'transcript_review';
+          s.rawTranscript = res.rawTranscript;
+          s.transcript = res.correctedTranscript || res.rawTranscript;
+          s.audioDurationSeconds = res.durationSeconds || s.audioDurationSeconds;
+          s.sttModel = res.sttModel;
+          s.correctionModel = res.correctionModel;
+          s.updatedAt = new Date().toISOString();
+          this.persistSessionsToStorage();
+          return { type: 'result', status: 'success', jobId: `job-stt-${Date.now()}` };
+        }),
+        catchError((err) => {
+          console.error('Lỗi khi nhận diện giọng nói (STT stream):', err);
+          return throwError(
+            () =>
+              new Error(
+                err?.message ||
+                  'Không thể kết nối đến AI Speech-to-Text service. Vui lòng kiểm tra AI Service.',
+              ),
+          );
+        }),
+      );
+  }
+
   override saveConfirmedTranscript(
     sessionId: string,
     transcript: string,
@@ -495,6 +577,128 @@ export class MockPracticeApi extends PracticeApi {
             () =>
               new Error(
                 `Lỗi khi AI chấm điểm: ${err?.message || 'Không thể kết nối đến AI Evaluation Service'}. Vui lòng kiểm tra AI Service.`,
+              ),
+          );
+        }),
+      );
+  }
+
+  override requestEvaluationStream(
+    sessionId: string,
+  ): Observable<PracticeEvaluationStreamEvent> {
+    const s = this.findSession(sessionId);
+    if (!s) {
+      return throwError(() => new Error('Không tìm thấy phiên luyện tập này.'));
+    }
+    const q: Question | undefined =
+      (s as any)._question || this.mockQuestions.find((item) => item.id === s.questionId);
+    if (!q) {
+      return throwError(
+        () => new Error('Không tìm thấy thông tin câu hỏi của phiên luyện tập.'),
+      );
+    }
+    const transcriptToGrade = s.transcript && s.transcript.trim();
+
+    if (!transcriptToGrade) {
+      return throwError(
+        () =>
+          new Error(
+            'Chưa có nội dung câu trả lời của sinh viên. Vui lòng nói hoặc xác nhận câu trả lời trước khi gửi chấm điểm.',
+          ),
+      );
+    }
+
+    const resolvedCourse = this.mockCourses.find(
+      (c) =>
+        c.id === (s.courseId || q.courseId) ||
+        c.code.toUpperCase() === (s.courseId || q.courseId || '').toUpperCase(),
+    );
+    const ragCourseCode =
+      resolvedCourse?.code || (s as any)._courseCode || s.courseCode || s.courseId || q.courseId || '';
+
+    return this.aiRagService
+      .evaluateSubmissionStream({
+        sessionId: s.id,
+        courseId: ragCourseCode,
+        question: q,
+        transcript: transcriptToGrade,
+        enableRag: true,
+        searchMode: 'hybrid',
+        topK: 3,
+      })
+      .pipe(
+        switchMap((event): Observable<PracticeEvaluationStreamEvent> => {
+          if (event.type === 'stage') {
+            return of(event);
+          }
+
+          const evalResult = event.result;
+          s.status = 'completed';
+          s.transcript = transcriptToGrade;
+          s.evaluation = evalResult;
+          s.courseCode = ragCourseCode || s.courseCode;
+          s.updatedAt = new Date().toISOString();
+          this.persistSessionsToStorage();
+
+          const persistedAudioUrl =
+            s.audioUrl && s.audioUrl.startsWith('/api/') ? s.audioUrl : null;
+
+          const persist$ = this.http
+            .post<any>(`${environment.apiBaseUrl}/practice-records`, {
+              courseId: resolvedCourse?.id || s.courseId || q.courseId,
+              courseCode: ragCourseCode,
+              questionId: s.questionId,
+              questionTitle: s.questionTitle || q.title,
+              transcript: transcriptToGrade,
+              audioUrl: persistedAudioUrl,
+              totalScore: evalResult.totalScore,
+              maxScore: evalResult.maxScore,
+              needsHumanReview: Boolean(evalResult.needsHumanReview),
+              evaluationJson: JSON.stringify(evalResult),
+            })
+            .pipe(
+              map(
+                (saved): PracticeEvaluationStreamEvent => {
+                  const dbId = saved?.id ? String(saved.id) : s.id;
+                  s.id = dbId;
+                  (s as any).backendRecordId = dbId;
+                  if (saved?.audioUrl) {
+                    s.audioUrl = saved.audioUrl;
+                  }
+                  this.persistSessionsToStorage();
+                  return {
+                    type: 'result',
+                    status: 'success',
+                    jobId: `job-eval-${Date.now()}`,
+                    sessionId: dbId,
+                    persisted: true,
+                  };
+                },
+              ),
+              catchError((e) => {
+                console.warn('Không lưu được practice-record lên backend:', e);
+                return of<PracticeEvaluationStreamEvent>({
+                  type: 'result',
+                  status: 'success',
+                  jobId: `job-eval-${Date.now()}`,
+                  sessionId: s.id,
+                  persisted: false,
+                });
+              }),
+            );
+
+          return concat(
+            of<PracticeEvaluationStreamEvent>({ type: 'stage', stage: 'saving_result' }),
+            persist$,
+          );
+        }),
+        catchError((err) => {
+          console.error('Lỗi khi AI chấm điểm câu trả lời (stream):', err);
+          return throwError(
+            () =>
+              new Error(
+                err?.message ||
+                  'Không thể kết nối đến AI Evaluation Service. Vui lòng kiểm tra AI Service.',
               ),
           );
         }),

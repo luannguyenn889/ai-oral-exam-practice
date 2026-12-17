@@ -1,8 +1,8 @@
-<div class="history-page">
+﻿<div class="history-page">
   <header class="page-header">
     <div>
       <span class="page-header__badge">
-        <span class="material-symbols-outlined">assignment_turned_in</span>
+        <span class="material-symbols-outlined" aria-hidden="true">assignment_turned_in</span>
         Giám sát &amp; Human-in-the-loop
       </span>
       <h1 class="page-header__title">Kết quả luyện tập của sinh viên</h1>
@@ -12,7 +12,7 @@
     </div>
 
     <button type="button" class="btn btn--secondary" (click)="loadData()" [disabled]="loading">
-      <span class="material-symbols-outlined">refresh</span>
+      <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
       Làm mới dữ liệu
     </button>
   </header>
@@ -21,7 +21,7 @@
   <section class="stats-grid">
     <div class="stat-card">
       <div class="stat-card__icon stat-card__icon--primary">
-        <span class="material-symbols-outlined">fact_check</span>
+        <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
       </div>
       <div>
         <div class="stat-card__label">Tổng lượt luyện tập</div>
@@ -31,7 +31,7 @@
 
     <div class="stat-card">
       <div class="stat-card__icon stat-card__icon--info">
-        <span class="material-symbols-outlined">analytics</span>
+        <span class="material-symbols-outlined" aria-hidden="true">analytics</span>
       </div>
       <div>
         <div class="stat-card__label">Điểm trung bình</div>
@@ -41,7 +41,7 @@
 
     <div class="stat-card">
       <div class="stat-card__icon stat-card__icon--warning">
-        <span class="material-symbols-outlined">rate_review</span>
+        <span class="material-symbols-outlined" aria-hidden="true">rate_review</span>
       </div>
       <div>
         <div class="stat-card__label">Cần giảng viên rà soát</div>
@@ -51,7 +51,7 @@
 
     <div class="stat-card">
       <div class="stat-card__icon stat-card__icon--success">
-        <span class="material-symbols-outlined">verified</span>
+        <span class="material-symbols-outlined" aria-hidden="true">verified</span>
       </div>
       <div>
         <div class="stat-card__label">Đã duyệt chốt điểm</div>
@@ -64,7 +64,7 @@
   <section class="controls-bar" #recordsTop>
     <div class="controls-bar__top">
       <div class="controls-bar__search">
-        <span class="material-symbols-outlined search-icon">search</span>
+        <span class="material-symbols-outlined search-icon" aria-hidden="true">search</span>
         <input
           type="text"
           placeholder="Tìm theo tên sinh viên, MSSV, email hoặc tiêu đề câu hỏi..."
@@ -73,7 +73,7 @@
         />
         @if (searchQuery) {
           <button type="button" class="clear-btn" (click)="clearSearch()" aria-label="Xóa tìm kiếm">
-            <span class="material-symbols-outlined">cancel</span>
+            <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
           </button>
         }
       </div>
@@ -131,7 +131,7 @@
         </button>
       </div>
 
-      <span class="controls-bar__meta">
+      <span class="controls-bar__meta" aria-live="polite">
         Đang hiển thị {{ filteredRecords.length }} kết quả
       </span>
     </div>
@@ -184,7 +184,7 @@
             <h2 class="record-card__title">{{ r.questionTitle }}</h2>
 
             <div class="record-student">
-              <span class="material-symbols-outlined">person</span>
+              <span class="material-symbols-outlined" aria-hidden="true">person</span>
               <strong>{{ r.studentName }}</strong>
               @if (r.studentCode) {
                 <span class="student-code">({{ r.studentCode }})</span>
@@ -218,7 +218,7 @@
               class="btn btn--primary btn--sm"
               (click)="openReviewModal(r)"
             >
-              <span class="material-symbols-outlined">visibility</span>
+              <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
               {{ r.reviewedByInstructor ? 'Xem & Cập nhật' : 'Xem chi tiết & Duyệt' }}
             </button>
           </div>
@@ -240,7 +240,14 @@
   <!-- Modal Chi tiết & Rà soát Human-in-the-loop -->
   @if (selectedRecord) {
     <div class="modal-backdrop" (click)="closeReviewModal()">
-      <div class="modal-dialog modal-dialog--wide" (click)="$event.stopPropagation()">
+      <div
+        class="modal-dialog modal-dialog--wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="review-modal-title"
+        (keydown)="onModalKeydown($event)"
+        (click)="$event.stopPropagation()"
+      >
         <div class="modal-header">
           <div>
             <div class="modal-header__badges">
@@ -251,7 +258,7 @@
                 {{ getStatusLabel(selectedRecord) }}
               </span>
             </div>
-            <h2 class="modal-title">{{ selectedRecord.questionTitle }}</h2>
+            <h2 id="review-modal-title" class="modal-title">{{ selectedRecord.questionTitle }}</h2>
             <p class="modal-subtitle">
               Sinh viên: <strong>{{ selectedRecord.studentName }}</strong>
               @if (selectedRecord.studentCode) {
@@ -263,12 +270,13 @@
           </div>
 
           <button
+            #reviewModalCloseBtn
             type="button"
             class="modal-close-btn"
             (click)="closeReviewModal()"
-            aria-label="Đóng"
+            aria-label="Đóng hộp thoại rà soát"
           >
-            <span class="material-symbols-outlined">close</span>
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
         </div>
 
@@ -276,7 +284,7 @@
           <!-- 1. Transcript sinh viên -->
           <section class="detail-box">
             <h3 class="detail-box__title">
-              <span class="material-symbols-outlined">record_voice_over</span>
+              <span class="material-symbols-outlined" aria-hidden="true">record_voice_over</span>
               Câu trả lời của sinh viên (Transcript)
             </h3>
             <p class="detail-transcript">
@@ -286,17 +294,24 @@
 
           <!-- 2. Đánh giá chi tiết của AI -->
           @if (selectedRecord.evaluation) {
-            <section class="detail-box">
-              <div class="detail-box__head">
+            <details class="detail-box ai-review">
+              <summary class="detail-box__head ai-review__summary">
                 <h3 class="detail-box__title">
-                  <span class="material-symbols-outlined">psychology</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
                   Đánh giá của AI ({{ selectedRecord.evaluation.totalScore }} /
                   {{ selectedRecord.evaluation.maxScore }} điểm)
                 </h3>
-                @if (selectedRecord.evaluation.llmModel) {
-                  <span class="model-tag">{{ selectedRecord.evaluation.llmModel }}</span>
-                }
-              </div>
+                <span class="ai-review__actions">
+                  @if (selectedRecord.evaluation.llmModel) {
+                    <span class="model-tag">{{ selectedRecord.evaluation.llmModel }}</span>
+                  }
+                  <span class="ai-review__toggle" aria-hidden="true">
+                    <span class="ai-review__show">Hiện chi tiết</span>
+                    <span class="ai-review__hide">Ẩn chi tiết</span>
+                    <span class="material-symbols-outlined ai-review__chevron" aria-hidden="true">expand_more</span>
+                  </span>
+                </span>
+              </summary>
 
               @if (selectedRecord.evaluation.summary) {
                 <p class="detail-summary">{{ selectedRecord.evaluation.summary }}</p>
@@ -305,7 +320,7 @@
               @if (selectedRecord.evaluation.uncertaintyNotes.length > 0) {
                 <div class="uncertainty-box">
                   <strong>
-                    <span class="material-symbols-outlined">warning</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">warning</span>
                     Lưu ý cần giảng viên kiểm tra:
                   </strong>
                   <ul>
@@ -321,7 +336,7 @@
                   @for (c of selectedRecord.evaluation.criteria; track $index) {
                     <div class="criterion-row">
                       <div class="criterion-row__head">
-                        <strong>Tiêu chí #{{ $index + 1 }} ({{ c.criterionId }})</strong>
+                        <strong>{{ getCriterionLabel(c.criterionId, $index) }}</strong>
                         <span class="criterion-score">{{ c.score }} / {{ c.maxScore }}đ</span>
                       </div>
                       @if (c.feedback) {
@@ -356,14 +371,14 @@
                   }
                 </div>
               }
-            </section>
+            </details>
           }
 
           <!-- 3. Khối Giảng viên chốt điểm (Human-in-the-loop) -->
           <section class="review-box">
             <div class="review-box__header">
               <h3 class="detail-box__title">
-                <span class="material-symbols-outlined">gavel</span>
+                <span class="material-symbols-outlined" aria-hidden="true">gavel</span>
                 Quyết định của Giảng viên (Human-in-the-loop)
               </h3>
               @if (selectedRecord.totalScore !== null && selectedRecord.totalScore !== undefined) {
@@ -375,7 +390,7 @@
 
             @if (selectedRecord.reviewedByInstructor && selectedRecord.reviewedAt) {
               <p class="reviewed-meta">
-                <span class="material-symbols-outlined">verified</span>
+                <span class="material-symbols-outlined" aria-hidden="true">verified</span>
                 <span>
                   Đã duyệt bởi <strong>{{ selectedRecord.reviewerName || 'Giảng viên' }}</strong> lúc
                   {{ selectedRecord.reviewedAt | date: 'dd/MM/yyyy HH:mm' }}.
@@ -410,7 +425,7 @@
                       (click)="applyAiScore()"
                       title="Khôi phục đúng bằng mức điểm AI đã đề xuất"
                     >
-                      <span class="material-symbols-outlined">replay</span>
+                      <span class="material-symbols-outlined" aria-hidden="true">replay</span>
                       Lấy điểm AI ({{ selectedRecord.totalScore }})
                     </button>
 
@@ -462,7 +477,7 @@
             (click)="submitReview()"
             [disabled]="isSavingReview"
           >
-            <span class="material-symbols-outlined">check_circle</span>
+            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
             {{ isSavingReview ? 'Đang lưu...' : 'Xác nhận chốt điểm' }}
           </button>
         </div>

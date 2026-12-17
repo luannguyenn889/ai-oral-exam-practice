@@ -97,43 +97,56 @@
       </article>
     </section>
 
-    <!-- Biểu đồ Scatter & Histogram -->
-    <app-mae-charts
-      [pairs]="maeStats?.pairs || []"
-      [distribution]="maeStats?.distribution || []"
-      (selectPair)="selectRecordById($event)"
-    />
+    <details class="mae-section-box mae-analytics">
+      <summary class="mae-collapse-btn">
+        <span class="mae-collapse-btn__title">
+          <span class="material-symbols-outlined" aria-hidden="true">bar_chart</span>
+          Biểu đồ và phân tích MAE
+        </span>
+        <span class="mae-disclosure-label" aria-hidden="true">
+          <span class="mae-analytics__show">Hiện chi tiết</span>
+          <span class="mae-analytics__hide">Ẩn chi tiết</span>
+          <span class="material-symbols-outlined mae-analytics__chevron">expand_more</span>
+        </span>
+      </summary>
+      <app-mae-charts
+        [pairs]="maeStats?.pairs || []"
+        [distribution]="maeStats?.distribution || []"
+        (selectPair)="selectRecordById($event)"
+      />
 
-    <!-- Bảng phân rã MAE theo học phần (nếu có > 1 học phần) -->
-    @if ((maeStats?.byCourse?.length || 0) > 1) {
-      <section class="mae-course-table-card">
-        <h3>Phân rã độ lệch MAE theo học phần</h3>
-        <div class="mae-table-wrap">
-          <table class="mae-table">
-            <thead>
-              <tr>
-                <th>Học phần</th>
-                <th>Số bài đối chiếu</th>
-                <th>MAE</th>
-                <th>Bias (AI − GV)</th>
-                <th>Đồng thuận ≤ 1.0đ</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of maeStats!.byCourse; track row.courseCode) {
+      <!-- Bảng phân rã MAE theo học phần (nếu có > 1 học phần) -->
+      @if ((maeStats?.byCourse?.length || 0) > 1) {
+        <section class="mae-course-table-card">
+          <h3>Phân rã độ lệch MAE theo học phần</h3>
+          <div class="mae-table-wrap">
+            <table class="mae-table">
+              <thead>
                 <tr>
-                  <td><strong>{{ row.courseCode }}</strong> — {{ row.courseName }}</td>
-                  <td>{{ row.reviewedCount }}</td>
-                  <td><strong>{{ row.mae | number: '1.2-2' }} đ</strong></td>
-                  <td>{{ row.bias > 0 ? '+' : '' }}{{ row.bias | number: '1.2-2' }} đ</td>
-                  <td>{{ row.agreementWithin10Rate | number: '1.1-1' }}%</td>
+                  <th scope="col">Học phần</th>
+                  <th scope="col">Số bài đối chiếu</th>
+                  <th scope="col">MAE</th>
+                  <th scope="col">Bias (AI − GV)</th>
+                  <th scope="col">Đồng thuận ≤ 1.0đ</th>
                 </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      </section>
-    }
+              </thead>
+              <tbody>
+                @for (row of maeStats!.byCourse; track row.courseCode) {
+                  <tr>
+                    <td><strong>{{ row.courseCode }}</strong> — {{ row.courseName }}</td>
+                    <td>{{ row.reviewedCount }}</td>
+                    <td><strong>{{ row.mae | number: '1.2-2' }} đ</strong></td>
+                    <td>{{ row.bias > 0 ? '+' : '' }}{{ row.bias | number: '1.2-2' }} đ</td>
+                    <td>{{ row.agreementWithin10Rate | number: '1.1-1' }}%</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+
+    </details>
 
     <!-- Khu vực 2: Không gian Chấm đối chiếu dạng Split-view -->
     <section class="mae-workspace">
@@ -346,7 +359,7 @@
           <!-- Ghi âm & Transcript -->
           <div class="mae-section-box">
             <div class="mae-section-box__head">
-              <h4>Bản ghi âm &amp; Nội dung trả lời của sinh viên (Transcript)</h4>
+              <h4>Bản ghi âm và nội dung trả lời</h4>
               <div class="mae-transcript-meta">
                 @if (transcriptWordCount > 0) {
                   <span class="mae-meta-chip">{{ transcriptWordCount }} từ</span>
@@ -365,6 +378,20 @@
                     }
                   </div>
                 }
+                @if (selectedRecord.transcript?.trim()) {
+                  <button
+                    type="button"
+                    class="mae-collapse-btn mae-collapse-btn--inline"
+                    (click)="showTranscript = !showTranscript"
+                    [attr.aria-expanded]="showTranscript"
+                    aria-controls="mae-student-transcript"
+                  >
+                    {{ showTranscript ? 'Ẩn bản chép lời' : 'Hiện bản chép lời' }}
+                    <span class="material-symbols-outlined" aria-hidden="true">
+                      {{ showTranscript ? 'expand_less' : 'expand_more' }}
+                    </span>
+                  </button>
+                }
               </div>
             </div>
             @if (audioLoading) {
@@ -378,7 +405,11 @@
                 class="mae-audio-player"
               ></audio>
             }
-            <p class="mae-transcript">
+            <p
+              id="mae-student-transcript"
+              class="mae-transcript"
+              [hidden]="!showTranscript && !!selectedRecord.transcript?.trim()"
+            >
               {{ selectedRecord.transcript || 'Không có nội dung transcript cho bài làm này.' }}
             </p>
           </div>
@@ -393,9 +424,25 @@
                 }
               </div>
               @if (!isSelectedAiHidden) {
-                <span class="mae-ai-total">
-                  Tổng điểm AI: <strong>{{ selectedRecord.totalScore | number: '1.1-2' }} / {{ selectedRecord.maxScore || 10 }}</strong>
-                </span>
+                <div class="mae-ai-head-left">
+                  <span class="mae-ai-total">
+                    Tổng điểm AI: <strong>{{ selectedRecord.totalScore | number: '1.1-2' }} / {{ selectedRecord.maxScore || 10 }}</strong>
+                  </span>
+                  @if (selectedRecord.evaluation) {
+                    <button
+                      type="button"
+                      class="mae-collapse-btn mae-collapse-btn--inline"
+                      (click)="showAiDetails = !showAiDetails"
+                      [attr.aria-expanded]="showAiDetails"
+                      aria-controls="mae-ai-details"
+                    >
+                      {{ showAiDetails ? 'Ẩn chi tiết' : 'Hiện chi tiết' }}
+                      <span class="material-symbols-outlined" aria-hidden="true">
+                        {{ showAiDetails ? 'expand_less' : 'expand_more' }}
+                      </span>
+                    </button>
+                  }
+                </div>
               }
             </div>
 
@@ -409,124 +456,127 @@
                   </p>
                 </div>
               </div>
-            } @else {
-              @if (selectedRecord.evaluation?.summary) {
-                <p class="mae-ai-summary">{{ selectedRecord.evaluation!.summary }}</p>
-              }
+            } @else if (selectedRecord.evaluation) {
+              <div id="mae-ai-details" [hidden]="!showAiDetails">
+                @if (selectedRecord.evaluation.summary) {
+                  <p class="mae-ai-summary">{{ selectedRecord.evaluation.summary }}</p>
+                }
 
-              @if (selectedRecord.evaluation?.criteria?.length) {
-                <div class="mae-criteria-list">
-                  @for (cr of selectedRecord.evaluation!.criteria; track cr.criterionId || $index; let idx = $index) {
-                    <div class="mae-criterion-row">
-                      <div class="mae-criterion-row__head">
-                        <strong>{{ getCriterionLabel(cr.criterionId, idx) }}</strong>
-                        <span class="mae-criterion-score">{{ cr.score }} / {{ cr.maxScore }} đ</span>
-                      </div>
-                      @if (cr.feedback) {
-                        <p>{{ cr.feedback }}</p>
-                      }
-                      @if (cr.evidence) {
-                        <div class="mae-criterion-evidence">
-                          <span>Bằng chứng:</span> “{{ cr.evidence }}”
+                @if ((selectedRecord.evaluation.criteria || []).length) {
+                  <div class="mae-criteria-list">
+                    @for (cr of selectedRecord.evaluation.criteria; track cr.criterionId || $index; let idx = $index) {
+                      <div class="mae-criterion-row">
+                        <div class="mae-criterion-row__head">
+                          <strong>{{ getCriterionLabel(cr.criterionId, idx) }}</strong>
+                          <span class="mae-criterion-score">{{ cr.score }} / {{ cr.maxScore }} đ</span>
                         </div>
-                      }
-                      @if (cr.missingOrIncorrect.length) {
-                        <ul class="mae-criterion-missing">
-                          @for (miss of cr.missingOrIncorrect; track $index) {
-                            <li>{{ miss }}</li>
-                          }
-                        </ul>
-                      }
-                      @if (cr.errorCitations?.length) {
-                        <div class="mae-error-citations">
-                          @for (ec of cr.errorCitations!; track $index) {
-                            <div class="mae-error-citation-item">
-                              <span class="mae-ec-badge" [class.mae-ec-badge--missing]="ec.errorType === 'missing'">
-                                {{ ec.errorType === 'missing' ? 'Thiếu ý' : 'Sai kiến thức' }}
-                              </span>
-                              <div class="mae-ec-body">
-                                @if (ec.studentClaim) {
-                                  <div><strong>SV nói:</strong> “{{ ec.studentClaim }}”</div>
-                                }
-                                @if (ec.correction) {
-                                  <div><strong>Chuẩn:</strong> {{ ec.correction }}</div>
-                                }
-                                @if (ec.source) {
-                                  <div class="mae-ec-source">
-                                    Nguồn: {{ ec.source }}
-                                    @if (ec.pageStart) {
-                                      (tr. {{ ec.pageStart }})
-                                    }
-                                  </div>
-                                }
+                        @if (cr.feedback) {
+                          <p>{{ cr.feedback }}</p>
+                        }
+                        @if (cr.evidence) {
+                          <div class="mae-criterion-evidence">
+                            <span>Bằng chứng:</span> “{{ cr.evidence }}”
+                          </div>
+                        }
+                        @if (cr.missingOrIncorrect.length) {
+                          <ul class="mae-criterion-missing">
+                            @for (miss of cr.missingOrIncorrect; track $index) {
+                              <li>{{ miss }}</li>
+                            }
+                          </ul>
+                        }
+                        @if (cr.errorCitations?.length) {
+                          <div class="mae-error-citations">
+                            @for (ec of cr.errorCitations!; track $index) {
+                              <div class="mae-error-citation-item">
+                                <span class="mae-ec-badge" [class.mae-ec-badge--missing]="ec.errorType === 'missing'">
+                                  {{ ec.errorType === 'missing' ? 'Thiếu ý' : 'Sai kiến thức' }}
+                                </span>
+                                <div class="mae-ec-body">
+                                  @if (ec.studentClaim) {
+                                    <div><strong>SV nói:</strong> “{{ ec.studentClaim }}”</div>
+                                  }
+                                  @if (ec.correction) {
+                                    <div><strong>Chuẩn:</strong> {{ ec.correction }}</div>
+                                  }
+                                  @if (ec.source) {
+                                    <div class="mae-ec-source">
+                                      Nguồn: {{ ec.source }}
+                                      @if (ec.pageStart) {
+                                        (tr. {{ ec.pageStart }})
+                                      }
+                                    </div>
+                                  }
+                                </div>
                               </div>
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-
-              @if (selectedRecord.evaluation?.strengths?.length || selectedRecord.evaluation?.weaknesses?.length) {
-                <div class="mae-sw-grid">
-                  @if (selectedRecord.evaluation?.strengths?.length) {
-                    <div class="mae-sw-card mae-sw-card--pro">
-                      <strong>Điểm mạnh</strong>
-                      <ul>
-                        @for (s of selectedRecord.evaluation!.strengths; track $index) {
-                          <li>{{ s }}</li>
-                        }
-                      </ul>
-                    </div>
-                  }
-                  @if (selectedRecord.evaluation?.weaknesses?.length) {
-                    <div class="mae-sw-card mae-sw-card--con">
-                      <strong>Điểm yếu / Thiếu sót</strong>
-                      <ul>
-                        @for (w of selectedRecord.evaluation!.weaknesses!; track $index) {
-                          <li>{{ w }}</li>
-                        }
-                      </ul>
-                    </div>
-                  }
-                </div>
-              }
-
-              @if (selectedRecord.evaluation?.ragReferences?.length) {
-                <div class="mae-rag-refs">
-                  <button
-                    type="button"
-                    class="mae-rag-toggle"
-                    (click)="showRagReferences = !showRagReferences"
-                  >
-                    <span class="material-symbols-outlined" aria-hidden="true">library_books</span>
-                    <span>Nguồn giáo trình RAG AI đã đối chiếu ({{ selectedRecord.evaluation!.ragReferences!.length }} đoạn)</span>
-                    <span class="material-symbols-outlined" aria-hidden="true">
-                      {{ showRagReferences ? 'expand_less' : 'expand_more' }}
-                    </span>
-                  </button>
-                  @if (showRagReferences) {
-                    <div class="mae-rag-list">
-                      @for (ref of selectedRecord.evaluation!.ragReferences!; track ref.chunkId || $index; let rIdx = $index) {
-                        <div class="mae-rag-item">
-                          <div class="mae-rag-item__head">
-                            <strong>[REF-{{ rIdx + 1 }}] {{ ref.source }}</strong>
-                            @if (ref.pageStart) {
-                              <span>Trang {{ ref.pageStart }}</span>
                             }
                           </div>
-                          @if (ref.sectionTitle) {
-                            <div class="mae-rag-item__sec">{{ ref.sectionTitle }}</div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+
+                @if ((selectedRecord.evaluation.strengths || []).length || selectedRecord.evaluation.weaknesses?.length) {
+                  <div class="mae-sw-grid">
+                    @if ((selectedRecord.evaluation.strengths || []).length) {
+                      <div class="mae-sw-card mae-sw-card--pro">
+                        <strong>Điểm mạnh</strong>
+                        <ul>
+                          @for (s of selectedRecord.evaluation.strengths; track $index) {
+                            <li>{{ s }}</li>
                           }
-                          <p>{{ ref.textPreview }}</p>
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
+                        </ul>
+                      </div>
+                    }
+                    @if (selectedRecord.evaluation.weaknesses?.length) {
+                      <div class="mae-sw-card mae-sw-card--con">
+                        <strong>Điểm yếu / Thiếu sót</strong>
+                        <ul>
+                          @for (w of selectedRecord.evaluation.weaknesses!; track $index) {
+                            <li>{{ w }}</li>
+                          }
+                        </ul>
+                      </div>
+                    }
+                  </div>
+                }
+
+                @if (selectedRecord.evaluation.ragReferences?.length) {
+                  <div class="mae-rag-refs">
+                    <button
+                      type="button"
+                      class="mae-rag-toggle"
+                      (click)="showRagReferences = !showRagReferences"
+                      [attr.aria-expanded]="showRagReferences"
+                    >
+                      <span class="material-symbols-outlined" aria-hidden="true">library_books</span>
+                      <span>Nguồn giáo trình RAG AI đã đối chiếu ({{ selectedRecord.evaluation.ragReferences!.length }} đoạn)</span>
+                      <span class="material-symbols-outlined" aria-hidden="true">
+                        {{ showRagReferences ? 'expand_less' : 'expand_more' }}
+                      </span>
+                    </button>
+                    @if (showRagReferences) {
+                      <div class="mae-rag-list">
+                        @for (ref of selectedRecord.evaluation.ragReferences!; track ref.chunkId || $index; let rIdx = $index) {
+                          <div class="mae-rag-item">
+                            <div class="mae-rag-item__head">
+                              <strong>[REF-{{ rIdx + 1 }}] {{ ref.source }}</strong>
+                              @if (ref.pageStart) {
+                                <span>Trang {{ ref.pageStart }}</span>
+                              }
+                            </div>
+                            @if (ref.sectionTitle) {
+                              <div class="mae-rag-item__sec">{{ ref.sectionTitle }}</div>
+                            }
+                            <p>{{ ref.textPreview }}</p>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
             }
           </div>
 

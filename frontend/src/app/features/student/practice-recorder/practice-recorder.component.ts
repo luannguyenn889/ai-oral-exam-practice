@@ -14,8 +14,11 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { map, Observable, of, switchMap, tap } from 'rxjs';
-import { PracticeApi } from '../../../data-access/api/practice.api';
+import { map, Observable, of, Subscription, switchMap, tap } from 'rxjs';
+import {
+  PracticeApi,
+  PracticeTranscriptionStreamEvent,
+} from '../../../data-access/api/practice.api';
 import { ToastService } from '../../../core/services/toast.service';
 import { Question } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
@@ -72,18 +75,40 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
 
   submitting = false;
   submissionError: string | null = null;
+  transcriptionStage: 'idle' | 'uploading' | 'transcribing' | 'correcting' = 'idle';
+  readonly transcriptionStages = [
+    { key: 'uploading' as const, label: 'Đang gửi bản ghi' },
+    { key: 'transcribing' as const, label: 'Đang nhận dạng' },
+    { key: 'correcting' as const, label: 'Đang hiệu đính' },
+  ];
   private sessionId: string | null = null;
   private audioUploaded = false;
   private overLimitNotified = false;
+  private activeSubmissionSub: Subscription | null = null;
 
   get submitLabel(): string {
     if (this.submitting) {
-      return this.audioUploaded ? 'Đang nhận dạng giọng nói…' : 'Đang gửi bản ghi…';
+      if (this.transcriptionStage === 'correcting') return 'Đang hiệu đính bản chép lời…';
+      if (this.transcriptionStage === 'transcribing' || this.audioUploaded) {
+        return 'Đang nhận dạng giọng nói…';
+      }
+      return 'Đang gửi bản ghi…';
     }
     if (this.submissionError) {
       return this.audioUploaded ? 'Thử lại nhận dạng' : 'Thử gửi lại';
     }
     return 'Nộp âm thanh & Chuyển thành văn bản (Bước 2)';
+  }
+
+  stageState(stageKey: 'uploading' | 'transcribing' | 'correcting'): 'done' | 'active' | 'pending' {
+    const order = ['uploading', 'transcribing', 'correcting'] as const;
+    const currentIdx = order.indexOf(
+      this.transcriptionStage === 'idle' ? 'uploading' : this.transcriptionStage,
+    );
+    const targetIdx = order.indexOf(stageKey);
+    if (targetIdx < currentIdx) return 'done';
+    if (targetIdx === currentIdx) return 'active';
+    return 'pending';
   }
 
   get timeLimitSeconds(): number {
@@ -117,6 +142,8 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.activeSubmissionSub?.unsubscribe();
+    this.activeSubmissionSub = null;
     this.releaseRecorder();
     this.revokePreview();
   }
@@ -281,6 +308,8 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
   }
 
   private clearAudio(): void {
+    this.activeSubmissionSub?.unsubscribe();
+    this.activeSubmissionSub = null;
     this.revokePreview();
     this.recordedBlob = null;
     this.selectedFileName = null;
@@ -290,6 +319,7 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
     this.sessionId = null;
     this.audioUploaded = false;
     this.submissionError = null;
+    this.transcriptionStage = 'idle';
   }
 
   private setAudioBlob(blob: Blob, filename: string): void {
@@ -309,40 +339,75 @@ export class PracticeRecorderComponent implements OnInit, OnDestroy {
     const audio = this.recordedBlob;
     this.submitting = true;
     this.submissionError = null;
+    this.transcriptionStage = this.audioUploaded ? 'transcribing' : 'uploading';
     const sessionId$ = this.sessionId
       ? of(this.sessionId)
       : this.practiceApi.createPracticeSession(this.question.id).pipe(
         map(session => session.id),
       );
 
-    sessionId$.pipe(
+    this.activeSubmissionSub?.unsubscribe();
+    this.activeSubmissionSub = sessionId$.pipe(
       switchMap(sessionId => {
         this.sessionId = sessionId;
         const upload$: Observable<unknown> = this.audioUploaded
           ? of(null)
           : this.practiceApi.uploadAudio(sessionId, audio).pipe(
-            tap(() => { this.audioUploaded = true; }),
+            tap(() => {
+              this.audioUploaded = true;
+              this.transcriptionStage = 'transcribing';
+              this.changeDetector.markForCheck();
+            }),
           );
         return upload$.pipe(
-          switchMap(() => this.practiceApi.requestTranscription(sessionId)),
-          tap(() => {
-            this.toast.success('Đã chuyển giọng nói thành văn bản. Bạn có thể kiểm tra bản chép lời.');
-            void this.router.navigate(['/student/sessions', sessionId, 'transcript']);
+          switchMap((): Observable<PracticeTranscriptionStreamEvent> => {
+            this.transcriptionStage = 'transcribing';
+            this.changeDetector.markForCheck();
+            if (this.practiceApi.requestTranscriptionStream) {
+              return this.practiceApi.requestTranscriptionStream(sessionId);
+            }
+            return this.practiceApi.requestTranscription(sessionId).pipe(
+              map((res): PracticeTranscriptionStreamEvent => ({
+                type: 'result',
+                status: res.status,
+                jobId: res.jobId,
+              })),
+            );
+          }),
+          tap((event) => {
+            if (event.type === 'stage') {
+              this.transcriptionStage = event.stage;
+              this.changeDetector.markForCheck();
+            } else if (event.type === 'result') {
+              this.toast.success('Đã chuyển giọng nói thành văn bản. Bạn có thể kiểm tra bản chép lời.');
+              void this.router.navigate(['/student/sessions', sessionId, 'transcript']);
+            }
           }),
         );
       }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
-      complete: () => { this.submitting = false; },
-      error: () => {
+      complete: () => {
         this.submitting = false;
-        if (this.audioUploaded) {
+        this.transcriptionStage = 'idle';
+        this.activeSubmissionSub = null;
+        this.changeDetector.markForCheck();
+      },
+      error: (err: unknown) => {
+        this.submitting = false;
+        this.transcriptionStage = 'idle';
+        this.activeSubmissionSub = null;
+        const errMessage = err instanceof Error ? err.message : '';
+        if (this.audioUploaded && errMessage && errMessage.includes('Mất kết nối')) {
+          this.submissionError = errMessage;
+        } else if (this.audioUploaded) {
           this.submissionError = 'Nhận dạng giọng nói chưa thành công. Bạn có thể thử lại với bản ghi này.';
         } else if (this.sessionId) {
           this.submissionError = 'Chưa tải được bản ghi âm. Bạn có thể thử gửi lại.';
         } else {
           this.submissionError = 'Chưa tạo được phiên luyện tập. Bạn có thể thử gửi lại.';
         }
+        this.changeDetector.markForCheck();
       },
     });
   }

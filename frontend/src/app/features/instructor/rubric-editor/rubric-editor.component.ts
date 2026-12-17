@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy } from '@angular/core';
+import { Component, HostListener, inject, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -7,6 +7,8 @@ import { AiRagService } from '../../../core/services/ai-rag.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { Course, Question, RagChunkResult, Rubric, RubricCriterion } from '../../../shared/models';
 import { ToastService } from '../../../core/services/toast.service';
+import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
+import { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { cleanHtmlToPlainText } from '../../../shared/utils/text.util';
 import { isPdfSource } from '../../../shared/utils/rag-highlight.util';
 import { RagHighlightedTextComponent } from '../../../shared/components/rag-highlighted-text/rag-highlighted-text.component';
@@ -31,19 +33,22 @@ interface RubricDraft {
   templateUrl: './rubric-editor.component.html',
   styleUrl: './rubric-editor.component.css',
 })
-export class RubricEditorComponent implements OnInit, OnDestroy {
+export class RubricEditorComponent implements OnInit, OnDestroy, HasUnsavedChanges {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private practiceApi = inject(PracticeApi);
   private aiRagService = inject(AiRagService);
   private authService = inject(AuthService);
   private toastService = inject(ToastService);
+  private confirmDialog = inject(ConfirmDialogService);
 
   questionId = '';
   question: Question | null = null;
   courses: Course[] = [];
   loading = false;
   saving = false;
+  formSubmitted = false;
+  isDirty = false;
 
   // Human-in-the-loop: AI đề xuất Rubric thang 10 từ Đáp án mẫu & giáo trình RAG
   isSuggestingRubric = false;
@@ -54,6 +59,24 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
   ragReferences: RagChunkResult[] = [];
   showRagReferences = false;
   inspectingChunk: RagChunkResult | null = null;
+
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.isDirty && !this.saving;
+  }
+
+  criterionNameError(c: RubricCriterion): string | null {
+    if (!this.formSubmitted) return null;
+    if (!c.name.trim()) return 'Vui lòng nhập tên tiêu chí đánh giá.';
+    return null;
+  }
 
   get ragCourseCode(): string {
     const cid = this.question?.courseId || '';
@@ -156,11 +179,13 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
           this.applyDefault4CriteriaTemplate(false);
         }
         this.checkExistingDraft();
+        this.isDirty = false;
         this.loading = false;
       },
       error: () => {
         this.toastService.error('Không thể tải thông tin câu hỏi và Rubric.');
         this.checkExistingDraft();
+        this.isDirty = false;
         this.loading = false;
       },
     });
@@ -168,6 +193,7 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
 
   onRubricChange(): void {
     if (!this.questionId || this.loading) return;
+    this.isDirty = true;
     if (this.autoSaveTimer !== null) {
       clearTimeout(this.autoSaveTimer);
     }
@@ -226,7 +252,16 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
     this.toastService.success('Đã khôi phục bản nháp Rubric chưa lưu.');
   }
 
-  discardDraft(): void {
+  async discardDraft(): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Bỏ bản nháp Rubric',
+      message: 'Bản nháp Rubric chưa lưu sẽ bị xóa và giữ nguyên dữ liệu hiện tại từ máy chủ.',
+      confirmLabel: 'Bỏ bản nháp',
+      cancelLabel: 'Giữ lại',
+      tone: 'warning',
+      icon: 'delete_sweep',
+    });
+    if (!confirmed) return;
     this.pendingDraft = null;
     this.clearDraft();
     this.toastService.info('Đã bỏ bản nháp và giữ nguyên dữ liệu từ máy chủ.');
@@ -267,8 +302,16 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
       this.toastService.warning('Rubric cần có ít nhất 1 tiêu chí đánh giá.');
       return;
     }
-    this.criteria.splice(index, 1);
+    const [removed] = this.criteria.splice(index, 1);
     this.onRubricChange();
+    this.toastService.info(`Đã xóa tiêu chí "${removed.name || '#' + (index + 1)}".`, 6000, {
+      label: 'Hoàn tác',
+      callback: () => {
+        const insertAt = Math.min(index, this.criteria.length);
+        this.criteria.splice(insertAt, 0, removed);
+        this.onRubricChange();
+      },
+    });
   }
 
   moveUp(index: number): void {
@@ -420,6 +463,7 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
   }
 
   saveRubric(): void {
+    this.formSubmitted = true;
     if (this.criteria.length === 0) {
       this.toastService.warning('Vui lòng thêm ít nhất một tiêu chí chấm điểm.');
       return;
@@ -454,6 +498,8 @@ export class RubricEditorComponent implements OnInit, OnDestroy {
     this.practiceApi.saveRubric(this.questionId, rubricPayload).subscribe({
       next: () => {
         this.saving = false;
+        this.isDirty = false;
+        this.formSubmitted = false;
         this.clearDraft();
         this.toastService.success('Lưu Rubric chấm điểm thành công!');
         this.router.navigate(['/instructor/questions'], {

@@ -1,37 +1,96 @@
-<div class="courses-page">
+<div class="courses-page" [class.courses-page--instructor]="isInstructorMode">
   <!-- Header -->
   <header class="page-header">
     <div class="page-header__content">
       <span class="page-header__badge">
-        <span class="material-symbols-outlined">school</span>
-        {{ isInstructorMode ? 'Cổng Giảng viên — Quản lý Học phần & RAG' : 'Kỳ thi vấn đáp AI' }}
+        <span class="material-symbols-outlined" aria-hidden="true">school</span>
+        {{ isInstructorMode ? 'Cổng Giảng viên' : 'Kỳ thi vấn đáp AI' }}
       </span>
       <h1 class="page-header__title">
-        {{ isInstructorMode ? 'Quản lý Học phần & Giáo trình RAG' : 'Danh sách học phần ôn luyện' }}
+        {{ isInstructorMode ? 'Quản lý Học phần & Giáo trình' : 'Danh sách học phần ôn luyện' }}
       </h1>
       <p class="page-header__subtitle">
         {{
           isInstructorMode
-            ? 'Nạp tài liệu giáo trình (.pdf, .docx, .txt) vào kho tri thức Hybrid RAG (Dense + BM25 + RRF) và biên soạn ngân hàng câu hỏi, Rubric chấm điểm cho từng học phần.'
+            ? 'Tổ chức học phần, nạp tài liệu giáo trình (.pdf, .docx, .txt) cho trợ lý AI và biên soạn ngân hàng câu hỏi, Rubric chấm điểm.'
             : 'Lựa chọn học phần bạn muốn ôn thi. Hệ thống cung cấp câu hỏi theo từng chủ đề cùng tiêu chí chấm (Rubric) chi tiết và đối chiếu giáo trình bằng AI.'
         }}
       </p>
     </div>
+
+    @if (isInstructorMode) {
+      <div class="page-header__actions">
+        <button
+          type="button"
+          class="btn btn--primary page-header__cta"
+          (click)="openCreateModal()"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
+          Thêm học phần mới
+        </button>
+      </div>
+    }
   </header>
+
+  <!-- Summary KPI Strip (Giảng viên) -->
+  @if (isInstructorMode && !loading && !error) {
+    <section class="courses-summary" aria-label="Tổng quan học phần">
+      <div class="summary-stat">
+        <span class="summary-stat__icon" aria-hidden="true">
+          <span class="material-symbols-outlined">library_books</span>
+        </span>
+        <div class="summary-stat__body">
+          <span class="summary-stat__value">{{ scopedCourses.length }}</span>
+          <span class="summary-stat__label">Học phần quản lý</span>
+        </div>
+      </div>
+
+      <div class="summary-stat">
+        <span class="summary-stat__icon" aria-hidden="true">
+          <span class="material-symbols-outlined">quiz</span>
+        </span>
+        <div class="summary-stat__body">
+          <span class="summary-stat__value">{{ totalQuestionCount }}</span>
+          <span class="summary-stat__label">Tổng số câu hỏi</span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="summary-stat summary-stat--interactive"
+        [class.summary-stat--warning]="emptyQuestionCoursesCount > 0"
+        [disabled]="emptyQuestionCoursesCount === 0"
+        (click)="filterNeedsQuestions()"
+      >
+        <span class="summary-stat__icon" aria-hidden="true">
+          <span class="material-symbols-outlined">
+            {{ emptyQuestionCoursesCount > 0 ? 'playlist_add' : 'task_alt' }}
+          </span>
+        </span>
+        <div class="summary-stat__body">
+          <span class="summary-stat__value">{{ emptyQuestionCoursesCount }}</span>
+          <span class="summary-stat__label">
+            {{ emptyQuestionCoursesCount > 0 ? 'Chưa có câu hỏi (Lọc)' : 'Đã có ngân hàng câu hỏi' }}
+          </span>
+        </div>
+      </button>
+    </section>
+  }
 
   <!-- Filter & Search Bar -->
   <div class="filter-bar">
     <div class="filter-bar__search">
-      <span class="material-symbols-outlined search-icon">search</span>
+      <span class="material-symbols-outlined search-icon" aria-hidden="true">search</span>
       <input
         type="text"
-        placeholder="Tìm kiếm theo mã học phần, tên môn học, giảng viên..."
+        [placeholder]="searchPlaceholder"
+        aria-label="Tìm kiếm học phần"
         [value]="searchQuery"
         (input)="onSearchInput($event)"
       />
       @if (searchQuery) {
         <button type="button" class="clear-btn" (click)="clearSearch()" aria-label="Xóa tìm kiếm">
-          <span class="material-symbols-outlined">cancel</span>
+          <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
         </button>
       }
     </div>
@@ -57,17 +116,34 @@
           </button>
         </div>
       }
-      <span class="filter-bar__meta"> Hiển thị {{ filteredCourses.length }} học phần </span>
-      @if (isInstructorMode) {
-        <button
-          type="button"
-          class="btn btn--primary btn--sm"
-          (click)="openCreateModal()"
+
+      @if (availableSemesters.length > 0) {
+        <select
+          class="filter-select"
+          [(ngModel)]="selectedSemester"
+          aria-label="Lọc theo học kỳ"
         >
-          <span class="material-symbols-outlined">add_circle</span>
-          Thêm học phần mới
-        </button>
+          <option value="all">Tất cả học kỳ</option>
+          @for (sem of availableSemesters; track sem) {
+            <option [value]="sem">{{ sem }}</option>
+          }
+        </select>
       }
+
+      <select
+        class="filter-select"
+        [(ngModel)]="sortBy"
+        aria-label="Sắp xếp danh sách học phần"
+      >
+        <option value="default">Sắp xếp: Mặc định</option>
+        <option value="name">Tên môn (A–Z)</option>
+        <option value="questions_desc">Nhiều câu hỏi nhất</option>
+        <option value="needs_questions">Ít câu hỏi nhất</option>
+      </select>
+
+      <span class="filter-bar__meta">
+        Hiển thị {{ filteredCourses.length }} học phần
+      </span>
     </div>
   </div>
 
@@ -88,24 +164,30 @@
   } @else if (filteredCourses.length === 0) {
     <app-empty-state
       icon="search_off"
-      [title]="searchQuery ? 'Không tìm thấy kết quả phù hợp' : 'Chưa có học phần nào'"
+      [title]="hasActiveFilters ? 'Không tìm thấy kết quả phù hợp' : 'Chưa có học phần nào'"
       [description]="emptyStateDescription"
-      [actionLabel]="searchQuery ? 'Xóa bộ lọc tìm kiếm' : (isInstructorMode ? 'Thêm học phần mới' : undefined)"
-      (action)="searchQuery ? clearSearch() : openCreateModal()"
+      [actionLabel]="hasActiveFilters ? 'Xóa bộ lọc' : (isInstructorMode ? 'Thêm học phần mới' : undefined)"
+      (action)="hasActiveFilters ? resetFilters() : openCreateModal()"
     ></app-empty-state>
   } @else {
     <div class="courses-grid">
       @for (course of filteredCourses; track course.id) {
-        <div class="course-card">
-          <div>
+        <article class="course-card">
+          <div class="course-card__top">
             <div class="course-card__header">
               <div class="course-card__header-left">
                 <span class="course-card__code">{{ course.code }}</span>
+                @if (course.semester) {
+                  <span class="course-card__semester" [title]="course.semester">
+                    {{ course.semester }}
+                  </span>
+                }
               </div>
+
               <div class="course-card__header-right">
-                @if (course.instructorName) {
+                @if (course.instructorName && (!isInstructorMode || !canManageCourse(course))) {
                   <span class="course-card__instructor" [title]="course.instructorName">
-                    <span class="material-symbols-outlined">person</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">person</span>
                     <span class="course-card__instructor-text">{{ course.instructorName }}</span>
                   </span>
                 }
@@ -116,23 +198,23 @@
                       class="icon-action-btn icon-action-btn--edit"
                       (click)="openEditModal(course)"
                       title="Sửa thông tin học phần"
-                      aria-label="Sửa học phần"
+                      [attr.aria-label]="'Sửa học phần ' + course.code"
                     >
-                      <span class="material-symbols-outlined">edit</span>
+                      <span class="material-symbols-outlined" aria-hidden="true">edit</span>
                     </button>
                     <button
                       type="button"
                       class="icon-action-btn icon-action-btn--delete"
                       (click)="openDeleteModal(course)"
                       title="Xóa học phần"
-                      aria-label="Xóa học phần"
+                      [attr.aria-label]="'Xóa học phần ' + course.code"
                     >
-                      <span class="material-symbols-outlined">delete</span>
+                      <span class="material-symbols-outlined" aria-hidden="true">delete</span>
                     </button>
                   </div>
                 } @else if (isInstructorMode) {
                   <span class="course-card__readonly-badge" title="Học phần này thuộc giảng viên khác">
-                    <span class="material-symbols-outlined">lock</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">lock</span>
                     GV khác
                   </span>
                 }
@@ -140,21 +222,36 @@
             </div>
 
             <h2 class="course-card__title">{{ course.name }}</h2>
-            <p class="course-card__desc">{{ course.description }}</p>
+            <p class="course-card__desc">
+              {{ course.description || 'Chưa có mô tả tóm tắt cho học phần này.' }}
+            </p>
 
             @if (course.topics && course.topics.length > 0) {
               <div class="course-card__topics">
-                @for (topic of course.topics; track topic) {
+                @for (topic of visibleTopics(course); track topic) {
                   <span class="course-card__topic-tag">{{ topic }}</span>
+                }
+                @if (extraTopicsCount(course) > 0) {
+                  <span
+                    class="course-card__topic-tag course-card__topic-tag--more"
+                    [title]="course.topics.join(', ')"
+                  >
+                    +{{ extraTopicsCount(course) }} chủ đề
+                  </span>
                 }
               </div>
             }
           </div>
 
           <div class="course-card__footer">
-            <span class="course-card__count">
-              <span class="material-symbols-outlined">quiz</span>
-              {{ course.questionCount }} câu hỏi
+            <span
+              class="course-card__count"
+              [class.course-card__count--empty]="course.questionCount === 0"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                {{ course.questionCount === 0 ? 'info' : 'quiz' }}
+              </span>
+              {{ course.questionCount === 0 ? 'Chưa có câu hỏi' : course.questionCount + ' câu hỏi' }}
             </span>
 
             @if (isInstructorMode && canManageCourse(course)) {
@@ -163,7 +260,7 @@
                   [routerLink]="['/instructor/courses', course.code, 'documents']"
                   class="btn btn--secondary btn--sm"
                 >
-                  <span class="material-symbols-outlined">menu_book</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
                   Giáo trình RAG
                 </a>
                 <a
@@ -172,12 +269,12 @@
                   class="btn btn--primary btn--sm"
                 >
                   Câu hỏi & Rubric
-                  <span class="material-symbols-outlined">arrow_forward</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                 </a>
               </div>
             } @else if (isInstructorMode) {
               <div class="course-card__readonly-note">
-                <span class="material-symbols-outlined">visibility</span>
+                <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
                 Chế độ chỉ xem — Bạn không phải giảng viên phụ trách học phần này.
               </div>
             } @else {
@@ -186,11 +283,11 @@
                 class="btn btn--primary btn--sm"
               >
                 Chọn câu hỏi
-                <span class="material-symbols-outlined">arrow_forward</span>
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             }
           </div>
-        </div>
+        </article>
       }
     </div>
   }
@@ -198,48 +295,65 @@
   <!-- Modal Thêm mới / Chỉnh sửa học phần (Giảng viên) -->
   @if (showCourseModal) {
     <div class="modal-backdrop" (click)="closeCourseModal()">
-      <div class="modal-dialog" (click)="$event.stopPropagation()">
+      <div
+        class="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="course-modal-title"
+        (keydown)="onModalKeydown($event)"
+        (click)="$event.stopPropagation()"
+      >
         <header class="modal-header">
           <div class="modal-header__title-group">
-            <span class="material-symbols-outlined modal-icon">
+            <span class="material-symbols-outlined modal-icon" aria-hidden="true">
               {{ editingCourse ? 'edit_square' : 'library_add' }}
             </span>
             <div>
-              <h2 class="modal-title">
+              <h2 id="course-modal-title" class="modal-title">
                 {{ editingCourse ? 'Chỉnh sửa học phần ' + editingCourse.code : 'Thêm mới học phần ôn thi' }}
               </h2>
               <p class="modal-subtitle">
                 {{
                   editingCourse
-                    ? 'Cập nhật thông tin học phần. Nếu đổi mã học phần, thư mục giáo trình RAG sẽ tự động đổi tên theo mã mới.'
-                    : 'Tạo học phần mới và khởi tạo thư mục lưu trữ giáo trình RAG theo đúng mã học phần.'
+                    ? 'Cập nhật thông tin học phần. Nếu đổi mã học phần, kho tài liệu RAG sẽ tự động đồng bộ theo mã mới.'
+                    : 'Tạo học phần mới và khởi tạo kho lưu trữ giáo trình RAG theo mã học phần.'
                 }}
               </p>
             </div>
           </div>
-          <button type="button" class="close-btn" (click)="closeCourseModal()" aria-label="Đóng">
-            <span class="material-symbols-outlined">close</span>
+          <button type="button" class="close-btn" (click)="closeCourseModal()" aria-label="Đóng hộp thoại">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
         </header>
 
-        <form (ngSubmit)="submitCourseForm()" class="modal-form">
+        <form (ngSubmit)="submitCourseForm()" class="modal-form" novalidate>
           <div class="form-grid">
             <div class="form-group">
               <label for="course-code" class="form-label">
                 Mã học phần <span class="required">*</span>
               </label>
               <input
+                #courseCodeInput
                 id="course-code"
                 type="text"
                 class="form-input"
+                [class.form-input--invalid]="!!codeError"
+                [attr.aria-invalid]="!!codeError"
+                [attr.aria-describedby]="codeError ? 'course-code-error' : 'course-code-hint'"
                 placeholder="VD: IT4010, IT2030..."
                 [(ngModel)]="formCourseCode"
                 name="formCourseCode"
                 required
               />
-              <span class="form-hint">
-                Thư mục lưu tài liệu: <code>data/documents/{{ previewFolderCode }}</code>
-              </span>
+              @if (codeError) {
+                <span id="course-code-error" class="form-error" role="alert">
+                  {{ codeError }}
+                </span>
+              } @else {
+                <span id="course-code-hint" class="form-hint">
+                  Mã định danh kho giáo trình: <code>{{ previewFolderCode }}</code>
+                </span>
+              }
             </div>
 
             <div class="form-group">
@@ -260,14 +374,23 @@
               Tên học phần / môn học <span class="required">*</span>
             </label>
             <input
+              #courseNameInput
               id="course-name"
               type="text"
               class="form-input"
+              [class.form-input--invalid]="!!nameError"
+              [attr.aria-invalid]="!!nameError"
+              [attr.aria-describedby]="nameError ? 'course-name-error' : null"
               placeholder="VD: Trí tuệ Nhân tạo & Học máy nâng cao"
               [(ngModel)]="formCourseName"
               name="formCourseName"
               required
             />
+            @if (nameError) {
+              <span id="course-name-error" class="form-error" role="alert">
+                {{ nameError }}
+              </span>
+            }
           </div>
 
           <div class="form-group">
@@ -309,10 +432,10 @@
               [disabled]="isSaving"
             >
               @if (isSaving) {
-                <span class="material-symbols-outlined spin">progress_activity</span>
+                <span class="material-symbols-outlined spin" aria-hidden="true">progress_activity</span>
                 <span>{{ editingCourse ? 'Đang lưu...' : 'Đang tạo...' }}</span>
               } @else {
-                <span class="material-symbols-outlined">check</span>
+                <span class="material-symbols-outlined" aria-hidden="true">check</span>
                 <span>{{ editingCourse ? 'Lưu thay đổi' : 'Tạo học phần' }}</span>
               }
             </button>
@@ -325,19 +448,26 @@
   <!-- Modal Xác nhận xóa học phần (Giảng viên) -->
   @if (deletingCourse) {
     <div class="modal-backdrop" (click)="closeDeleteModal()">
-      <div class="modal-dialog modal-dialog--sm" (click)="$event.stopPropagation()">
+      <div
+        class="modal-dialog modal-dialog--sm"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-modal-title"
+        (keydown)="onModalKeydown($event)"
+        (click)="$event.stopPropagation()"
+      >
         <header class="modal-header">
           <div class="modal-header__title-group">
-            <span class="material-symbols-outlined modal-icon modal-icon--danger">warning</span>
+            <span class="material-symbols-outlined modal-icon modal-icon--danger" aria-hidden="true">warning</span>
             <div>
-              <h2 class="modal-title">Xác nhận xóa học phần</h2>
+              <h2 id="delete-modal-title" class="modal-title">Xác nhận xóa học phần</h2>
               <p class="modal-subtitle">
-                Thao tác này sẽ ẩn học phần và dọn sạch kho tài liệu RAG tương ứng.
+                Thao tác này không thể hoàn tác và sẽ dọn sạch kho tài liệu RAG tương ứng.
               </p>
             </div>
           </div>
-          <button type="button" class="close-btn" (click)="closeDeleteModal()" aria-label="Đóng">
-            <span class="material-symbols-outlined">close</span>
+          <button type="button" class="close-btn" (click)="closeDeleteModal()" aria-label="Đóng hộp thoại">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
         </header>
 
@@ -347,13 +477,14 @@
             <strong>{{ deletingCourse.code }} — {{ deletingCourse.name }}</strong>?
           </p>
           <p class="confirm-subtext">
-            Hệ thống sẽ xóa {{ deletingCourse.questionCount }} câu hỏi thuộc học phần này và xóa thư
-            mục tài liệu giáo trình <code>data/documents/{{ deletingCourse.code }}</code> trên Server.
+            Hệ thống sẽ xóa {{ deletingCourse.questionCount }} câu hỏi và toàn bộ tài liệu giáo trình
+            thuộc học phần <code>{{ deletingCourse.code }}</code>.
           </p>
         </div>
 
         <footer class="modal-footer modal-footer--padded">
           <button
+            #deleteCancelBtn
             type="button"
             class="btn btn--ghost"
             [disabled]="isDeleting"
@@ -368,10 +499,10 @@
             (click)="confirmDeleteCourse()"
           >
             @if (isDeleting) {
-              <span class="material-symbols-outlined spin">progress_activity</span>
+              <span class="material-symbols-outlined spin" aria-hidden="true">progress_activity</span>
               <span>Đang xóa...</span>
             } @else {
-              <span class="material-symbols-outlined">delete_forever</span>
+              <span class="material-symbols-outlined" aria-hidden="true">delete_forever</span>
               <span>Xác nhận xóa</span>
             }
           </button>

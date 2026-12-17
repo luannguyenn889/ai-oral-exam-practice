@@ -1,9 +1,9 @@
-<div class="rag-page">
+﻿<div class="rag-page">
   <!-- Header -->
   <header class="rag-header">
     <div class="rag-header__nav">
       <a routerLink="/instructor/courses" class="rag-header__back">
-        <span class="material-symbols-outlined">arrow_back</span>
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
         Danh sách học phần
       </a>
 
@@ -68,12 +68,12 @@
           [queryParams]="{ courseId: course.id }"
           class="btn btn--secondary btn--sm"
         >
-          <span class="material-symbols-outlined">quiz</span>
+          <span class="material-symbols-outlined" aria-hidden="true">quiz</span>
           Câu hỏi &amp; Rubric ({{ course.code }})
         </a>
       }
     </div>
-    <div class="rag-header__top" style="display: flex; justify-content: space-between; align-items: flex-start; width: 100%;">
+    <div class="rag-header__top">
       <div>
         <h1 class="rag-header__title">Quản lý Giáo trình &amp; Kho tri thức</h1>
         <p class="rag-header__subtitle">
@@ -95,7 +95,7 @@
             [disabled]="isSyncing || isUploadingLocal"
             title="Quét và lập chỉ mục lại toàn bộ tài liệu trên Server theo cấu hình hiện tại"
           >
-            <span class="material-symbols-outlined" [class.spin]="isSyncing">sync</span>
+            <span class="material-symbols-outlined" [class.spin]="isSyncing" aria-hidden="true">sync</span>
             {{
               isSyncing
                 ? 'Đang đồng bộ ' + syncPercent + '% (' + formatElapsed(syncElapsedSeconds) + ')'
@@ -103,7 +103,7 @@
             }}
           </button>
           <button type="button" class="btn btn--primary" (click)="connectGoogleDrive()" [disabled]="googleAccessToken !== null">
-            <span class="material-symbols-outlined">link</span>
+            <span class="material-symbols-outlined" aria-hidden="true">link</span>
             {{ googleAccessToken ? 'Đã kết nối Drive' : 'Kết nối Google Drive' }}
           </button>
         </div>
@@ -115,7 +115,7 @@
     <div class="rag-sync-banner" role="status" aria-live="polite">
       <div class="rag-sync-banner__row">
         <div class="rag-sync-banner__left">
-          <span class="ui-spinner" aria-hidden="true" style="color: #0284c7;"></span>
+          <span class="ui-spinner rag-sync-spinner" aria-hidden="true"></span>
           <div>
             <strong>
               Đang đồng bộ &amp; lập chỉ mục kho RAG ({{ ragCourseCode }}) — {{ syncPercent }}%
@@ -141,7 +141,7 @@
             [disabled]="isCancellingSync || !activeSyncJobId"
             title="Hủy quá trình đồng bộ đang chạy"
           >
-            <span class="material-symbols-outlined">stop_circle</span>
+            <span class="material-symbols-outlined" aria-hidden="true">stop_circle</span>
             {{ isCancellingSync ? 'Đang hủy...' : 'Hủy' }}
           </button>
         </div>
@@ -170,7 +170,7 @@
   } @else if (!courseId) {
   <section class="course-picker-panel">
     <div class="course-picker-panel__header">
-      <span class="material-symbols-outlined course-picker-panel__icon">menu_book</span>
+      <span class="material-symbols-outlined course-picker-panel__icon" aria-hidden="true">menu_book</span>
       <div>
         <h2 class="course-picker-panel__title">Chọn học phần để quản lý Kho tài liệu RAG</h2>
         <p class="course-picker-panel__desc">
@@ -182,8 +182,8 @@
     @if (courses.length === 0) {
       <div class="empty-files">
         <p>Hệ thống chưa có học phần nào. Hãy tạo học phần mới trước khi nạp tài liệu giáo trình.</p>
-        <a routerLink="/instructor/courses" class="btn btn--primary btn--sm" style="margin-top: 0.75rem;">
-          <span class="material-symbols-outlined">add_circle</span>
+        <a routerLink="/instructor/courses" class="btn btn--primary btn--sm rag-empty-cta">
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
           Đi tới trang Học phần
         </a>
       </div>
@@ -193,7 +193,7 @@
           <button type="button" class="course-picker-card" (click)="onCourseSelect(c.code)">
             <div class="course-picker-card__top">
               <span class="rag-header__badge">{{ c.code }}</span>
-              <span class="material-symbols-outlined course-picker-card__arrow">arrow_forward</span>
+              <span class="material-symbols-outlined course-picker-card__arrow" aria-hidden="true">arrow_forward</span>
             </div>
             <div class="course-picker-card__name">{{ c.name }}</div>
             @if (c.description) {
@@ -209,7 +209,7 @@
   <div class="rag-stats-grid">
     <div class="stat-card">
       <div class="stat-card__icon stat-card__icon--primary">
-        <span class="material-symbols-outlined">folder_shared</span>
+        <span class="material-symbols-outlined" aria-hidden="true">folder_shared</span>
       </div>
       <div>
         <div class="stat-card__label">Tài liệu đã nạp vào Server</div>
@@ -219,7 +219,7 @@
 
     <div class="stat-card">
       <div class="stat-card__icon stat-card__icon--success">
-        <span class="material-symbols-outlined">dataset</span>
+        <span class="material-symbols-outlined" aria-hidden="true">dataset</span>
       </div>
       <div>
         <div class="stat-card__label">Tổng số đoạn (Chunks)</div>
@@ -229,11 +229,11 @@
   </div>
 
   <!-- KHU VỰC 2: UPLOAD TRỰC TIẾP TẠI SERVER + GOOGLE DRIVE (SONG SONG) -->
-  <div class="rag-main-grid" style="margin-top: 1.5rem;">
+  <div class="rag-main-grid rag-main-grid--spaced">
     <!-- Cột 1 (Khuyên dùng): Tải tài liệu trực tiếp lên Server -->
     <div class="card rag-upload-card">
       <h2 class="section-title">
-        <span class="material-symbols-outlined">upload_file</span>
+        <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
         Tải lên &amp; Xử lý trực tiếp tại Server
       </h2>
       <p class="section-desc">
@@ -246,7 +246,7 @@
         type="file"
         accept=".pdf,.docx,.pptx,.txt"
         multiple
-        style="display: none;"
+        class="sr-file-input"
         (change)="onLocalFileSelected($event)"
       />
 
@@ -262,7 +262,7 @@
         <span
           class="material-symbols-outlined upload-dropzone__icon"
           [class.spin]="isUploadingLocal"
-        >
+         aria-hidden="true">
           {{ isUploadingLocal ? 'progress_activity' : 'cloud_upload' }}
         </span>
         <div class="upload-dropzone__title">
@@ -284,7 +284,7 @@
                 }}
               </span>
               <span class="upload-timer-badge">
-                <span class="material-symbols-outlined">timer</span>
+                <span class="material-symbols-outlined" aria-hidden="true">timer</span>
                 {{ formatElapsed(uploadElapsedSeconds) }}
               </span>
             </div>
@@ -302,7 +302,7 @@
 
           @if (hasLargeOrSlowModelNotice) {
             <div class="upload-notice-banner">
-              <span class="material-symbols-outlined">info</span>
+              <span class="material-symbols-outlined" aria-hidden="true">info</span>
               <span>
                 Đang truyền tệp lên máy chủ — vui lòng không đóng trình duyệt lúc này (bạn vẫn có thể chuyển sang tab khác trong web). Sau khi tải xong, bước lập chỉ mục RAG sẽ tự chạy nền trên máy chủ.
               </span>
@@ -319,7 +319,7 @@
       <div class="staged-files-box">
         <div class="staged-files-box__header">
           <span class="staged-files-box__title">
-            <span class="material-symbols-outlined">pending_actions</span>
+            <span class="material-symbols-outlined" aria-hidden="true">pending_actions</span>
             Tệp đã chọn chờ xử lý ({{ stagedFiles.length }})
           </span>
           <button
@@ -328,7 +328,7 @@
             (click)="clearStagedFiles()"
             [disabled]="isUploadingLocal"
           >
-            <span class="material-symbols-outlined">delete_sweep</span>
+            <span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>
             Xóa tất cả
           </button>
         </div>
@@ -337,7 +337,7 @@
           @for (item of stagedFiles; track item.file.name + '-' + $index; let i = $index) {
           <li class="staged-file-item" [class.staged-file-item--active]="item.status === 'uploading' || item.status === 'processing'">
             <div class="staged-file-item__info">
-              <span class="material-symbols-outlined staged-file-item__icon">description</span>
+              <span class="material-symbols-outlined staged-file-item__icon" aria-hidden="true">description</span>
               <div class="staged-file-item__text">
                 <span class="staged-file-item__name" [title]="item.file.name">{{ item.file.name }}</span>
                 @if (item.status === 'error' && item.errorMessage) {
@@ -360,7 +360,7 @@
                 }
                 @case ('uploaded') {
                   <span class="staged-file-badge staged-file-badge--running">
-                    <span class="material-symbols-outlined">cloud_done</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">cloud_done</span>
                     Đã lên Server
                   </span>
                 }
@@ -372,13 +372,13 @@
                 }
                 @case ('done') {
                   <span class="staged-file-badge staged-file-badge--done">
-                    <span class="material-symbols-outlined">check_circle</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
                     Hoàn tất{{ item.addedChunks ? ' (+' + item.addedChunks + ' đoạn)' : '' }}
                   </span>
                 }
                 @case ('error') {
                   <span class="staged-file-badge staged-file-badge--error" [title]="item.errorMessage || 'Lỗi xử lý'">
-                    <span class="material-symbols-outlined">error</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">error</span>
                     Lỗi
                   </span>
                 }
@@ -391,7 +391,7 @@
                 [disabled]="isUploadingLocal"
                 title="Xóa tệp khỏi danh sách chờ"
               >
-                <span class="material-symbols-outlined">close</span>
+                <span class="material-symbols-outlined" aria-hidden="true">close</span>
                 Xóa
               </button>
             </div>
@@ -411,7 +411,7 @@
               <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
               <span>{{ uploadingProgressText || 'Đang tải lên &amp; lập chỉ mục RAG...' }}</span>
             } @else {
-              <span class="material-symbols-outlined">rocket_launch</span>
+              <span class="material-symbols-outlined" aria-hidden="true">rocket_launch</span>
               <span>Bắt đầu tải lên &amp; Xử lý RAG ({{ pendingOrErrorCount }} tệp)</span>
             }
           </button>
@@ -423,7 +423,7 @@
     <!-- Cột 2: Nạp tài liệu từ Google Drive -->
     <div class="card rag-upload-card">
       <h2 class="section-title">
-        <span class="material-symbols-outlined" style="color: #0f9d58;">add_to_drive</span>
+        <span class="material-symbols-outlined drive-brand-icon" aria-hidden="true">add_to_drive</span>
         Nạp tài liệu từ Google Drive
       </h2>
       <p class="section-desc">
@@ -431,13 +431,8 @@
         trên server hệ thống để AI truy xuất.
       </p>
 
-      <div
-        style="text-align: center; padding: 2.5rem 1.5rem; border: 2px dashed var(--color-border); border-radius: var(--radius-lg); background: var(--color-bg);"
-      >
-        <span
-          class="material-symbols-outlined"
-          style="font-size: 3.25rem; color: #0f9d58; margin-bottom: 0.75rem;"
-        >
+      <div class="drive-empty-box">
+        <span class="material-symbols-outlined drive-empty-box__icon" aria-hidden="true">
           drive_folder_upload
         </span>
         <br />
@@ -447,11 +442,11 @@
           (click)="openGooglePicker()"
           [disabled]="!googleAccessToken || isSyncing"
         >
-          <span class="material-symbols-outlined">folder_open</span>
+          <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
           {{ isSyncing ? 'Đang tải file...' : 'Chọn file từ Google Drive' }}
         </button>
         @if (!googleAccessToken) {
-        <p style="margin-top: 0.75rem; font-size: 0.875rem; color: var(--color-text-muted);">
+        <p class="drive-empty-box__hint">
           Vui lòng bấm &quot;Kết nối Google Drive&quot; ở góc trên trước khi chọn file.
         </p>
         }
@@ -469,16 +464,31 @@
 
   <!-- KHUNG HIỂN THỊ DANH SÁCH TÀI LIỆU ĐÃ NẠP TRÊN SERVER -->
   @if (ragStatus && ragStatus.files.length > 0) {
-  <div class="card" style="margin-top: 1.5rem;">
-    <h3 class="section-title" style="font-size: 1.1rem;">
-      <span class="material-symbols-outlined">folder_open</span>
-      Tài liệu đã nạp trên Server ({{ ragStatus.files.length }})
-    </h3>
-    <ul class="file-list" style="margin-top: 1rem;">
+  <div class="card server-files-card">
+    <div class="section-header-row">
+      <h3 class="section-title server-files-title">
+        <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+        Tài liệu đã nạp trên Server ({{ ragStatus.files.length }})
+      </h3>
+      <button
+        type="button"
+        class="btn btn--secondary btn--sm server-files-toggle"
+        [attr.aria-expanded]="!isServerFilesCollapsed"
+        aria-controls="server-files-list"
+        (click)="toggleServerFiles()"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">
+          {{ isServerFilesCollapsed ? 'expand_more' : 'expand_less' }}
+        </span>
+        {{ isServerFilesCollapsed ? 'Hiện danh sách' : 'Ẩn danh sách' }}
+      </button>
+    </div>
+    @if (!isServerFilesCollapsed) {
+    <ul id="server-files-list" class="file-list server-files-list">
       @for (file of ragStatus.files; track file) {
       <li class="file-item">
         <div class="file-item__info">
-          <span class="material-symbols-outlined file-item__icon">description</span>
+          <span class="material-symbols-outlined file-item__icon" aria-hidden="true">description</span>
           <span class="file-item__name">{{ file }}</span>
         </div>
         <div class="file-item__actions">
@@ -490,7 +500,7 @@
             [disabled]="previewLoading && previewingFile === file"
             title="Đọc nội dung văn bản trực tiếp tại Server"
           >
-            <span class="material-symbols-outlined">visibility</span>
+            <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
             {{ previewLoading && previewingFile === file ? 'Đang đọc...' : 'Đọc trực tiếp' }}
           </button>
           <a
@@ -501,7 +511,7 @@
             class="btn btn--secondary btn--sm"
             title="Mở hoặc tải file gốc trực tiếp từ Server"
           >
-            <span class="material-symbols-outlined">open_in_new</span>
+            <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
             Mở file Server
           </a>
           @if (hasDriveLink(file)) {
@@ -512,7 +522,7 @@
             class="btn btn--ghost btn--sm"
             title="Mở file gốc trên Google Drive"
           >
-            <span class="material-symbols-outlined">add_to_drive</span>
+            <span class="material-symbols-outlined" aria-hidden="true">add_to_drive</span>
             Mở Drive
           </a>
           }
@@ -523,13 +533,14 @@
             [disabled]="deletingFile === file"
             title="Xóa tài liệu khỏi Server và RAG"
           >
-            <span class="material-symbols-outlined">delete</span>
+            <span class="material-symbols-outlined" aria-hidden="true">delete</span>
             {{ deletingFile === file ? 'Đang xóa...' : 'Xóa' }}
           </button>
         </div>
       </li>
       }
     </ul>
+    }
   </div>
   }
 

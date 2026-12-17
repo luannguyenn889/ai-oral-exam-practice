@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { roleGuard } from './core/guards/role.guard';
+import { unsavedChangesGuard } from './core/guards/unsaved-changes.guard';
 
 export const routes: Routes = [
   {
@@ -136,6 +137,7 @@ export const routes: Routes = [
       },
       {
         path: 'questions/new',
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () =>
           import('./features/instructor/question-editor/question-editor.component').then(
             (m) => m.QuestionEditorComponent,
@@ -143,6 +145,7 @@ export const routes: Routes = [
       },
       {
         path: 'questions/import',
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () =>
           import('./features/instructor/question-import/question-import.component').then(
             (m) => m.QuestionImportComponent,
@@ -150,6 +153,7 @@ export const routes: Routes = [
       },
       {
         path: 'questions/:questionId/edit',
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () =>
           import('./features/instructor/question-editor/question-editor.component').then(
             (m) => m.QuestionEditorComponent,
@@ -157,6 +161,7 @@ export const routes: Routes = [
       },
       {
         path: 'questions/:questionId/rubric',
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () =>
           import('./features/instructor/rubric-editor/rubric-editor.component').then(
             (m) => m.RubricEditorComponent,

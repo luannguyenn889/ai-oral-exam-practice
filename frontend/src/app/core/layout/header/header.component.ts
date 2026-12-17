@@ -4,6 +4,7 @@ import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../auth/auth.service';
 import { RagTaskManagerService } from '../../services/rag-task-manager.service';
 import { ToastService } from '../../services/toast.service';
+import { ConfirmDialogService } from '../../services/confirm-dialog.service';
 import { UserRole } from '../../../shared/models';
 
 @Component({
@@ -23,13 +24,20 @@ export class HeaderComponent {
   readonly ragTaskManager = inject(RagTaskManagerService);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
 
-  onLogoutClick(): void {
+  async onLogoutClick(): Promise<void> {
     if (this.ragTaskManager.isUploading) {
       const remaining = Math.max(1, this.ragTaskManager.remainingUploadCount);
-      const confirmed = window.confirm(
-        `Đang tải tài liệu lên máy chủ (còn ${remaining} tệp chưa xong). Nếu đăng xuất ngay, các tệp chưa tải lên sẽ bị hủy. Bạn có chắc muốn đăng xuất?`,
-      );
+      const confirmed = await this.confirmDialog.confirm({
+        title: 'Xác nhận đăng xuất',
+        message: `Đang tải tài liệu lên máy chủ (còn ${remaining} tệp chưa xong). Nếu đăng xuất ngay, các tệp chưa tải lên sẽ bị hủy.`,
+        detail: 'Bạn có chắc chắn muốn dừng quá trình tải lên và đăng xuất không?',
+        confirmLabel: 'Đăng xuất ngay',
+        cancelLabel: 'Tiếp tục tải lên',
+        tone: 'warning',
+        icon: 'logout',
+      });
       if (!confirmed) {
         return;
       }

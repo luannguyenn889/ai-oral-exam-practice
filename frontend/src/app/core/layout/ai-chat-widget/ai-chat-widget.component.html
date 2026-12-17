@@ -150,13 +150,7 @@
                 <span class="ai-chat__empty-icon" aria-hidden="true">
                   <span class="material-symbols-outlined">auto_awesome</span>
                 </span>
-                <p class="ai-chat__empty-lead">
-                  @if (isInstructor) {
-                    Hỏi nhanh kiến thức trong kho tài liệu môn học, nhờ đề xuất câu hỏi phụ hoặc tư vấn chia điểm Rubric.
-                  } @else {
-                    Đặt câu hỏi về bài học, gửi thử ý trả lời để nhận góp ý nhanh hoặc luyện phản xạ vấn đáp.
-                  }
-                </p>
+                <p class="ai-chat__empty-lead">{{ assistantWelcome }}</p>
               </div>
 
               <div class="ai-chat__prompts">
@@ -254,11 +248,7 @@
             [disabled]="sending"
             (input)="autoResizeInput($event)"
             (keydown)="onComposerKeydown($event)"
-            [placeholder]="
-              isInstructor
-                ? 'Nhập yêu cầu tra cứu giáo trình hoặc biên soạn...'
-                : 'Nhập câu hỏi ôn tập hoặc gửi thử ý trả lời...'
-            "
+            [placeholder]="composerPlaceholder"
             aria-label="Nội dung tin nhắn gửi trợ lý AI"
           ></textarea>
           @if (sending) {

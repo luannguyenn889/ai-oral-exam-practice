@@ -1,9 +1,9 @@
-<div class="rubric-page">
+﻿<div class="rubric-page">
   <!-- Header / Breadcrumbs -->
   <header class="rubric-header">
     <div class="rubric-header__nav">
       <a routerLink="/instructor/questions" class="rubric-header__back-link">
-        <span class="material-symbols-outlined">arrow_back</span>
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
         Danh sách câu hỏi
       </a>
       <span class="rubric-header__separator">/</span>
@@ -12,7 +12,7 @@
 
     <div class="rubric-header__title-row">
       <div class="rubric-header__title-group">
-        <span class="material-symbols-outlined rubric-header__icon">fact_check</span>
+        <span class="material-symbols-outlined rubric-header__icon" aria-hidden="true">fact_check</span>
         <div>
           <h1 class="rubric-header__title">Soạn thảo Rubric chấm điểm cho AI</h1>
           <p class="rubric-header__subtitle">
@@ -26,7 +26,7 @@
           [routerLink]="['/instructor/questions', question.id, 'edit']"
           class="btn btn--secondary"
         >
-          <span class="material-symbols-outlined">edit</span>
+          <span class="material-symbols-outlined" aria-hidden="true">edit</span>
           Chỉnh sửa nội dung câu hỏi
         </a>
       }
@@ -35,7 +35,7 @@
 
   @if (loading) {
     <div class="rubric-loading">
-      <span class="material-symbols-outlined spin">progress_activity</span>
+      <span class="material-symbols-outlined spin" aria-hidden="true">progress_activity</span>
       <span>Đang tải dữ liệu Rubric...</span>
     </div>
   } @else {
@@ -56,7 +56,7 @@
             }}
           </span>
           <span class="question-banner__time">
-            <span class="material-symbols-outlined">timer</span>
+            <span class="material-symbols-outlined" aria-hidden="true">timer</span>
             {{ question.timeLimitSeconds ? question.timeLimitSeconds / 60 + ' phút' : '3 phút' }}
           </span>
         </div>
@@ -70,7 +70,7 @@
     @if (pendingDraft) {
       <div class="draft-banner">
         <div class="draft-banner__info">
-          <span class="material-symbols-outlined">history</span>
+          <span class="material-symbols-outlined" aria-hidden="true">history</span>
           <span>
             Phát hiện bản nháp Rubric chưa lưu lên máy chủ
             @if (pendingDraftTime) {
@@ -106,12 +106,12 @@
         <div class="score-bar__badge-wrap">
           @if (isTotalScoreValid) {
             <span class="score-badge score-badge--success">
-              <span class="material-symbols-outlined">check_circle</span>
+              <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
               Thang điểm chuẩn 10/10
             </span>
           } @else {
             <span class="score-badge score-badge--warning">
-              <span class="material-symbols-outlined">warning</span>
+              <span class="material-symbols-outlined" aria-hidden="true">warning</span>
               Lệch {{ (10 - currentTotalScore) > 0 ? '+' : '' }}{{ (10 - currentTotalScore) | number: '1.1-1' }}đ (Cần đúng 10.0đ)
             </span>
           }
@@ -134,7 +134,7 @@
             <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
             <span>AI đang đề xuất Rubric ({{ formatAiElapsed() }})</span>
           } @else {
-            <span class="material-symbols-outlined">auto_awesome</span>
+            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
             <span>AI đề xuất tiêu chí Rubric (10đ)</span>
           }
         </button>
@@ -178,7 +178,7 @@
         [class.hitl-rubric-banner--approved]="rubricReviewStatus === 'approved'"
       >
         <div class="hitl-rubric-banner__info">
-          <span class="material-symbols-outlined">
+          <span class="material-symbols-outlined" aria-hidden="true">
             {{ rubricReviewStatus === 'approved' ? 'verified' : 'auto_awesome' }}
           </span>
           <div>
@@ -202,7 +202,7 @@
               class="btn btn--sm btn--ghost"
               (click)="showRagReferences = !showRagReferences"
             >
-              <span class="material-symbols-outlined">menu_book</span>
+              <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
               {{ showRagReferences ? 'Ẩn' : 'Xem' }} {{ ragReferences.length }} đoạn RAG
             </button>
           }
@@ -212,7 +212,7 @@
               class="btn btn--sm btn--approve"
               (click)="approveAiRubric()"
             >
-              <span class="material-symbols-outlined">task_alt</span>
+              <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
               Xác nhận & Duyệt Rubric
             </button>
           }
@@ -222,7 +222,7 @@
       @if (showRagReferences && ragReferences.length > 0) {
         <div class="card rag-ref-drawer">
           <h4 class="rag-ref-drawer__title">
-            <span class="material-symbols-outlined">menu_book</span>
+            <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
             Đoạn trích giáo trình RAG AI đã tham khảo
           </h4>
           <div class="rag-ref-drawer__list">
@@ -250,7 +250,7 @@
                     class="btn btn--ghost btn--xs"
                     (click)="openChunkPreview(chunk)"
                   >
-                    <span class="material-symbols-outlined">find_in_page</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">find_in_page</span>
                     Xem đoạn trong tài liệu
                   </button>
                   @if (isPdfChunk(chunk) && chunk.pageStart) {
@@ -261,7 +261,7 @@
                       rel="noopener noreferrer"
                       class="btn btn--ghost btn--xs"
                     >
-                      <span class="material-symbols-outlined">open_in_new</span>
+                      <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
                       Mở trang {{ chunk.pageStart }} PDF
                     </a>
                   }
@@ -285,13 +285,24 @@
           <div class="criterion-card__header">
             <div class="criterion-card__index-group">
               <span class="criterion-number">#{{ idx + 1 }}</span>
-              <input
-                type="text"
-                class="form-input criterion-title-input"
-                placeholder="Nhập tên tiêu chí..."
-                [(ngModel)]="c.name"
-                (ngModelChange)="onRubricChange()"
-              />
+              <div class="criterion-title-wrap">
+                <input
+                  type="text"
+                  class="form-input criterion-title-input"
+                  [class.form-input--invalid]="!!criterionNameError(c)"
+                  [attr.aria-invalid]="!!criterionNameError(c)"
+                  [attr.aria-describedby]="criterionNameError(c) ? 'criterion-name-err-' + idx : null"
+                  [attr.aria-label]="'Tên tiêu chí số ' + (idx + 1)"
+                  placeholder="Nhập tên tiêu chí..."
+                  [(ngModel)]="c.name"
+                  (ngModelChange)="onRubricChange()"
+                />
+                @if (criterionNameError(c); as nameErr) {
+                  <span [id]="'criterion-name-err-' + idx" class="form-error" role="alert">
+                    {{ nameErr }}
+                  </span>
+                }
+              </div>
             </div>
 
             <div class="criterion-card__actions">
@@ -316,19 +327,21 @@
                   type="button"
                   class="icon-btn"
                   title="Di chuyển lên"
+                  [attr.aria-label]="'Di chuyển tiêu chí số ' + (idx + 1) + ' lên'"
                   [disabled]="idx === 0"
                   (click)="moveUp(idx)"
                 >
-                  <span class="material-symbols-outlined">arrow_upward</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span>
                 </button>
                 <button
                   type="button"
                   class="icon-btn"
                   title="Di chuyển xuống"
+                  [attr.aria-label]="'Di chuyển tiêu chí số ' + (idx + 1) + ' xuống'"
                   [disabled]="idx === criteria.length - 1"
                   (click)="moveDown(idx)"
                 >
-                  <span class="material-symbols-outlined">arrow_downward</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span>
                 </button>
               </div>
 
@@ -337,9 +350,10 @@
                 type="button"
                 class="icon-btn icon-btn--danger"
                 title="Xóa tiêu chí này"
+                [attr.aria-label]="'Xóa tiêu chí số ' + (idx + 1)"
                 (click)="removeCriterion(idx)"
               >
-                <span class="material-symbols-outlined">delete</span>
+                <span class="material-symbols-outlined" aria-hidden="true">delete</span>
               </button>
             </div>
           </div>
@@ -370,7 +384,7 @@
           class="btn btn--secondary btn--lg add-btn"
           (click)="addCriterion()"
         >
-          <span class="material-symbols-outlined">add_circle</span>
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
           Thêm tiêu chí đánh giá mới
         </button>
       </div>
@@ -378,7 +392,7 @@
       <!-- Card Hướng dẫn chung chấm điểm cho AI -->
       <section class="card instructions-card">
         <h3 class="instructions-card__title">
-          <span class="material-symbols-outlined">settings_suggest</span>
+          <span class="material-symbols-outlined" aria-hidden="true">settings_suggest</span>
           Hướng dẫn chấm tổng quan cho AI
         </h3>
         <p class="form-hint">
@@ -397,7 +411,7 @@
       <div class="bottom-actions card">
         <div class="bottom-actions__left">
           <a routerLink="/instructor/questions" class="btn btn--ghost">
-            <span class="material-symbols-outlined">arrow_back</span>
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
             Quay lại ngân hàng câu hỏi
           </a>
         </div>
@@ -405,7 +419,7 @@
         <div class="bottom-actions__right">
           @if (lastAutoSavedAt) {
             <span class="autosave-status">
-              <span class="material-symbols-outlined">cloud_done</span>
+              <span class="material-symbols-outlined" aria-hidden="true">cloud_done</span>
               Đã lưu nháp lúc {{ lastAutoSavedAt }}
             </span>
           }
@@ -415,7 +429,7 @@
             [disabled]="saving || !isTotalScoreValid"
             (click)="saveRubric()"
           >
-            <span class="material-symbols-outlined">save</span>
+            <span class="material-symbols-outlined" aria-hidden="true">save</span>
             Lưu Rubric chấm điểm
           </button>
         </div>

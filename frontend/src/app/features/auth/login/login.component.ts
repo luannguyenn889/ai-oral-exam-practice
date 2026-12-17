@@ -109,13 +109,15 @@ export class LoginComponent implements AfterViewInit {
           },
         });
 
-        // 2. Render nút bấm chính hãng của Google vào thẻ div mục tiêu
+        // 2. Render nút bấm chính hãng của Google vào thẻ div mục tiêu (tự co theo chiều rộng card trên mobile)
+        const containerWidth = this.googleBtnRef.nativeElement.clientWidth;
+        const buttonWidth = containerWidth > 0 ? Math.min(386, Math.max(240, Math.floor(containerWidth))) : 386;
         google.accounts.id.renderButton(this.googleBtnRef.nativeElement, {
           theme: 'outline',
           size: 'large',
           text: 'signin_with',
           shape: 'rectangular',
-          width: 386,
+          width: buttonWidth,
           locale: 'vi', // Hiển thị tiếng Việt: "Đăng nhập bằng Google"
         });
       } else if (attempts < maxAttempts) {

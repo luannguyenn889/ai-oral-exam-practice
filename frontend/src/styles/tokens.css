@@ -5,9 +5,29 @@
   --color-primary: #2563eb;
   --color-primary-hover: #1d4ed8;
   --color-primary-soft: #dbeafe;
+  --color-primary-subtle: #eff6ff;
+  --color-primary-border: #93c5fd;
+  --color-primary-border-subtle: #bfdbfe;
+  --color-on-primary: #ffffff;
+
+  --color-instructor: #7c3aed;
+  --color-instructor-hover: #6d28d9;
+  --color-instructor-soft: #f3e8ff;
+  --color-instructor-subtle: #f5f3ff;
+  --color-instructor-border: #ddd6fe;
+
+  --color-admin: #c2410c;
+  --color-admin-soft: #fff7ed;
+  --color-admin-border: #fed7aa;
+
+  --color-indigo: #4338ca;
+  --color-indigo-soft: #eef2ff;
+  --color-indigo-border: #e0e7ff;
 
   --color-text-strong: #0f172a;
   --color-text: #111827;
+  --color-text-dark: #1e293b;
+  --color-text-slate: #334155;
   --color-text-secondary: #475569;
   --color-text-muted: #64748b; /* WCAG AA >= 4.5:1 on white */
   --color-border: #e5e7eb;
@@ -24,18 +44,31 @@
   --color-success: #16a34a;
   --color-success-hover: #15803d;
   --color-success-soft: #dcfce7;
+  --color-success-subtle: #f0fdf4;
+  --color-success-border: #bbf7d0;
+  --color-success-border-strong: #86efac;
+  --color-success-text: #166534;
 
   --color-warning: #d97706;
   --color-warning-hover: #b45309;
   --color-warning-soft: #fef3c7;
+  --color-warning-subtle: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-warning-text: #92400e;
 
   --color-danger: #dc2626;
   --color-danger-hover: #b91c1c;
   --color-danger-soft: #fee2e2;
+  --color-danger-subtle: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-danger-text: #991b1b;
 
   --color-info: #0284c7;
   --color-info-hover: #0369a1;
   --color-info-soft: #e0f2fe;
+  --color-info-subtle: #f0f9ff;
+  --color-info-border: #bae6fd;
+  --color-info-text: #075985;
 
   /* 3. Typography */
   --font-family-base: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;

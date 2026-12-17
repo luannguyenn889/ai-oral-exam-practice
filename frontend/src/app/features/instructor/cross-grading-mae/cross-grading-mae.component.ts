@@ -68,6 +68,8 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
   selectedQuestion: Question | null = null;
   questionLoading = false;
   showReferencePanel = true;
+  showTranscript = true;
+  showAiDetails = false;
   showRagReferences = false;
   private questionCache = new Map<string, Question>();
 
@@ -280,6 +282,9 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
   }
 
   selectRecord(record: InstructorPracticeRecord): void {
+    if (this.selectedRecord?.id !== record.id) {
+      this.showAiDetails = false;
+    }
     this.selectedRecord = record;
     this.instructorScoreInput =
       record.reviewedByInstructor && typeof record.instructorScore === 'number'
