@@ -1,0 +1,68 @@
+@if (currentState; as state) {
+  <div class="confirm-backdrop" (click)="confirmDialog.respond(false)">
+    <div
+      class="confirm-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirm-dialog-title"
+      aria-describedby="confirm-dialog-message"
+      (keydown)="onDialogKeydown($event)"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="confirm-dialog__header">
+        <div class="confirm-dialog__title-group">
+          <span
+            class="material-symbols-outlined confirm-dialog__icon"
+            [class.confirm-dialog__icon--danger]="state.options.tone === 'danger'"
+            [class.confirm-dialog__icon--warning]="state.options.tone === 'warning'"
+            aria-hidden="true"
+          >
+            {{ getResolvedIcon(state) }}
+          </span>
+          <h2 id="confirm-dialog-title" class="confirm-dialog__title">
+            {{ state.options.title }}
+          </h2>
+        </div>
+
+        <button
+          type="button"
+          class="confirm-dialog__close"
+          (click)="confirmDialog.respond(false)"
+          aria-label="Đóng hộp thoại xác nhận"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div class="confirm-dialog__body">
+        <p id="confirm-dialog-message" class="confirm-dialog__message">
+          {{ state.options.message }}
+        </p>
+        @if (state.options.detail) {
+          <p class="confirm-dialog__detail">{{ state.options.detail }}</p>
+        }
+      </div>
+
+      <footer class="confirm-dialog__footer">
+        <button
+          #cancelBtn
+          type="button"
+          class="btn btn--ghost"
+          (click)="confirmDialog.respond(false)"
+        >
+          {{ state.options.cancelLabel || 'Hủy bỏ' }}
+        </button>
+        <button
+          #confirmBtn
+          type="button"
+          class="btn"
+          [class.btn--danger]="state.options.tone === 'danger'"
+          [class.btn--primary]="state.options.tone !== 'danger'"
+          (click)="confirmDialog.respond(true)"
+        >
+          {{ state.options.confirmLabel || 'Xác nhận' }}
+        </button>
+      </footer>
+    </div>
+  </div>
+}

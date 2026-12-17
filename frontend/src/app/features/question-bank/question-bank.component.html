@@ -1,4 +1,4 @@
-<div class="questions-page">
+﻿<div class="questions-page">
   <!-- Page Header -->
   <header class="page-header">
     <div class="page-header__nav">
@@ -6,7 +6,7 @@
         [routerLink]="isInstructorMode ? '/instructor/courses' : '/student/courses'"
         class="page-header__back-link"
       >
-        <span class="material-symbols-outlined">arrow_back</span>
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
         Danh sách học phần
       </a>
       @if (course) {
@@ -29,7 +29,7 @@
           [routerLink]="course ? ['/instructor/courses', course.code, 'documents'] : ['/instructor/documents']"
           class="btn btn--secondary btn--sm"
         >
-          <span class="material-symbols-outlined">menu_book</span>
+          <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
           {{ course ? 'Quản lý Giáo trình RAG (' + course.code + ')' : 'Quản lý Giáo trình RAG' }}
         </a>
         <a
@@ -37,7 +37,7 @@
           [queryParams]="course?.id ? { courseId: course?.id } : null"
           class="btn btn--secondary btn--sm"
         >
-          <span class="material-symbols-outlined">upload_file</span>
+          <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
           Nhập file Word/Excel (AI)
         </a>
         <a
@@ -45,7 +45,7 @@
           [queryParams]="course?.id ? { courseId: course?.id } : null"
           class="btn btn--primary btn--sm"
         >
-          <span class="material-symbols-outlined">add_circle</span>
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
           Thêm câu hỏi mới
         </a>
       }
@@ -76,27 +76,29 @@
   <div class="controls-bar" #questionsTop>
     <div class="controls-bar__top">
       <div class="controls-bar__search">
-        <span class="material-symbols-outlined search-icon">search</span>
+        <span class="material-symbols-outlined search-icon" aria-hidden="true">search</span>
         <input
           type="text"
+          aria-label="Tìm kiếm câu hỏi"
           placeholder="Tìm theo tiêu đề câu hỏi, từ khóa, tag..."
           [value]="searchQuery"
           (input)="onSearchInput($event)"
         />
         @if (searchQuery) {
           <button type="button" class="clear-btn" (click)="clearSearch()" aria-label="Xóa tìm kiếm">
-            <span class="material-symbols-outlined">cancel</span>
+            <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
           </button>
         }
       </div>
 
       <!-- Độ khó -->
-      <div class="controls-bar__difficulty-filter">
+      <div class="controls-bar__difficulty-filter" role="group" aria-label="Lọc theo độ khó">
         <button
           type="button"
           class="btn btn--sm"
           [class.btn--primary]="selectedDifficulty === 'all'"
           [class.btn--ghost]="selectedDifficulty !== 'all'"
+          [attr.aria-pressed]="selectedDifficulty === 'all'"
           (click)="setDifficulty('all')"
         >
           Tất cả
@@ -106,6 +108,7 @@
           class="btn btn--sm"
           [class.btn--primary]="selectedDifficulty === 'easy'"
           [class.btn--ghost]="selectedDifficulty !== 'easy'"
+          [attr.aria-pressed]="selectedDifficulty === 'easy'"
           (click)="setDifficulty('easy')"
         >
           Cơ bản
@@ -115,6 +118,7 @@
           class="btn btn--sm"
           [class.btn--primary]="selectedDifficulty === 'medium'"
           [class.btn--ghost]="selectedDifficulty !== 'medium'"
+          [attr.aria-pressed]="selectedDifficulty === 'medium'"
           (click)="setDifficulty('medium')"
         >
           Trung bình
@@ -124,6 +128,7 @@
           class="btn btn--sm"
           [class.btn--primary]="selectedDifficulty === 'hard'"
           [class.btn--ghost]="selectedDifficulty !== 'hard'"
+          [attr.aria-pressed]="selectedDifficulty === 'hard'"
           (click)="setDifficulty('hard')"
         >
           Nâng cao
@@ -133,12 +138,13 @@
 
     <!-- Chủ đề / Topics Filter -->
     @if (availableTopics.length > 1) {
-      <div class="controls-bar__topics">
+      <div class="controls-bar__topics" role="group" aria-label="Lọc theo chủ đề">
         @for (topic of availableTopics; track topic) {
           <button
             type="button"
             class="controls-bar__topic-btn"
             [class.controls-bar__topic-btn--active]="selectedTopic === topic"
+            [attr.aria-pressed]="selectedTopic === topic"
             (click)="setTopic(topic)"
           >
             {{ topic }}
@@ -205,7 +211,7 @@
             </div>
 
             <span class="question-card__time">
-              <span class="material-symbols-outlined">timer</span>
+              <span class="material-symbols-outlined" aria-hidden="true">timer</span>
               {{ q.timeLimitSeconds ? q.timeLimitSeconds / 60 + ' phút' : '3 phút' }}
             </span>
           </div>
@@ -225,7 +231,7 @@
             <div>
               @if (q.rubric) {
                 <div class="question-card__rubric-info">
-                  <span class="material-symbols-outlined">checklist</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">checklist</span>
                   <span>
                     {{ q.rubric.criteria.length }} tiêu chí chấm Rubric ({{ q.rubric.totalScore }}
                     điểm tối đa)
@@ -235,25 +241,25 @@
             </div>
 
             @if (isInstructorMode) {
-              <div style="display: flex; gap: 8px; flex-wrap: wrap">
+              <div class="question-card__actions-group">
                 <a
                   [routerLink]="['/instructor/questions', q.id, 'rubric']"
                   class="btn btn--secondary btn--sm"
                 >
-                  <span class="material-symbols-outlined">fact_check</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
                   Xem Rubric ({{ q.rubric?.criteria?.length || 0 }} tiêu chí)
                 </a>
                 <a
                   [routerLink]="['/instructor/questions', q.id, 'edit']"
                   class="btn btn--primary btn--sm"
                 >
-                  <span class="material-symbols-outlined">edit</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">edit</span>
                   Chỉnh sửa
                 </a>
               </div>
             } @else {
               <a [routerLink]="['/student/practice', q.id]" class="btn btn--primary">
-                <span class="material-symbols-outlined">mic</span>
+                <span class="material-symbols-outlined" aria-hidden="true">mic</span>
                 Bắt đầu luyện tập
               </a>
             }

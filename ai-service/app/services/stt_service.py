@@ -27,7 +27,7 @@ import tempfile
 import threading
 import time
 import wave
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import requests
 from google import genai
@@ -411,6 +411,7 @@ def run_transcription_pipeline(
     stt_model_name: Optional[str] = None,
     enable_spell_correction: bool = True,
     correction_model: Optional[str] = None,
+    on_progress: Optional[Callable[[str, dict[str, Any]], None]] = None,
 ) -> dict[str, Any]:
     """Chạy nhận dạng giọng nói và hiệu đính bản chép lời theo ngữ cảnh học phần."""
     start_ts = time.perf_counter()
@@ -426,6 +427,9 @@ def run_transcription_pipeline(
         effective_stt_model = settings.default_stt_model.strip()
 
     duration_sec = get_audio_duration(audio_path)
+
+    if on_progress is not None:
+        on_progress("stage", {"stage": "transcribing", "provider": provider})
 
     if provider == "mock":
         raw_transcript = (
@@ -464,6 +468,8 @@ def run_transcription_pipeline(
         raise ValueError(f"Không hỗ trợ stt_provider: {provider}")
 
     if enable_spell_correction:
+        if on_progress is not None:
+            on_progress("stage", {"stage": "correcting"})
         if provider == "mock" and not has_gemini_api_key():
             corrected_transcript = (
                 raw_transcript.replace("úp", "OOP").replace("chư tượng", "trừu tượng")

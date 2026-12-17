@@ -1,6 +1,6 @@
-<section class="card rag-search-card" style="margin-top: 1.5rem;">
+﻿<section class="card rag-search-card">
   <h2 class="section-title">
-    <span class="material-symbols-outlined">manage_search</span>
+    <span class="material-symbols-outlined" aria-hidden="true">manage_search</span>
     Kiểm tra thử Truy xuất Giáo trình (Test Hybrid RAG)
   </h2>
   <p class="section-desc">
@@ -59,24 +59,21 @@
         [disabled]="searching || !searchQuery.trim()"
         (click)="runTestSearch()"
       >
-        <span class="material-symbols-outlined">search</span>
+        <span class="material-symbols-outlined" aria-hidden="true">search</span>
         {{ searching ? 'Đang tìm...' : 'Tìm thử trong giáo trình' }}
       </button>
     </div>
   </div>
 
   @if (cleanedQuery) {
-    <div
-      class="cleaned-query-banner"
-      style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;"
-    >
+    <div class="cleaned-query-banner">
       <div>
         <strong>Câu truy vấn sau khi lọc từ đệm vấn đáp (clean_oral_query):</strong>
         <code>{{ cleanedQuery }}</code>
       </div>
       @if (searchResults.length > 0) {
         <button type="button" class="btn btn--secondary btn--sm" (click)="toggleShowResults()">
-          <span class="material-symbols-outlined">
+          <span class="material-symbols-outlined" aria-hidden="true">
             {{ showResults ? 'visibility_off' : 'visibility' }}
           </span>
           {{
@@ -90,7 +87,7 @@
   }
 
   @if (!searching && searchResults.length > 0 && showResults) {
-    <div class="rag-results-list" style="margin-top: 1rem;">
+    <div class="rag-results-list">
       @for (chunk of searchResults; track chunk.chunkId; let idx = $index) {
         <div class="rag-chunk-card">
           <div class="rag-chunk-card__header">
@@ -124,7 +121,7 @@
               class="btn btn--ghost btn--xs"
               (click)="openChunkPreview(chunk)"
             >
-              <span class="material-symbols-outlined">find_in_page</span>
+              <span class="material-symbols-outlined" aria-hidden="true">find_in_page</span>
               Xem đoạn trong tài liệu
             </button>
             @if (isPdfChunk(chunk) && chunk.pageStart) {
@@ -135,7 +132,7 @@
                 rel="noopener noreferrer"
                 class="btn btn--ghost btn--xs"
               >
-                <span class="material-symbols-outlined">open_in_new</span>
+                <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
                 Mở trang {{ chunk.pageStart }} PDF
               </a>
             }
@@ -144,7 +141,7 @@
       }
     </div>
   } @else if (!searching && cleanedQuery && searchResults.length === 0) {
-    <div class="empty-files" style="margin-top: 1rem;">
+    <div class="empty-files">
       <p>Không tìm thấy đoạn văn bản nào khớp trong môn {{ courseCode }}.</p>
     </div>
   }

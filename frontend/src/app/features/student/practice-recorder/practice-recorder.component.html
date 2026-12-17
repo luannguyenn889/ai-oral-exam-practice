@@ -184,8 +184,37 @@
           @if (audioPreviewUrl) {
             <audio [src]="audioPreviewUrl" controls class="audio-player"></audio>
           }
+
+          @if (submitting) {
+            <div class="sse-progress-box" role="status" aria-live="polite">
+              <div class="sse-progress-steps">
+                @for (step of transcriptionStages; track step.key) {
+                  <div
+                    class="sse-progress-step"
+                    [class.sse-progress-step--done]="stageState(step.key) === 'done'"
+                    [class.sse-progress-step--active]="stageState(step.key) === 'active'"
+                  >
+                    <span class="material-symbols-outlined sse-progress-step__icon" aria-hidden="true">
+                      {{
+                        stageState(step.key) === 'done'
+                          ? 'check_circle'
+                          : stageState(step.key) === 'active'
+                            ? 'progress_activity'
+                            : 'radio_button_unchecked'
+                      }}
+                    </span>
+                    <span>{{ step.label }}</span>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+
           @if (submissionError) {
-            <div role="alert">{{ submissionError }}</div>
+            <div class="submission-error-alert" role="alert">
+              <span class="material-symbols-outlined" aria-hidden="true">error_outline</span>
+              <span>{{ submissionError }}</span>
+            </div>
           }
 
           <div class="audio-ready-box__actions">

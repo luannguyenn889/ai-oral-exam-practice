@@ -181,7 +181,10 @@
         </h3>
         <ul class="feedback-list">
           @for (s of evaluation.strengths; track s) {
-            <li>✅ {{ s }}</li>
+            <li class="feedback-list__item">
+              <span class="material-symbols-outlined feedback-list__icon" aria-hidden="true">check_circle</span>
+              <span>{{ s }}</span>
+            </li>
           }
         </ul>
       </section>
@@ -207,18 +210,28 @@
         </h3>
         <ul class="feedback-list">
           @for (imp of evaluation.improvements; track imp) {
-            <li>💡 {{ imp }}</li>
+            <li class="feedback-list__item">
+              <span class="material-symbols-outlined feedback-list__icon" aria-hidden="true">lightbulb</span>
+              <span>{{ imp }}</span>
+            </li>
           }
         </ul>
       </section>
     </div>
 
     <!-- Khối 4: Dẫn chứng từ Giáo trình môn học (Hybrid RAG Citations) -->
-    <section class="card rag-citations-card">
-      <h2 class="section-heading">
-        <span class="material-symbols-outlined">menu_book</span>
-        Dẫn chứng trích xuất từ Giáo trình môn học (Hybrid RAG: Dense + BM25 + RRF)
-      </h2>
+    <details class="card rag-citations-card">
+      <summary class="rag-citations-card__summary">
+        <h2 class="section-heading">
+          <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
+          <span>Dẫn chứng trích xuất từ Giáo trình môn học (Hybrid RAG: Dense + BM25 + RRF)</span>
+        </h2>
+        <span class="rag-citations-card__toggle" aria-hidden="true">
+          <span class="rag-citations-card__expand">Mở rộng</span>
+          <span class="rag-citations-card__collapse">Thu gọn</span>
+          <span class="material-symbols-outlined rag-citations-card__chevron">expand_more</span>
+        </span>
+      </summary>
       <p class="section-sub">
         Dưới đây là các đoạn kiến thức chuẩn trong tài liệu môn
         <strong>{{ courseLabel }}</strong> được AI truy xuất để đối chiếu khi chấm
@@ -235,7 +248,8 @@
             <div class="rag-ref-item">
               <div class="rag-ref-item__header">
                 <span class="rag-ref-item__source">
-                  📖 [Đoạn trích {{ idx + 1 }}] Nguồn: {{ ref.source }}
+                  <span class="material-symbols-outlined rag-ref-item__source-icon" aria-hidden="true">menu_book</span>
+                  [Đoạn trích {{ idx + 1 }}] Nguồn: {{ ref.source }}
                   @if (ref.sectionTitle) {
                     <span> · {{ ref.sectionTitle }}</span>
                   }
@@ -258,7 +272,7 @@
           }
         </div>
       }
-    </section>
+    </details>
 
     <!-- Khối 5: Bản ghi câu trả lời của sinh viên & Đáp án mẫu tham khảo -->
     <div class="comparison-grid">

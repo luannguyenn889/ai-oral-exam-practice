@@ -7,12 +7,14 @@ Nhiệm vụ:
     + Trả về kết quả có cấu trúc: điểm tổng, điểm từng tiêu chí kèm bằng chứng (evidence), điểm mạnh, thiếu sót, gợi ý cải thiện và danh sách đoạn trích dẫn giáo trình RAG.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 
 from app.config import settings
 from app.routers.rag_access import ai_access
 from app.schemas.eval_schema import EvaluationRequest, EvaluationResponse
 from app.services import grading_service
+from app.services.sse_utils import ProgressEmitter, stream_sync_task
 
 router = APIRouter(prefix="/ai/evaluations", tags=["evaluations"])
 
@@ -41,3 +43,32 @@ def evaluate_submission(request: EvaluationRequest) -> EvaluationResponse:
     except Exception as exc:
         print(f"[AI-SERVICE][EVALUATION ERROR 500] {exc}", flush=True)
         raise HTTPException(status_code=500, detail=f"Lỗi khi chấm điểm AI: {exc}") from exc
+
+
+@router.post("/stream", dependencies=ai_access("read", "json"))
+async def evaluate_submission_stream(
+    http_request: Request,
+    request: EvaluationRequest,
+) -> StreamingResponse:
+    effective_model = (request.llm_model or settings.default_llm_model or "gemini-3.5-flash-lite").strip()
+    print(
+        f"[AI-SERVICE][EVALUATION-STREAM] Bat dau cham diem | Session={request.session_id} | "
+        f"Course={request.course_id} | Model={effective_model} | "
+        f"RAG={request.rag_config.enabled} ({request.rag_config.search_mode}, top_k={request.rag_config.top_k})",
+        flush=True,
+    )
+
+    def _run(emit: ProgressEmitter) -> EvaluationResponse:
+        result = grading_service.evaluate_oral_answer(request, on_progress=emit)
+        print(
+            f"[AI-SERVICE][EVALUATION-STREAM DONE] Tong diem: {result.total_score}/{result.max_score} | "
+            f"RAG Chunks={len(result.rag_references)} | Time={result.metadata.processing_time_ms}ms",
+            flush=True,
+        )
+        return result
+
+    return stream_sync_task(
+        http_request,
+        _run,
+        error_prefix="Lỗi khi chấm điểm AI",
+    )

@@ -1,9 +1,9 @@
-<div class="editor-page">
+﻿<div class="editor-page">
   <!-- Header / Breadcrumbs -->
   <header class="editor-header">
     <div class="editor-header__nav">
       <a routerLink="/instructor/questions" class="editor-header__back-link">
-        <span class="material-symbols-outlined">arrow_back</span>
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
         Danh sách câu hỏi
       </a>
       <span class="editor-header__separator">/</span>
@@ -14,7 +14,7 @@
 
     <div class="editor-header__title-row">
       <div class="editor-header__title-group">
-        <span class="material-symbols-outlined editor-header__icon">
+        <span class="material-symbols-outlined editor-header__icon" aria-hidden="true">
           {{ isEditMode ? 'edit_note' : 'note_add' }}
         </span>
         <div>
@@ -32,7 +32,7 @@
           [routerLink]="['/instructor/questions', questionId, 'rubric']"
           class="btn btn--secondary"
         >
-          <span class="material-symbols-outlined">fact_check</span>
+          <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
           Soạn Rubric chấm điểm
         </a>
       }
@@ -41,7 +41,7 @@
 
   @if (loading) {
     <div class="editor-loading">
-      <span class="material-symbols-outlined spin">progress_activity</span>
+      <span class="material-symbols-outlined spin" aria-hidden="true">progress_activity</span>
       <span>Đang tải thông tin câu hỏi...</span>
     </div>
   } @else {
@@ -51,7 +51,7 @@
         <!-- Card 1: Thông tin học phần & Phân loại -->
         <section class="card form-section">
           <h2 class="form-section__title">
-            <span class="material-symbols-outlined">school</span>
+            <span class="material-symbols-outlined" aria-hidden="true">school</span>
             Học phần & Chủ đề
           </h2>
 
@@ -61,9 +61,14 @@
                 Môn học <span class="required">*</span>
               </label>
               <select
+                #courseSelect
                 id="course-select"
                 class="form-select"
+                [class.form-input--invalid]="!!courseError"
+                [attr.aria-invalid]="!!courseError"
+                [attr.aria-describedby]="courseError ? 'course-select-error' : null"
                 [(ngModel)]="courseId"
+                (ngModelChange)="markDirty()"
                 name="courseId"
               >
                 <option value="" disabled>-- Chọn môn học --</option>
@@ -73,6 +78,9 @@
                   </option>
                 }
               </select>
+              @if (courseError) {
+                <span id="course-select-error" class="form-error" role="alert">{{ courseError }}</span>
+              }
             </div>
 
             <div class="form-group">
@@ -85,6 +93,7 @@
                 class="form-input"
                 placeholder="VD: Thiết kế OOP & SOLID, Chu trình Scrum..."
                 [(ngModel)]="topic"
+                (ngModelChange)="markDirty()"
                 name="topic"
               />
             </div>
@@ -94,7 +103,7 @@
         <!-- Card 2: Nội dung câu hỏi phát vấn -->
         <section class="card form-section">
           <h2 class="form-section__title">
-            <span class="material-symbols-outlined">record_voice_over</span>
+            <span class="material-symbols-outlined" aria-hidden="true">record_voice_over</span>
             Nội dung câu hỏi phát vấn
           </h2>
 
@@ -103,49 +112,65 @@
               Tiêu đề tóm tắt câu hỏi <span class="required">*</span>
             </label>
             <input
+              #questionTitleInput
               id="question-title"
               type="text"
               class="form-input"
+              [class.form-input--invalid]="!!titleError"
+              [attr.aria-invalid]="!!titleError"
+              [attr.aria-describedby]="titleError ? 'question-title-error' : null"
               placeholder="VD: Trình bày và phân tích nguyên lý Single Responsibility (SRP)..."
               [(ngModel)]="title"
+              (ngModelChange)="markDirty()"
               name="title"
             />
+            @if (titleError) {
+              <span id="question-title-error" class="form-error" role="alert">{{ titleError }}</span>
+            }
           </div>
 
           <div class="form-group">
             <label for="question-prompt" class="form-label">
               Nội dung phát vấn chi tiết của Giảng viên / AI <span class="required">*</span>
             </label>
-            <p class="form-hint">
+            <p id="question-prompt-hint" class="form-hint">
               Nội dung này sẽ được đọc và hiển thị cho sinh viên khi bắt đầu ca thi vấn đáp.
             </p>
             <textarea
+              #questionContentInput
               id="question-prompt"
               rows="5"
               class="form-textarea"
+              [class.form-input--invalid]="!!contentError"
+              [attr.aria-invalid]="!!contentError"
+              [attr.aria-describedby]="contentError ? 'question-prompt-error' : 'question-prompt-hint'"
               placeholder="Nhập toàn bộ câu hỏi và các yêu cầu cụ thể dành cho thí sinh..."
               [(ngModel)]="content"
+              (ngModelChange)="markDirty()"
               name="content"
             ></textarea>
+            @if (contentError) {
+              <span id="question-prompt-error" class="form-error" role="alert">{{ contentError }}</span>
+            }
           </div>
         </section>
 
         <!-- Card 3: Đáp án tham chiếu / Reference Answer (Human-in-the-loop) -->
         <section class="card form-section">
           <div class="form-section__header-row">
-            <h2 class="form-section__title" style="margin-bottom: 0">
-              <span class="material-symbols-outlined">psychology</span>
+            <h2 class="form-section__title form-section__title--compact">
+              <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
               Câu trả lời tham chiếu / Đáp án mẫu (Reference Answer)
             </h2>
 
             @if (answerReviewStatus === 'ai_draft') {
               <span class="badge badge--warning">
-                <span class="material-symbols-outlined">auto_awesome</span>
+                <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
                 AI khởi tạo · Chờ giảng viên duyệt
               </span>
             } @else if (answerReviewStatus === 'approved') {
               <span class="badge badge--success">
-                <span class="material-symbols-outlined">verified</span>
+                <span class="material-symbols-outlined" aria-hidden="true">verified</span>
                 Giảng viên đã duyệt{{ approvedAt ? ' (' + approvedAt + ')' : '' }}
               </span>
             } @else {
@@ -153,7 +178,7 @@
             }
           </div>
 
-          <p class="form-hint" style="margin-top: 0.5rem">
+          <p class="form-hint form-hint--spaced">
             <strong>Human-in-the-loop:</strong> AI hỗ trợ truy xuất giáo trình Hybrid RAG và khởi tạo bản nháp để tăng tốc biên soạn;
             giảng viên kiểm soát, chỉnh sửa và duyệt cuối cùng để Đáp án mẫu trở thành <strong>nguồn đối chiếu chính</strong> khi chấm thi.
           </p>
@@ -174,7 +199,7 @@
                     (click)="selectAnswerStyle(opt.value)"
                     [title]="opt.hint"
                   >
-                    <span class="material-symbols-outlined">{{ opt.icon }}</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">{{ opt.icon }}</span>
                     <span>{{ opt.label }}</span>
                     @if (hasDraftForStyle(opt.value)) {
                       <span class="answer-style-btn__dot" title="Đã có bản nháp cho mức độ này"></span>
@@ -201,7 +226,7 @@
                 <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
                 <span>AI đang truy xuất RAG &amp; soạn "{{ selectedAnswerStyleMeta.label }}" ({{ formatAiElapsed() }})</span>
               } @else {
-                <span class="material-symbols-outlined">auto_awesome</span>
+                <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
                 <span>AI gợi ý {{ selectedAnswerStyleMeta.label }} từ giáo trình (RAG)</span>
               }
             </button>
@@ -212,7 +237,7 @@
                 class="btn btn--approve btn--sm"
                 (click)="approveAnswer()"
               >
-                <span class="material-symbols-outlined">task_alt</span>
+                <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
                 Xác nhận &amp; Duyệt đáp án
               </button>
             }
@@ -252,7 +277,7 @@
               <div class="rag-review-panel__header">
                 <div class="rag-review-panel__heading">
                   <h3 class="rag-review-panel__title">
-                    <span class="material-symbols-outlined">menu_book</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
                     <span>Tham chiếu giáo trình RAG ({{ selectedRagCount }}/{{ ragReferences.length }} đoạn được chọn)</span>
                   </h3>
                   @if (ragSuggestEmbeddingModel || ragSuggestRerankerModel) {
@@ -277,7 +302,7 @@
                     (click)="toggleRagReferences()"
                     [attr.aria-expanded]="showRagReferences"
                   >
-                    <span class="material-symbols-outlined">
+                    <span class="material-symbols-outlined" aria-hidden="true">
                       {{ showRagReferences ? 'visibility_off' : 'visibility' }}
                     </span>
                     {{
@@ -297,7 +322,7 @@
                     @if (isSuggestingAnswer) {
                       <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
                     } @else {
-                      <span class="material-symbols-outlined">refresh</span>
+                      <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
                     }
                     Tạo lại từ {{ selectedRagCount }} đoạn đã chọn
                   </button>
@@ -346,7 +371,7 @@
                           class="btn btn--ghost btn--xs"
                           (click)="openChunkPreview(chunk)"
                         >
-                          <span class="material-symbols-outlined">find_in_page</span>
+                          <span class="material-symbols-outlined" aria-hidden="true">find_in_page</span>
                           Xem đoạn trong tài liệu
                         </button>
                         @if (isPdfChunk(chunk) && chunk.pageStart) {
@@ -357,7 +382,7 @@
                             rel="noopener noreferrer"
                             class="btn btn--ghost btn--xs"
                           >
-                            <span class="material-symbols-outlined">open_in_new</span>
+                            <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
                             Mở trang {{ chunk.pageStart }} PDF
                           </a>
                         }
@@ -380,7 +405,7 @@
       <aside class="editor-aside">
         <section class="card config-card">
           <h2 class="config-card__title">
-            <span class="material-symbols-outlined">tune</span>
+            <span class="material-symbols-outlined" aria-hidden="true">tune</span>
             Cài đặt tham số
           </h2>
 
@@ -428,6 +453,7 @@
                 max="15"
                 class="form-input"
                 [(ngModel)]="timeLimitMinutes"
+                (ngModelChange)="markDirty()"
                 name="timeLimitMinutes"
               />
               <span class="time-unit">phút ({{ (timeLimitMinutes || 0) * 60 }} giây)</span>
@@ -445,6 +471,7 @@
               class="form-input"
               placeholder="VD: SOLID, CleanCode, OOP (cách nhau bởi dấu phẩy)"
               [(ngModel)]="tagsString"
+              (ngModelChange)="markDirty()"
               name="tagsString"
             />
           </div>
@@ -461,7 +488,7 @@
               [disabled]="saving"
               (click)="save(true)"
             >
-              <span class="material-symbols-outlined">fact_check</span>
+              <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
               {{ isEditMode ? 'Lưu & soạn Rubric' : 'Lưu & Tạo Rubric chấm điểm' }}
             </button>
 
@@ -471,7 +498,7 @@
               [disabled]="saving"
               (click)="save(false)"
             >
-              <span class="material-symbols-outlined">save</span>
+              <span class="material-symbols-outlined" aria-hidden="true">save</span>
               {{ isEditMode ? 'Lưu cập nhật' : 'Lưu câu hỏi' }}
             </button>
 

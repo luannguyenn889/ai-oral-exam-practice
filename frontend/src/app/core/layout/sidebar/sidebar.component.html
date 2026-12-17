@@ -1,14 +1,24 @@
 <aside class="app-sidebar" [class.app-sidebar--instructor]="role === 'instructor'" [class.app-sidebar--admin]="role === 'admin'">
   <nav class="app-sidebar__nav" aria-label="Điều hướng chính">
-    @for (item of items; track item.path) {
-      <a
-        [routerLink]="item.path"
-        [class.app-sidebar__link--active]="isItemActive(item)"
-        class="app-sidebar__link"
-      >
-        <span class="material-symbols-outlined">{{ item.icon }}</span>
-        <span>{{ item.label }}</span>
-      </a>
+    @for (group of groupedItems; track group.label ?? $index) {
+      <div class="app-sidebar__group">
+        @if (group.label) {
+          <div class="app-sidebar__group-label">{{ group.label }}</div>
+        }
+        <div class="app-sidebar__group-items">
+          @for (item of group.items; track item.path) {
+            <a
+              [routerLink]="item.path"
+              [class.app-sidebar__link--active]="isItemActive(item)"
+              [attr.aria-current]="isItemActive(item) ? 'page' : null"
+              class="app-sidebar__link"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
+              <span>{{ item.label }}</span>
+            </a>
+          }
+        </div>
+      </div>
     }
   </nav>
 </aside>

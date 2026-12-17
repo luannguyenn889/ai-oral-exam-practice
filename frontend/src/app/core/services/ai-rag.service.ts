@@ -4,6 +4,7 @@ import { HttpClient, HttpEvent, HttpEventType } from '@angular/common/http';
 import type { OcrPageLayout } from './ai-rag.models';
 import { Observable, filter, map, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { observeSsePost } from './sse-fetch.util';
 import {
   AiHealthStatus,
   AnswerStyleOption,
@@ -90,6 +91,22 @@ export interface DocumentPreviewResult {
   windowEndPage?: number | null;
   pdfPreviewAvailable?: boolean;
 }
+
+export type TranscriptionStreamStage = 'transcribing' | 'correcting';
+
+export type TranscriptionStreamEvent =
+  | { type: 'stage'; stage: TranscriptionStreamStage; provider?: string }
+  | { type: 'segment'; start: number; end: number; text: string }
+  | { type: 'result'; result: SttPipelineResult };
+
+export type EvaluationStreamStage =
+  | 'retrieving_rag'
+  | 'grading_rubric'
+  | 'verifying_citations';
+
+export type EvaluationStreamEvent =
+  | { type: 'stage'; stage: EvaluationStreamStage }
+  | { type: 'result'; result: Evaluation };
 
 @Injectable({
   providedIn: 'root',
@@ -838,6 +855,85 @@ export class AiRagService {
       );
   }
 
+  transcribeUploadedAudioStream(params: {
+    audioBlob: Blob;
+    questionText: string;
+    rubricSummary: string;
+    courseId?: string;
+    sessionId?: string;
+    sttProvider?: SttProviderOptionId;
+    enableSpellCorrection?: boolean;
+    sttModelName?: string;
+  }): Observable<TranscriptionStreamEvent> {
+    const formData = new FormData();
+    const ext = params.audioBlob.type.includes('wav')
+      ? 'wav'
+      : params.audioBlob.type.includes('mp3') || params.audioBlob.type.includes('mpeg')
+        ? 'mp3'
+        : 'webm';
+    formData.append('file', params.audioBlob, `recording.${ext}`);
+    formData.append('question_text', params.questionText);
+    formData.append('rubric_summary', params.rubricSummary);
+    if (params.courseId) {
+      formData.append('course_id', params.courseId);
+    }
+    if (params.sessionId) {
+      formData.append('session_id', params.sessionId);
+    }
+    if (params.sttProvider) {
+      formData.append('stt_provider', params.sttProvider);
+    }
+    if (params.sttModelName) {
+      formData.append('stt_model_name', params.sttModelName);
+    }
+    formData.append('enable_spell_correction', String(params.enableSpellCorrection ?? true));
+
+    return observeSsePost(`${this.aiUrl}/ai/transcriptions/upload/stream`, { body: formData }).pipe(
+      map((msg): TranscriptionStreamEvent | null => {
+        if (msg.event === 'stage' && msg.data && typeof msg.data === 'object') {
+          const payload = msg.data as { stage?: string; provider?: string };
+          if (payload.stage === 'transcribing' || payload.stage === 'correcting') {
+            return { type: 'stage', stage: payload.stage, provider: payload.provider };
+          }
+        }
+        if (msg.event === 'segment' && msg.data && typeof msg.data === 'object') {
+          const payload = msg.data as { start?: number; end?: number; text?: string };
+          if (typeof payload.text === 'string') {
+            return {
+              type: 'segment',
+              start: Number(payload.start) || 0,
+              end: Number(payload.end) || 0,
+              text: payload.text,
+            };
+          }
+        }
+        if (msg.event === 'result' && msg.data && typeof msg.data === 'object') {
+          const res = msg.data as {
+            raw_transcript: string;
+            corrected_transcript: string;
+            duration_seconds: number;
+            stt_model: string;
+            correction_model: string;
+            processing_time_ms: number;
+          };
+          return {
+            type: 'result',
+            result: {
+              rawTranscript: res.raw_transcript,
+              correctedTranscript: res.corrected_transcript,
+              durationSeconds: res.duration_seconds,
+              sttModel: res.stt_model,
+              correctionModel: res.correction_model,
+              processingTimeMs: res.processing_time_ms,
+            },
+          };
+        }
+        return null;
+      }),
+      filter((event): event is TranscriptionStreamEvent => event !== null),
+    );
+  }
+
   correctTranscript(
     transcript: string,
     questionText: string,
@@ -897,6 +993,67 @@ export class AiRagService {
         },
       })
       .pipe(map(mapEvaluationResponse));
+  }
+
+  evaluateSubmissionStream(params: {
+    sessionId: string;
+    courseId: string;
+    question: Question;
+    transcript: string;
+    enableRag?: boolean;
+    searchMode?: 'hybrid' | 'dense' | 'bm25';
+    topK?: number;
+    useRerank?: boolean;
+    embeddingProvider?: EmbeddingProviderOption;
+  }): Observable<EvaluationStreamEvent> {
+    const rubricItems = (params.question.rubric?.criteria || []).map((c) => ({
+      criterion_id: c.id,
+      name: c.name,
+      description: c.description,
+      max_score: c.maxScore,
+    }));
+
+    const payload = {
+      session_id: params.sessionId,
+      course_id: params.courseId || 'IT2030',
+      question: params.question.content,
+      reference_answer: params.question.sampleAnswer || '',
+      transcript: params.transcript,
+      rubric: rubricItems,
+      rag_config: {
+        enabled: params.enableRag ?? true,
+        search_mode: params.searchMode ?? 'hybrid',
+        top_k: params.topK ?? 3,
+        use_rerank: params.useRerank ?? true,
+        ...(params.embeddingProvider ? { embedding_provider: params.embeddingProvider } : {}),
+      },
+    };
+
+    return observeSsePost(`${this.aiUrl}/ai/evaluations/stream`, {
+      body: JSON.stringify(payload),
+      contentType: 'application/json',
+    }).pipe(
+      map((msg): EvaluationStreamEvent | null => {
+        if (msg.event === 'stage' && msg.data && typeof msg.data === 'object') {
+          const stagePayload = msg.data as { stage?: string };
+          if (
+            stagePayload.stage === 'retrieving_rag' ||
+            stagePayload.stage === 'grading_rubric' ||
+            stagePayload.stage === 'verifying_citations'
+          ) {
+            return { type: 'stage', stage: stagePayload.stage };
+          }
+        }
+        if (msg.event === 'result' && msg.data && typeof msg.data === 'object') {
+          return {
+            type: 'result',
+            result: mapEvaluationResponse(msg.data as RawEvaluationResponse),
+          };
+        }
+        return null;
+      }),
+      filter((event): event is EvaluationStreamEvent => event !== null),
+    );
   }
 
   getTtsVoices(): Observable<{ defaultVoice: string; voices: TtsVoiceOption[] }> {

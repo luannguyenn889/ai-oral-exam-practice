@@ -43,7 +43,9 @@
     @if (question) {
       <section class="card question-summary-card">
         <div class="question-summary-card__top">
-          <span class="badge-code">{{ question.courseId }}</span>
+          @if (courseLabel) {
+            <span class="course-badge">{{ courseLabel }}</span>
+          }
           <h2 class="question-summary-card__title">{{ question.title }}</h2>
         </div>
         <p class="question-summary-card__prompt">{{ question.content }}</p>
@@ -112,6 +114,38 @@
         placeholder="Nhập hoặc chỉnh sửa nội dung câu trả lời của bạn..."
       ></textarea>
 
+      @if (grading) {
+        <div class="sse-progress-box" role="status" aria-live="polite">
+          <div class="sse-progress-steps">
+            @for (step of gradingStages; track step.key) {
+              <div
+                class="sse-progress-step"
+                [class.sse-progress-step--done]="gradingStageState(step.key) === 'done'"
+                [class.sse-progress-step--active]="gradingStageState(step.key) === 'active'"
+              >
+                <span class="material-symbols-outlined sse-progress-step__icon" aria-hidden="true">
+                  {{
+                    gradingStageState(step.key) === 'done'
+                      ? 'check_circle'
+                      : gradingStageState(step.key) === 'active'
+                        ? 'progress_activity'
+                        : 'radio_button_unchecked'
+                  }}
+                </span>
+                <span>{{ step.label }}</span>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      @if (gradingError) {
+        <div class="grading-error-alert" role="alert">
+          <span class="material-symbols-outlined" aria-hidden="true">error_outline</span>
+          <span>{{ gradingError }}</span>
+        </div>
+      }
+
       <div class="editor-card__footer">
         <span class="word-count">
           Độ dài: {{ editedTranscript.trim() ? editedTranscript.trim().split(' ').length : 0 }} từ
@@ -124,13 +158,9 @@
           (click)="confirmAndEvaluate()"
         >
           <span class="material-symbols-outlined">
-            {{ grading ? 'hourglass_top' : 'fact_check' }}
+            {{ grading ? 'hourglass_top' : gradingError ? 'refresh' : 'fact_check' }}
           </span>
-          {{
-            grading
-              ? 'Đang tra cứu Giáo trình (Hybrid RAG) & Chấm từng tiêu chí Rubric...'
-              : 'Xác nhận nội dung & Chấm điểm với Hybrid RAG (Bước 3)'
-          }}
+          {{ evaluateButtonLabel }}
         </button>
       </div>
     </section>

@@ -313,6 +313,69 @@
   line-height: 1.5;
 }
 
+.feedback-list__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.feedback-list__icon {
+  flex: 0 0 auto;
+  font-size: 1.125rem;
+  line-height: 1.25;
+}
+
+.feedback-card--strengths .feedback-list__icon {
+  color: var(--color-success);
+}
+
+.feedback-card--improvements .feedback-list__icon {
+  color: var(--color-primary);
+}
+
+.rag-citations-card__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.rag-citations-card__summary::-webkit-details-marker {
+  display: none;
+}
+
+.rag-citations-card__summary .section-heading {
+  margin: 0;
+}
+
+.rag-citations-card[open] .rag-citations-card__summary {
+  margin-bottom: var(--space-3);
+}
+
+.rag-citations-card__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.rag-citations-card__collapse,
+.rag-citations-card[open] .rag-citations-card__expand {
+  display: none;
+}
+
+.rag-citations-card[open] .rag-citations-card__collapse {
+  display: inline;
+}
+
+.rag-citations-card[open] .rag-citations-card__chevron {
+  transform: rotate(180deg);
+}
+
 .rag-ref-list {
   display: flex;
   flex-direction: column;
@@ -339,6 +402,12 @@
   font-size: var(--text-sm);
   font-weight: 700;
   color: var(--color-primary);
+}
+
+.rag-ref-item__source-icon {
+  font-size: 1.1em;
+  margin-inline-end: var(--space-1);
+  vertical-align: text-bottom;
 }
 
 .rag-ref-item__badges {

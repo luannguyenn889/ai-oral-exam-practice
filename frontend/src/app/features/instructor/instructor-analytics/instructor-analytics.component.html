@@ -396,7 +396,7 @@
             <table class="topic-table">
               <thead>
                 <tr>
-                  <th [attr.aria-sort]="getTopicAriaSort('topic')">
+                  <th scope="col" [attr.aria-sort]="getTopicAriaSort('topic')">
                     <button type="button" class="sort-btn" (click)="sortTopicsBy('topic')">
                       <span>Chủ đề</span>
                       <span class="material-symbols-outlined sort-icon" aria-hidden="true">
@@ -404,7 +404,7 @@
                       </span>
                     </button>
                   </th>
-                  <th class="text-right" [attr.aria-sort]="getTopicAriaSort('attempts')">
+                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('attempts')">
                     <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('attempts')">
                       <span>Lượt</span>
                       <span class="material-symbols-outlined sort-icon" aria-hidden="true">
@@ -412,7 +412,7 @@
                       </span>
                     </button>
                   </th>
-                  <th class="text-right" [attr.aria-sort]="getTopicAriaSort('avgScore')">
+                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('avgScore')">
                     <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('avgScore')">
                       <span>Điểm TB</span>
                       <span class="material-symbols-outlined sort-icon" aria-hidden="true">
@@ -420,7 +420,7 @@
                       </span>
                     </button>
                   </th>
-                  <th class="text-right" [attr.aria-sort]="getTopicAriaSort('lowCount')">
+                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('lowCount')">
                     <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('lowCount')">
                       <span>Dưới 5đ</span>
                       <span class="material-symbols-outlined sort-icon" aria-hidden="true">
@@ -428,7 +428,7 @@
                       </span>
                     </button>
                   </th>
-                  <th class="text-right" [attr.aria-sort]="getTopicAriaSort('missingCount')">
+                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('missingCount')">
                     <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('missingCount')">
                       <span>Ý thiếu</span>
                       <span class="material-symbols-outlined sort-icon" aria-hidden="true">

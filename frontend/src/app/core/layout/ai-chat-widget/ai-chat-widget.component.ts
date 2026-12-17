@@ -97,16 +97,36 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
   }
 
   get assistantTitle(): string {
+    if (this.userRole === 'admin') return 'Trợ lý tra cứu AI';
     return this.isInstructor ? 'Trợ lý biên soạn AI' : 'Trợ lý ôn tập vấn đáp';
   }
 
   get assistantSubtitle(): string {
+    if (this.userRole === 'admin') return 'Tra cứu và tóm tắt giáo trình';
     if (this.isInstructor) {
-      return 'Hỗ trợ biên soạn & tra cứu giáo trình';
+      return 'Tra cứu giáo trình và gợi ý câu hỏi';
     }
     return this.inExamRoom
-      ? 'Chế độ gợi mở trong phòng luyện nói'
-      : 'Ôn tập kiến thức & luyện phản xạ';
+      ? 'Gợi ý từ khóa và dàn ý'
+      : 'Giải thích bài học và góp ý câu trả lời';
+  }
+
+  get assistantWelcome(): string {
+    if (this.userRole === 'admin') {
+      return 'Chọn học phần và bật tra cứu giáo trình để tìm nội dung hoặc tóm tắt tài liệu.';
+    }
+    if (this.isInstructor) {
+      return 'Bạn có thể hỏi về giáo trình của học phần, nhờ gợi ý câu hỏi phụ hoặc tham khảo cách chia điểm.';
+    }
+    return this.inExamRoom
+      ? 'Hỏi về từ khóa hoặc cách sắp xếp ý để tự trình bày câu trả lời.'
+      : 'Bạn có thể tra cứu giáo trình, hỏi về một khái niệm hoặc gửi thử câu trả lời để nhận góp ý.';
+  }
+
+  get composerPlaceholder(): string {
+    if (this.userRole === 'admin') return 'Nhập nội dung cần tra cứu…';
+    if (this.isInstructor) return 'Nhập yêu cầu tra cứu hoặc biên soạn…';
+    return this.inExamRoom ? 'Hỏi về từ khóa hoặc dàn ý…' : 'Nhập câu hỏi hoặc câu trả lời thử…';
   }
 
   get isRagReady(): boolean {
@@ -121,6 +141,21 @@ export class AiChatWidgetComponent implements OnInit, OnDestroy {
   }
 
   get quickPrompts(): QuickPrompt[] {
+    if (this.userRole === 'admin') {
+      if (!this.isRagReady) return [];
+      return [
+        {
+          icon: 'menu_book',
+          label: 'Tra cứu khái niệm',
+          prompt: 'Giải thích một khái niệm trọng tâm trong giáo trình học phần và dẫn nguồn.',
+        },
+        {
+          icon: 'summarize',
+          label: 'Tóm tắt nội dung',
+          prompt: 'Tóm tắt các ý chính trong tài liệu của học phần đang chọn.',
+        },
+      ];
+    }
     if (this.isInstructor) {
       return [
         {

@@ -239,6 +239,67 @@
   flex-wrap: wrap;
 }
 
+.sse-progress-box {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+.sse-progress-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.sse-progress-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.sse-progress-step--active {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.sse-progress-step--done {
+  color: var(--color-success);
+}
+
+.sse-progress-step__icon {
+  font-size: 18px;
+}
+
+.sse-progress-step--active .sse-progress-step__icon {
+  animation: sse-spin 1s linear infinite;
+}
+
+@keyframes sse-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.submission-error-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: var(--text-sm);
+}
+
 .privacy-notice {
   display: flex;
   align-items: flex-start;
