@@ -231,6 +231,19 @@ export function mapQuestionGenerateResponse(
       aiGeneratedAnswer: Boolean(q.ai_generated_answer),
       aiGeneratedRubric: Boolean(q.ai_generated_rubric),
       sourceCitations: q.source_citations || [],
+      sourceChunks: (q.source_chunks || []).map((sc, idx) => ({
+        chunkId: sc.chunk_id || `rag-src-${idx}`,
+        source: sc.source,
+        courseId: sc.course_id || '',
+        index: Number(sc.index) || 0,
+        text: sc.text || '',
+        retrievedBy: 'rag_generate',
+        rrfScore: 0,
+        method: 'hybrid',
+        pageStart: sc.page_start ?? null,
+        pageEnd: sc.page_end ?? null,
+        matchedTerms: sc.matched_terms || [],
+      })),
     })),
   };
 }

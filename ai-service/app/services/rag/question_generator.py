@@ -22,6 +22,7 @@ from app.schemas.question_import_schema import (
     ExtractedQuestionItem,
     QuestionExtractResponse,
     RubricCriterionItem,
+    SourceChunkItem,
 )
 from app.services.extractor.common import _clean_html_to_text, _generate_tailored_criteria
 from app.services.gemini_client import has_gemini_api_key, run_with_gemini_client
@@ -91,6 +92,24 @@ def _format_chunk_citation(chunk: dict[str, Any]) -> str:
         )
         parts.append(page_str)
     return " · ".join(parts)
+
+
+def _build_source_chunk_item(chunk: dict[str, Any], course_id: str) -> SourceChunkItem:
+    body = _strip_section_prefix(str(chunk.get("text") or "")).strip()
+    p_start = chunk.get("page_start")
+    p_end = chunk.get("page_end")
+    return SourceChunkItem(
+        chunk_id=str(chunk.get("id") or chunk.get("chunk_id") or ""),
+        source=str(chunk.get("source") or "Giáo trình"),
+        course_id=str(chunk.get("course_id") or course_id),
+        index=int(chunk.get("index", 0) or 0),
+        text=body,
+        section_title=str(chunk.get("section_title") or "").strip(),
+        page_start=int(p_start) if p_start is not None else None,
+        page_end=int(p_end) if p_end is not None else None,
+        citation=_format_chunk_citation(chunk),
+        matched_terms=[str(t) for t in (chunk.get("matched_terms") or []) if str(t).strip()],
+    )
 
 
 def _sample_course_chunks_evenly(
@@ -251,6 +270,7 @@ def _build_mock_generated_questions(
                 ai_generated_answer=True,
                 ai_generated_rubric=include_rubric,
                 source_citations=[citation],
+                source_chunks=[_build_source_chunk_item(chunk, course_id)],
             )
         )
     return items
@@ -468,13 +488,16 @@ def generate_questions_from_rag(
             q_diff = effective_difficulty
 
         citations: list[str] = []
+        source_chunks: list[SourceChunkItem] = []
         for c_idx in raw_q.get("chunk_indices") or []:
             try:
                 pos = int(c_idx)
                 if 1 <= pos <= len(chunks):
-                    cit_str = _format_chunk_citation(chunks[pos - 1])
+                    target_chunk = chunks[pos - 1]
+                    cit_str = _format_chunk_citation(target_chunk)
                     if cit_str not in citations:
                         citations.append(cit_str)
+                        source_chunks.append(_build_source_chunk_item(target_chunk, normalized_course))
             except (TypeError, ValueError):
                 continue
         if not citations:
@@ -526,6 +549,7 @@ def generate_questions_from_rag(
                 ai_generated_answer=True,
                 ai_generated_rubric=include_rubric,
                 source_citations=citations,
+                source_chunks=source_chunks,
             )
         )
         if len(validated_questions) >= num_questions:

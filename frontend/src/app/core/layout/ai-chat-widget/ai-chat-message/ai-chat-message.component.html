@@ -46,7 +46,7 @@
                   class="chat-msg__citation-chip"
                   [class.chat-msg__citation-chip--active]="activeCitationIdx === cIdx"
                   (click)="toggleCitationSnippet(cIdx)"
-                  [title]="cit.source + ' — ' + getCitationBadgeLabel(cit)"
+                  [title]="getCitationFullTooltip(cit)"
                 >
                   <span class="chat-msg__citation-num">[{{ cIdx + 1 }}]</span>
                   <span class="chat-msg__citation-label">{{ getCitationBadgeLabel(cit) }}</span>
@@ -58,7 +58,7 @@
               @if (activeCitationIdx === cIdx) {
                 <div class="chat-msg__citation-detail">
                   <div class="chat-msg__citation-meta">
-                    <strong class="chat-msg__citation-source">{{ cit.source }}</strong>
+                    <strong class="chat-msg__citation-source" [title]="cit.source">{{ cit.source }}</strong>
                     @if (canPreviewCitation(cit)) {
                       <button
                         type="button"
@@ -71,6 +71,9 @@
                       </button>
                     }
                   </div>
+                  @if (cit.sectionTitle) {
+                    <p class="chat-msg__citation-section">{{ cit.sectionTitle }}</p>
+                  }
                   @if (cit.snippet) {
                     <p class="chat-msg__citation-snippet">"{{ cit.snippet }}"</p>
                   }

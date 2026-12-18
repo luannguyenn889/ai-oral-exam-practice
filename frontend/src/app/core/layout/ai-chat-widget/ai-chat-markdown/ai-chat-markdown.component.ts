@@ -167,9 +167,13 @@ interface MarkdownBlock {
         display: flex;
         flex-direction: column;
         gap: 9px;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
         font-size: 0.855rem;
         line-height: 1.62;
         color: inherit;
+        overflow-wrap: anywhere;
         word-break: break-word;
       }
 
@@ -260,7 +264,7 @@ interface MarkdownBlock {
         background: #eff6ff;
         color: #1d4ed8;
         font-family: inherit;
-        font-size: 0.7rem;
+        font-size: 0.75rem;
         font-weight: 700;
         line-height: 1.2;
         vertical-align: 1px;
@@ -309,7 +313,7 @@ interface MarkdownBlock {
 
       .ai-chat-md__code-lang {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.7rem;
+        font-size: 0.75rem;
         font-weight: 600;
         text-transform: lowercase;
         color: #475569;
@@ -325,7 +329,7 @@ interface MarkdownBlock {
         background: #ffffff;
         color: #334155;
         font-family: inherit;
-        font-size: 0.7rem;
+        font-size: 0.75rem;
         font-weight: 500;
         cursor: pointer;
         transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
@@ -434,7 +438,7 @@ export class AiChatMarkdownComponent implements OnChanges {
   private isSectionLeadIn(text: string): boolean {
     const plain = text.replace(/\*\*/g, '').trim();
     if (!plain.endsWith(':')) return false;
-    if (plain.length < 6 || plain.length > 120) return false;
+    if (plain.length < 6 || plain.length > 200) return false;
     // Chỉ là dòng tiêu đề dẫn nhập kết thúc bằng ':' (không có câu dài phía sau)
     return !plain.slice(0, -1).includes(':');
   }
@@ -630,10 +634,26 @@ export class AiChatMarkdownComponent implements OnChanges {
   }
 
   private parseInline(text: string, autoBoldLeadIn: boolean): InlineToken[] {
-    let cleaned = text.replace(
-      /\(\s*((?:\[REF-\d+\](?:\s*[,;]\s*)?)+)\s*\)/gi,
-      (_m, inner: string) => inner.replace(/\s*[,;]\s*/g, ' '),
-    );
+    // Chuẩn hóa đa ref trong ngoặc và biến thể lỗi của LLM (VD: "(REF-1, REF-2)", "[REF 7]", "REF-7]")
+    let cleaned = text
+      .replace(
+        /\(\s*((?:\[?REF[-\s]*\d+\]?(?:\s*[,;]\s*)?)+)\s*\)/gi,
+        (_m, inner: string) => inner.replace(/\s*[,;]\s*/g, ' '),
+      )
+      .replace(/\[?REF[-\s]+(\d+)\]/gi, '[REF-$1]')
+      .replace(/\[REF[-\s]+(\d+)\b(?!\])/gi, '[REF-$1]');
+
+    // Loại bỏ ref vượt ngoài số lượng nguồn thực tế để không rò tag kỹ thuật (VD: [REF-7] khi chỉ có 1 nguồn)
+    cleaned = cleaned
+      .replace(/\s*\[REF-(\d+)\]/gi, (full, numStr: string) => {
+        const refNum = parseInt(numStr, 10);
+        if (this.citations.length > 0 && refNum >= 1 && refNum <= this.citations.length) {
+          return ` [REF-${refNum}]`;
+        }
+        return '';
+      })
+      .replace(/\s+([.,;:!?])/g, '$1')
+      .trim();
 
     if (autoBoldLeadIn && !cleaned.startsWith('**')) {
       const leadMatch = cleaned.match(/^([^:]{2,56}:)(\s+.+)$/);

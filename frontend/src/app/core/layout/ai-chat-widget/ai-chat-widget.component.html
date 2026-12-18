@@ -23,7 +23,13 @@
       <header class="ai-chat__header">
         <div class="ai-chat__brand">
           <span class="ai-chat__mark" aria-hidden="true">
-            <span class="material-symbols-outlined">school</span>
+            <img
+              src="images/ai-chatbot-mascot.png"
+              alt=""
+              class="ai-chat__mascot-img"
+              width="38"
+              height="38"
+            />
           </span>
           <div class="ai-chat__titles">
             <h2 class="ai-chat__title">{{ assistantTitle }}</h2>
@@ -148,7 +154,13 @@
             <div class="ai-chat__empty">
               <div class="ai-chat__empty-intro">
                 <span class="ai-chat__empty-icon" aria-hidden="true">
-                  <span class="material-symbols-outlined">auto_awesome</span>
+                  <img
+                    src="images/ai-chatbot-mascot.png"
+                    alt=""
+                    class="ai-chat__mascot-img"
+                    width="44"
+                    height="44"
+                  />
                 </span>
                 <p class="ai-chat__empty-lead">{{ assistantWelcome }}</p>
               </div>
@@ -291,7 +303,14 @@
       (click)="toggle()"
       aria-expanded="false"
     >
-      <span class="material-symbols-outlined">forum</span>
+      <img
+        src="images/ai-chatbot-mascot.png"
+        alt=""
+        aria-hidden="true"
+        class="ai-chat__toggle-mascot"
+        width="30"
+        height="30"
+      />
       <span class="ai-chat__toggle-label">Hỏi trợ lý AI</span>
     </button>
   }

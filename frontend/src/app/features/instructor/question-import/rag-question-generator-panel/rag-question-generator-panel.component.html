@@ -9,10 +9,21 @@
         <strong>{{ ragStatus.totalChunks }}</strong> đoạn kiến thức
       </span>
     } @else {
-      <span class="rag-status-pill rag-status-pill--empty">
-        <span class="material-symbols-outlined" aria-hidden="true">warning</span>
-        Học phần {{ courseCode }} chưa có giáo trình RAG nào. Vui lòng tải lên &amp; lập chỉ mục tài liệu trước.
-      </span>
+      <div class="rag-empty-banner">
+        <span class="rag-status-pill rag-status-pill--empty">
+          <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+          Học phần {{ courseCode }} chưa có giáo trình RAG nào. Vui lòng tải lên &amp; lập chỉ mục tài liệu trước.
+        </span>
+        @if (courseCode) {
+          <a
+            [routerLink]="['/instructor/courses', courseCode, 'documents']"
+            class="btn btn--secondary btn--sm"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
+            Đi tới Kho giáo trình RAG
+          </a>
+        }
+      </div>
     }
   </div>
 
@@ -21,12 +32,13 @@
       <label class="form-label">
         Chọn tài liệu nguồn (bỏ trống = sử dụng toàn bộ {{ ragStatus.files.length }} tài liệu của học phần):
       </label>
-      <div class="rag-file-chips">
+      <div class="rag-file-chips" role="group" aria-label="Chọn tài liệu nguồn RAG">
         @for (file of ragStatus.files; track file) {
           <button
             type="button"
             class="rag-file-chip"
             [class.rag-file-chip--selected]="selectedRagFiles.has(file)"
+            [attr.aria-pressed]="selectedRagFiles.has(file)"
             (click)="toggleRagSourceFile(file)"
           >
             <span class="material-symbols-outlined" aria-hidden="true">

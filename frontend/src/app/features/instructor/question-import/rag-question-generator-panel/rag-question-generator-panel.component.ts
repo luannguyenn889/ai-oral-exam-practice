@@ -1,6 +1,7 @@
 import { Component, EventEmitter, inject, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
 import { AiRagService } from '../../../../core/services/ai-rag.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { AnswerStyleOption, QuestionExtractResult, RagStatus } from '../../../../shared/models';
@@ -8,7 +9,7 @@ import { AnswerStyleOption, QuestionExtractResult, RagStatus } from '../../../..
 @Component({
   selector: 'app-rag-question-generator-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterModule],
   templateUrl: './rag-question-generator-panel.component.html',
   styleUrl: './rag-question-generator-panel.component.css',
 })

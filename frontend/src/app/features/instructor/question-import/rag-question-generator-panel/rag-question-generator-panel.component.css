@@ -11,7 +11,17 @@
 .rag-generator-status {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+}
+
+.rag-empty-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
 }
 
 .rag-status-pill {
@@ -103,9 +113,9 @@
 }
 
 .rag-file-chip--selected {
-  background: var(--color-primary-subtle);
-  border-color: var(--color-primary);
-  color: var(--color-primary-hover);
+  background: var(--color-instructor-subtle);
+  border-color: var(--color-instructor);
+  color: var(--color-instructor-hover);
   font-weight: 600;
 }
 

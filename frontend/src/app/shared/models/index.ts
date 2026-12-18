@@ -95,6 +95,7 @@ export interface ExtractedQuestion {
   aiGeneratedRubric?: boolean;
   instructorApproved?: boolean;
   sourceCitations?: string[];
+  sourceChunks?: RagChunkResult[];
 }
 
 export interface QuestionExtractResult {

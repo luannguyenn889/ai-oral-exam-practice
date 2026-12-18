@@ -7,27 +7,69 @@
         Ngân hàng câu hỏi
       </a>
       <span class="import-header__separator">/</span>
-      <span class="import-header__current">Nhập hàng loạt bằng Word / Excel</span>
+      <span class="import-header__current">Nhập &amp; Sinh câu hỏi hàng loạt</span>
     </div>
 
     <div class="import-header__title-row">
       <div class="import-header__title-group">
-        <span class="material-symbols-outlined import-header__icon" aria-hidden="true">file_upload</span>
+        <span class="material-symbols-outlined import-header__icon" aria-hidden="true">
+          {{ !extractResult && importMode === 'rag' ? 'auto_awesome' : 'file_upload' }}
+        </span>
         <div>
-          <h1 class="import-header__title">Nhập câu hỏi & Rubric hàng loạt (AI Parser)</h1>
+          <h1 class="import-header__title">
+            {{
+              !extractResult && importMode === 'rag'
+                ? 'Nhập & Sinh câu hỏi hàng loạt từ Giáo trình (RAG)'
+                : 'Nhập câu hỏi & Rubric hàng loạt (AI Parser)'
+            }}
+          </h1>
           <p class="import-header__subtitle">
-            Tải lên file đề thi Word (.docx) hoặc Excel (.xlsx). AI sẽ tự động phân tích câu hỏi, đáp án mẫu, nhánh câu hỏi phụ và tạo Rubric thang điểm 10 chuẩn xác.
+            {{
+              !extractResult && importMode === 'rag'
+                ? 'AI tự động truy xuất tài liệu giáo trình RAG của học phần để khởi tạo câu hỏi vấn đáp, đáp án tham chiếu và Rubric thang 10 cho giảng viên duyệt.'
+                : 'Tải lên file đề thi Word (.docx) hoặc Excel (.xlsx), hoặc chuyển sang tab RAG để AI sinh bộ câu hỏi kèm Rubric thang điểm 10 chuẩn xác.'
+            }}
           </p>
         </div>
       </div>
 
-      <div class="import-header__actions">
-        <button type="button" class="btn btn--secondary" (click)="downloadTemplate()">
-          <span class="material-symbols-outlined" aria-hidden="true">download</span>
-          Tải file mẫu Excel (.xlsx)
-        </button>
-      </div>
+      @if (!extractResult && importMode === 'file') {
+        <div class="import-header__actions">
+          <button type="button" class="btn btn--secondary" (click)="downloadTemplate()">
+            <span class="material-symbols-outlined" aria-hidden="true">download</span>
+            Tải file mẫu Excel (.xlsx)
+          </button>
+        </div>
+      }
     </div>
+
+    <!-- Stepper 2 bước -->
+    <ol class="import-stepper" aria-label="Tiến trình nhập câu hỏi">
+      <li
+        class="import-step"
+        [class.import-step--active]="!extractResult"
+        [class.import-step--done]="!!extractResult"
+      >
+        <span class="import-step__num" aria-hidden="true">
+          @if (extractResult) {
+            <span class="material-symbols-outlined">check</span>
+          } @else {
+            1
+          }
+        </span>
+        <span class="import-step__label">Chọn nguồn câu hỏi (File / RAG)</span>
+      </li>
+      <li class="import-step__connector" aria-hidden="true"></li>
+      <li class="import-step" [class.import-step--active]="!!extractResult">
+        <span class="import-step__num" aria-hidden="true">2</span>
+        <span class="import-step__label">
+          Rà soát, duyệt &amp; Lưu ngân hàng
+          @if (extractResult) {
+            ({{ totalCount }} câu)
+          }
+        </span>
+      </li>
+    </ol>
   </header>
 
   <!-- Bước 1: Chọn môn học & Upload file -->
@@ -140,24 +182,24 @@
           [courseId]="selectedCourseId"
           [courseCode]="selectedCourseCode"
           (generated)="onRagQuestionsGenerated($event)"
-          (generatingChange)="isGeneratingFromRag = $event"
+          (generatingChange)="onRagGeneratingChange($event)"
         ></app-rag-question-generator-panel>
       }
 
       @if (isAnalyzing || isGeneratingFromRag) {
-        <div class="analyzing-overlay">
+        <div class="analyzing-overlay" role="status" aria-live="polite">
           <div class="analyzing-box card">
-            <span class="material-symbols-outlined spin analyzing-spinner" aria-hidden="true">psychology</span>
+            <div class="analyzing-box__head">
+              <span class="ui-spinner ui-spinner--lg analyzing-spinner" aria-hidden="true"></span>
+              <span class="ai-progress-card__timer">{{ formatAiElapsed() }}</span>
+            </div>
             <h3 class="analyzing-title">
               {{ isGeneratingFromRag ? 'AI đang sinh bộ câu hỏi vấn đáp từ giáo trình RAG...' : 'AI đang bóc tách tài liệu đề thi...' }}
             </h3>
-            <p class="analyzing-desc">
-              {{
-                isGeneratingFromRag
-                  ? 'Hệ thống đang truy xuất các đoạn kiến thức trọng tâm từ giáo trình, biên soạn câu hỏi vấn đáp kèm đáp án mẫu và Rubric thang 10.0 để giảng viên duyệt.'
-                  : 'Hệ thống đang nhận diện nội dung câu hỏi, trích xuất đáp án tham chiếu, phân nhánh câu hỏi phụ và kiến tạo Rubric thang điểm 10.0 chuẩn xác. Quá trình mất khoảng vài giây.'
-              }}
-            </p>
+            <p class="analyzing-desc">{{ aiProgressStepText }}</p>
+            <div class="ai-progress-card__track analyzing-track">
+              <div class="ai-progress-card__bar"></div>
+            </div>
           </div>
         </div>
       }
@@ -167,90 +209,170 @@
     <section class="preview-section">
       <!-- Summary Bar -->
       <div class="card summary-bar">
-        <div class="summary-bar__left">
-          <div class="summary-stat">
-            <span class="summary-stat__label">Tệp đã phân tích:</span>
-            <span class="summary-stat__value summary-stat__value--file">
-              <span class="material-symbols-outlined" aria-hidden="true">attachment</span>
-              {{ extractResult.fileName }}
-            </span>
+        <div class="summary-bar__top">
+          <div class="summary-bar__left">
+            <div class="summary-stat">
+              <span class="summary-stat__label">
+                {{ isRagSourceResult ? 'Nguồn giáo trình:' : 'Tệp đã phân tích:' }}
+              </span>
+              <span class="summary-stat__value summary-stat__value--file">
+                <span class="material-symbols-outlined" aria-hidden="true">
+                  {{ isRagSourceResult ? 'menu_book' : 'attachment' }}
+                </span>
+                {{ extractResult.fileName }}
+              </span>
+            </div>
+
+            <div class="summary-stat">
+              <span class="summary-stat__label">Tổng phát hiện:</span>
+              <span class="summary-stat__value">
+                <strong>{{ totalCount }}</strong> câu hỏi
+              </span>
+            </div>
+
+            @if (lastAutoSavedAt) {
+              <span class="autosave-pill" title="Tự động lưu tạm trên trình duyệt khi bạn chỉnh sửa">
+                <span class="material-symbols-outlined" aria-hidden="true">cloud_done</span>
+                Đã lưu tạm lúc {{ lastAutoSavedAt }}
+              </span>
+            }
           </div>
 
-          <div class="summary-stat">
-            <span class="summary-stat__label">Tổng phát hiện:</span>
-            <span class="summary-stat__value">
-              <strong>{{ totalCount }}</strong> câu hỏi
-            </span>
-          </div>
+          <div class="summary-bar__right-tools">
+            <div class="summary-search">
+              <span class="material-symbols-outlined summary-search__icon" aria-hidden="true">search</span>
+              <input
+                type="text"
+                class="summary-search__input"
+                aria-label="Tìm nhanh trong danh sách câu hỏi"
+                placeholder="Tìm mã, chủ đề, nội dung..."
+                [(ngModel)]="previewSearchQuery"
+              />
+              @if (previewSearchQuery) {
+                <button
+                  type="button"
+                  class="summary-search__clear"
+                  (click)="previewSearchQuery = ''"
+                  aria-label="Xóa tìm kiếm"
+                >
+                  <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                </button>
+              }
+            </div>
 
-          @if (lastAutoSavedAt) {
-            <span class="autosave-pill" title="Tự động lưu tạm trên trình duyệt khi bạn chỉnh sửa">
-              <span class="material-symbols-outlined" aria-hidden="true">cloud_done</span>
-              Đã lưu tạm lúc {{ lastAutoSavedAt }}
-            </span>
-          }
+            @if (aiPendingReviewCount > 0) {
+              <button
+                type="button"
+                class="btn btn--sm btn--hitl-approve"
+                (click)="approveAllAiQuestions()"
+                title="Đánh dấu đã rà soát toàn bộ đáp án / rubric do AI khởi tạo"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
+                Duyệt {{ aiPendingReviewCount }} câu AI
+              </button>
+            }
+
+            @if (filteredQuestions.length > 0) {
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm collapse-all-btn"
+                (click)="toggleAllCards()"
+                [title]="areAllCollapsed ? 'Mở rộng tất cả câu hỏi' : 'Thu gọn tất cả câu hỏi'"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">
+                  {{ areAllCollapsed ? 'unfold_more' : 'unfold_less' }}
+                </span>
+                {{ areAllCollapsed ? 'Mở tất cả' : 'Thu gọn tất cả' }}
+              </button>
+            }
+          </div>
         </div>
 
-        <div class="summary-bar__badges">
-          <button
-            type="button"
-            class="filter-pill"
-            [class.filter-pill--active]="filterMode === 'all'"
-            (click)="filterMode = 'all'"
-          >
-            Tất cả ({{ totalCount }})
-          </button>
-          <button
-            type="button"
-            class="filter-pill filter-pill--valid"
-            [class.filter-pill--active]="filterMode === 'valid'"
-            (click)="filterMode = 'valid'"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-            Hợp lệ ({{ validCount }})
-          </button>
-          <button
-            type="button"
-            class="filter-pill filter-pill--error"
-            [class.filter-pill--active]="filterMode === 'issues'"
-            (click)="filterMode = 'issues'"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">warning</span>
-            Cần sửa ({{ errorCount + warningCount }})
-          </button>
-
-          @if (aiPendingReviewCount > 0) {
+        <div class="summary-bar__bottom">
+          <div class="summary-bar__badges" role="group" aria-label="Lọc câu hỏi theo trạng thái">
             <button
               type="button"
-              class="btn btn--sm btn--hitl-approve"
-              (click)="approveAllAiQuestions()"
-              title="Đánh dấu đã rà soát toàn bộ đáp án / rubric do AI khởi tạo"
+              class="filter-pill"
+              [class.filter-pill--active]="filterMode === 'all'"
+              [attr.aria-pressed]="filterMode === 'all'"
+              (click)="filterMode = 'all'"
             >
-              <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
-              Duyệt {{ aiPendingReviewCount }} câu AI gợi ý
+              Tất cả ({{ totalCount }})
             </button>
-          }
-
-          @if (filteredQuestions.length > 0) {
             <button
               type="button"
-              class="btn btn--ghost btn--sm collapse-all-btn"
-              (click)="toggleAllCards()"
-              [title]="areAllCollapsed ? 'Mở rộng tất cả câu hỏi' : 'Thu gọn tất cả câu hỏi'"
+              class="filter-pill filter-pill--valid"
+              [class.filter-pill--active]="filterMode === 'valid'"
+              [attr.aria-pressed]="filterMode === 'valid'"
+              (click)="filterMode = 'valid'"
             >
-              <span class="material-symbols-outlined" aria-hidden="true">
-                {{ areAllCollapsed ? 'unfold_more' : 'unfold_less' }}
-              </span>
-              {{ areAllCollapsed ? 'Mở tất cả' : 'Thu gọn tất cả' }}
+              <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+              Hợp lệ ({{ validCount }})
             </button>
+            <button
+              type="button"
+              class="filter-pill filter-pill--error"
+              [class.filter-pill--active]="filterMode === 'issues'"
+              [attr.aria-pressed]="filterMode === 'issues'"
+              (click)="filterMode = 'issues'"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+              Cần sửa ({{ errorCount + warningCount }})
+            </button>
+            @if (aiPendingReviewCount > 0) {
+              <button
+                type="button"
+                class="filter-pill filter-pill--ai"
+                [class.filter-pill--active]="filterMode === 'pending_ai'"
+                [attr.aria-pressed]="filterMode === 'pending_ai'"
+                (click)="filterMode = 'pending_ai'"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+                Chờ duyệt AI ({{ aiPendingReviewCount }})
+              </button>
+            }
+          </div>
+
+          <!-- Dải nhảy nhanh tới từng câu hỏi -->
+          @if (questions.length > 1) {
+            <nav class="quick-jump-bar" aria-label="Nhảy nhanh tới câu hỏi">
+              <span class="quick-jump-bar__label">Nhảy nhanh:</span>
+              @for (q of questions; track q.tempId) {
+                <button
+                  type="button"
+                  class="quick-jump-pill"
+                  [class.quick-jump-pill--error]="q.status === 'error'"
+                  [class.quick-jump-pill--warning]="q.status === 'warning'"
+                  [class.quick-jump-pill--valid]="q.status === 'valid'"
+                  (click)="scrollToQuestion(q.tempId)"
+                  [title]="q.code + ': ' + (q.title || 'Chưa có tiêu đề')"
+                >
+                  <span class="quick-jump-pill__dot" aria-hidden="true"></span>
+                  <span>{{ q.code }}</span>
+                </button>
+              }
+            </nav>
           }
         </div>
       </div>
+
+      <!-- Empty Filter State -->
+      @if (filteredQuestions.length === 0) {
+        <div class="card filter-empty-state" role="status" aria-live="polite">
+          <span class="material-symbols-outlined filter-empty-state__icon" aria-hidden="true">filter_list_off</span>
+          <h3>Không có câu hỏi nào khớp với bộ lọc hiện tại</h3>
+          <p>Thử chuyển về chế độ hiển thị tất cả để xem lại toàn bộ {{ totalCount }} câu hỏi.</p>
+          <button type="button" class="btn btn--secondary btn--sm" (click)="resetPreviewFilters()">
+            Xem tất cả câu hỏi
+          </button>
+        </div>
+      }
 
       <!-- Danh sách câu hỏi Preview có Inline Edit -->
       <div class="questions-preview-list">
         @for (q of filteredQuestions; track q.tempId) {
           <div
+            [id]="'q-card-' + q.tempId"
             class="card preview-card"
             [class.preview-card--error]="q.status === 'error'"
             [class.preview-card--warning]="q.status === 'warning'"
@@ -262,6 +384,7 @@
                 <input
                   type="text"
                   class="form-input code-input"
+                  aria-label="Mã câu hỏi"
                   [(ngModel)]="q.code"
                   (input)="validateAllQuestions()"
                   placeholder="Mã câu"
@@ -271,6 +394,7 @@
                 <input
                   type="text"
                   class="form-input topic-input"
+                  aria-label="Chương hoặc chủ đề câu hỏi"
                   [(ngModel)]="q.topic"
                   placeholder="Chương / Chủ đề..."
                 />
@@ -284,6 +408,7 @@
                     type="button"
                     class="hitl-pill"
                     [class.hitl-pill--approved]="q.instructorApproved"
+                    [attr.aria-pressed]="!!q.instructorApproved"
                     (click)="toggleQuestionApproval(q)"
                     [title]="
                       q.instructorApproved
@@ -385,8 +510,9 @@
               <!-- Tầng 2 Header: Thuộc tính Câu cha / Độ khó / Thời gian dạng lưới rộng rãi -->
               <div class="preview-card__meta-grid">
                 <div class="meta-field">
-                  <label class="meta-field__label">Câu hỏi cha</label>
+                  <label [for]="'q-parent-' + q.tempId" class="meta-field__label">Câu hỏi cha</label>
                   <input
+                    [id]="'q-parent-' + q.tempId"
                     type="text"
                     class="form-input"
                     [(ngModel)]="q.parentCode"
@@ -397,8 +523,9 @@
                 </div>
 
                 <div class="meta-field">
-                  <label class="meta-field__label">Độ khó</label>
+                  <label [for]="'q-diff-' + q.tempId" class="meta-field__label">Độ khó</label>
                   <select
+                    [id]="'q-diff-' + q.tempId"
                     class="form-select"
                     [(ngModel)]="q.difficulty"
                     (change)="validateAllQuestions()"
@@ -410,9 +537,10 @@
                 </div>
 
                 <div class="meta-field">
-                  <label class="meta-field__label">Thời gian trả lời</label>
+                  <label [for]="'q-time-' + q.tempId" class="meta-field__label">Thời gian trả lời</label>
                   <div class="time-limit-box">
                     <input
+                      [id]="'q-time-' + q.tempId"
                       type="number"
                       step="30"
                       min="60"
@@ -428,8 +556,9 @@
               <!-- Body: Tiêu đề, Nội dung phát vấn, Đáp án tham chiếu -->
               <div class="preview-card__body">
                 <div class="form-group">
-                  <label class="form-label">Tiêu đề tóm tắt:</label>
+                  <label [for]="'q-title-' + q.tempId" class="form-label">Tiêu đề tóm tắt:</label>
                   <input
+                    [id]="'q-title-' + q.tempId"
                     type="text"
                     class="form-input"
                     [(ngModel)]="q.title"
@@ -439,10 +568,11 @@
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label">
+                  <label [for]="'q-content-' + q.tempId" class="form-label">
                     Nội dung phát vấn cho thí sinh <span class="required">*</span>:
                   </label>
                   <textarea
+                    [id]="'q-content-' + q.tempId"
                     rows="2"
                     class="form-textarea"
                     [(ngModel)]="q.content"
@@ -452,10 +582,11 @@
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label">
+                  <label [for]="'q-answer-' + q.tempId" class="form-label">
                     Đáp án mẫu / Tham chiếu (Nguồn chấm chính) <span class="required">*</span>:
                   </label>
                   <textarea
+                    [id]="'q-answer-' + q.tempId"
                     rows="5"
                     class="form-textarea answer-textarea"
                     [(ngModel)]="q.sampleAnswer"
@@ -468,8 +599,16 @@
                   <div class="rag-source-citations">
                     <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
                     <span>Nguồn giáo trình:</span>
-                    @for (cit of q.sourceCitations; track cit) {
-                      <span class="rag-citation-pill">{{ cit }}</span>
+                    @for (cit of q.sourceCitations; track cit; let cIdx = $index) {
+                      <button
+                        type="button"
+                        class="rag-citation-pill"
+                        (click)="openCitationPreview(q, cit, cIdx)"
+                        title="Bấm để xem trước đoạn giáo trình RAG"
+                      >
+                        <span class="material-symbols-outlined rag-citation-pill__icon" aria-hidden="true">find_in_page</span>
+                        <span>{{ cit }}</span>
+                      </button>
                     }
                   </div>
                 }
@@ -522,10 +661,11 @@
                             <th scope="col" class="rubric-table__col-name">Tên tiêu chí</th>
                             <th scope="col" class="rubric-table__col-score">Điểm tối đa</th>
                             <th scope="col">Hướng dẫn chấm chi tiết cho AI</th>
+                            <th scope="col" class="rubric-table__col-action">Xóa</th>
                           </tr>
                         </thead>
                         <tbody>
-                          @for (c of q.criteria; track c.name; let cIdx = $index) {
+                          @for (c of q.criteria; track $index; let cIdx = $index) {
                             <tr>
                               <td>
                                 <input
@@ -560,10 +700,32 @@
                                   placeholder="Mô tả các ý cần đạt, từ khóa bắt buộc hoặc lưu ý chấm điểm cho AI..."
                                 ></textarea>
                               </td>
+                              <td class="rubric-table__action-cell">
+                                <button
+                                  type="button"
+                                  class="delete-btn"
+                                  [disabled]="q.criteria.length <= 1"
+                                  [attr.aria-label]="'Xóa tiêu chí ' + (cIdx + 1) + ' của câu ' + q.code"
+                                  title="Xóa tiêu chí"
+                                  (click)="removeCriterionFromQuestion(q, cIdx)"
+                                >
+                                  <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+                                </button>
+                              </td>
                             </tr>
                           }
                         </tbody>
                       </table>
+                    </div>
+                    <div class="rubric-add-row">
+                      <button
+                        type="button"
+                        class="btn btn--ghost btn--sm"
+                        (click)="addCriterionToQuestion(q)"
+                      >
+                        <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                        Thêm tiêu chí Rubric
+                      </button>
                     </div>
                   </div>
                 }
@@ -583,7 +745,7 @@
           </button>
           <button type="button" class="btn btn--ghost" (click)="resetAll()">
             <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
-            Chọn file khác
+            {{ isRagSourceResult ? 'Tạo / Chọn nguồn khác' : 'Chọn file khác' }}
           </button>
         </div>
 
@@ -613,5 +775,11 @@
       </footer>
     </section>
   }
+
+  <app-rag-chunk-preview-modal
+    [courseCode]="selectedCourseCode"
+    [chunk]="inspectingChunk"
+    (closed)="closeChunkPreview()"
+  />
 </div>
 

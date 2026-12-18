@@ -9,8 +9,10 @@ import {
   SttProviderOptionId,
   SttRuntimeInfo,
 } from '../../../core/services/ai-rag.service';
+import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../core/services/toast.service';
-import { AiHealthStatus, RagStatus } from '../../../shared/models';
+import { PracticeApi } from '../../../data-access/api/practice.api';
+import { AiHealthStatus, Course, RagStatus } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 
 const FALLBACK_STT_PROVIDERS: SttProviderOption[] = [
@@ -177,13 +179,21 @@ const FALLBACK_STT_PROVIDERS: SttProviderOption[] = [
   styleUrl: './admin-dashboard.component.css',
 })
 export class AdminDashboardComponent implements OnInit {
-  private aiRagService = inject(AiRagService);
-  private toastService = inject(ToastService);
+  private readonly aiRagService = inject(AiRagService);
+  private readonly practiceApi = inject(PracticeApi);
+  private readonly toastService = inject(ToastService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
 
   loading = true;
   health: AiHealthStatus | null = null;
   ragStatus: RagStatus | null = null;
   offlineError: string | null = null;
+  lastCheckedAt = '';
+
+  courses: Course[] = [];
+  selectedRagCourseCode = 'IT2030';
+  loadingRagCourse = false;
+  copiedInstallCmd = false;
 
   availableLlmModels: AiLlmModelOption[] = [
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Thế hệ mới · Nhanh, chất lượng cao)' },
@@ -215,7 +225,8 @@ export class AdminDashboardComponent implements OnInit {
   savingSttConfig = false;
 
   ngOnInit(): void {
-    this.checkSystemStatus();
+    this.loadCoursesForRag();
+    void this.checkSystemStatus(true);
   }
 
   get effectiveSelectedLlmModel(): string {
@@ -247,6 +258,70 @@ export class AdminDashboardComponent implements OnInit {
       this.selectedSttProvider !== this.activeSttProvider ||
       this.effectiveSelectedSttModel !== this.activeSttModel
     );
+  }
+
+  get isLlmConfigDirty(): boolean {
+    return !!this.health && this.effectiveSelectedLlmModel !== this.health.defaultLlmModel;
+  }
+
+  get hasAnyUnsavedChanges(): boolean {
+    return this.isSttConfigDirty || this.isLlmConfigDirty;
+  }
+
+  get configuredKeysCount(): number {
+    if (!this.health) return 0;
+    return (this.health.groqKeyConfigured ? 1 : 0) + (this.health.geminiKeyConfigured ? 1 : 0);
+  }
+
+  private loadCoursesForRag(): void {
+    this.practiceApi.getCourses(false).subscribe({
+      next: (list) => {
+        this.courses = list || [];
+        if (
+          this.courses.length > 0 &&
+          !this.courses.some((c) => c.code.toUpperCase() === this.selectedRagCourseCode.toUpperCase())
+        ) {
+          this.selectedRagCourseCode = this.courses[0].code;
+          if (!this.loading && this.health) {
+            this.loadSelectedRagStatus();
+          }
+        }
+      },
+      error: () => {
+        this.courses = [];
+      },
+    });
+  }
+
+  onRagCourseChanged(): void {
+    this.loadSelectedRagStatus();
+  }
+
+  private loadSelectedRagStatus(finishInitialLoad = false): void {
+    this.loadingRagCourse = true;
+    this.aiRagService.getRagStatus(this.selectedRagCourseCode || 'IT2030').subscribe({
+      next: (r) => {
+        this.ragStatus = r;
+        this.loadingRagCourse = false;
+        if (finishInitialLoad) {
+          this.loading = false;
+        }
+      },
+      error: () => {
+        this.loadingRagCourse = false;
+        if (finishInitialLoad) {
+          this.loading = false;
+        }
+      },
+    });
+  }
+
+  private formatNow(): string {
+    return new Date().toLocaleTimeString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
   }
 
   private syncSelectedLlmModel(modelName: string): void {
@@ -303,12 +378,45 @@ export class AdminDashboardComponent implements OnInit {
     }
   }
 
-  checkSystemStatus(): void {
+  resetSttConfig(): void {
+    this.syncSelectedSttConfig(this.activeSttProvider, this.activeSttModel);
+  }
+
+  resetLlmConfig(): void {
+    if (this.health) {
+      this.syncSelectedLlmModel(this.health.defaultLlmModel);
+    }
+  }
+
+  copyInstallCommand(): void {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    void navigator.clipboard.writeText('pip install faster-whisper');
+    this.copiedInstallCmd = true;
+    this.toastService.info('Đã sao chép lệnh cài đặt: pip install faster-whisper');
+    setTimeout(() => {
+      this.copiedInstallCmd = false;
+    }, 1800);
+  }
+
+  async checkSystemStatus(skipDirtyConfirm = false): Promise<void> {
+    if (!skipDirtyConfirm && this.hasAnyUnsavedChanges) {
+      const confirmed = await this.confirmDialog.confirm({
+        title: 'Làm mới trạng thái hệ thống',
+        message: 'Bạn có thay đổi cấu hình STT/LLM chưa áp dụng. Làm mới sẽ đặt lại các lựa chọn chưa lưu.',
+        confirmLabel: 'Làm mới ngay',
+        cancelLabel: 'Ở lại chỉnh sửa',
+        tone: 'warning',
+        icon: 'refresh',
+      });
+      if (!confirmed) return;
+    }
+
     this.loading = true;
     this.offlineError = null;
     this.aiRagService.getHealth().subscribe({
       next: (h) => {
         this.health = h;
+        this.lastCheckedAt = this.formatNow();
         this.syncSelectedLlmModel(h.defaultLlmModel);
         this.syncSelectedSttConfig(
           (h.defaultSttProvider || 'groq') as SttProviderOptionId,
@@ -327,18 +435,11 @@ export class AdminDashboardComponent implements OnInit {
             this.syncSelectedSttConfig(cfg.defaultSttProvider, cfg.defaultSttModel);
           },
         });
-        this.aiRagService.getRagStatus('IT2030').subscribe({
-          next: (r) => {
-            this.ragStatus = r;
-            this.loading = false;
-          },
-          error: () => {
-            this.loading = false;
-          },
-        });
+        this.loadSelectedRagStatus(true);
       },
       error: () => {
         this.health = null;
+        this.lastCheckedAt = this.formatNow();
         this.offlineError =
           'Dịch vụ AI (FastAPI Port 8000) hiện đang Offline. Hãy chạy start-ai-service.bat để bật dịch vụ.';
         this.loading = false;
@@ -346,12 +447,36 @@ export class AdminDashboardComponent implements OnInit {
     });
   }
 
-  saveSttConfig(): void {
+  async saveSttConfig(): Promise<void> {
     const targetProvider = this.selectedSttProvider;
     const targetModel = this.effectiveSelectedSttModel;
     if (!targetProvider || !targetModel || this.savingSttConfig) {
       return;
     }
+
+    if (targetProvider === 'faster-whisper' && !this.sttRuntime.fasterWhisperInstalled) {
+      const confirmed = await this.confirmDialog.confirm({
+        title: 'Faster-Whisper chưa được cài đặt',
+        message: 'Thư viện faster-whisper hiện chưa có trên máy chủ AI Service. Nếu áp dụng ngay, tính năng chuyển giọng nói thành văn bản có thể bị lỗi cho tới khi cài đặt xong.',
+        detail: 'Bạn vẫn muốn lưu cấu hình này vào .env?',
+        confirmLabel: 'Vẫn áp dụng',
+        cancelLabel: 'Hủy bỏ',
+        tone: 'warning',
+        icon: 'warning',
+      });
+      if (!confirmed) return;
+    } else if (targetProvider === 'mock') {
+      const confirmed = await this.confirmDialog.confirm({
+        title: 'Chuyển STT sang chế độ giả lập (Mock)',
+        message: 'Mọi bài ghi âm của sinh viên sẽ trả về transcript mẫu thay vì nhận dạng giọng nói thật.',
+        confirmLabel: 'Chuyển sang Mock',
+        cancelLabel: 'Hủy bỏ',
+        tone: 'warning',
+        icon: 'science',
+      });
+      if (!confirmed) return;
+    }
+
     this.savingSttConfig = true;
     this.aiRagService
       .updateAiConfig({
@@ -386,11 +511,24 @@ export class AdminDashboardComponent implements OnInit {
       });
   }
 
-  saveLlmModelConfig(): void {
+  async saveLlmModelConfig(): Promise<void> {
     const targetModel = this.effectiveSelectedLlmModel;
     if (!targetModel || this.savingLlmConfig) {
       return;
     }
+
+    if (targetModel.toLowerCase() === 'mock') {
+      const confirmed = await this.confirmDialog.confirm({
+        title: 'Chuyển LLM sang chế độ giả lập (Mock)',
+        message: 'Hệ thống sẽ không gọi mô hình AI thật khi chấm điểm vấn đáp, hiệu đính transcript và trợ lý chat.',
+        confirmLabel: 'Chuyển sang Mock',
+        cancelLabel: 'Hủy bỏ',
+        tone: 'warning',
+        icon: 'science',
+      });
+      if (!confirmed) return;
+    }
+
     this.savingLlmConfig = true;
     this.aiRagService.updateAiConfig(targetModel).subscribe({
       next: (res) => {
@@ -413,4 +551,3 @@ export class AdminDashboardComponent implements OnInit {
     });
   }
 }
-
