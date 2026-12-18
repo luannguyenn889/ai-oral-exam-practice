@@ -343,6 +343,18 @@ export interface RawQuestionGenerateResponse {
     ai_generated_answer?: boolean;
     ai_generated_rubric?: boolean;
     source_citations?: string[];
+    source_chunks?: {
+      chunk_id?: string;
+      source: string;
+      course_id?: string;
+      index?: number;
+      text?: string;
+      section_title?: string;
+      page_start?: number | null;
+      page_end?: number | null;
+      citation?: string;
+      matched_terms?: string[];
+    }[];
   }[];
 }
 

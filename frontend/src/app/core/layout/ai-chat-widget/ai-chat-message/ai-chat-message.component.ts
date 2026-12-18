@@ -66,15 +66,38 @@ export class AiChatMessageComponent {
 
   getCitationBadgeLabel(cit: RagChatCitation): string {
     const shortSource = cit.source.replace(/\.(pdf|docx|pptx|txt)$/i, '');
-    const parts = [cit.sectionTitle || shortSource];
+    let sectionLabel = shortSource;
+    if (cit.sectionTitle && cit.sectionTitle.trim()) {
+      const segments = cit.sectionTitle
+        .split('>')
+        .map((seg) => seg.trim())
+        .filter(Boolean);
+      sectionLabel = segments.length > 0 ? segments[segments.length - 1] : cit.sectionTitle.trim();
+    }
+    const parts = [sectionLabel];
     if (cit.pageStart !== null && cit.pageStart !== undefined) {
       const pageLabel =
         cit.pageEnd && cit.pageEnd !== cit.pageStart
-          ? `Trang ${cit.pageStart}-${cit.pageEnd}`
-          : `Trang ${cit.pageStart}`;
+          ? `Tr. ${cit.pageStart}–${cit.pageEnd}`
+          : `Tr. ${cit.pageStart}`;
       parts.push(pageLabel);
     }
-    return parts.join(' - ');
+    return parts.join(' · ');
+  }
+
+  getCitationFullTooltip(cit: RagChatCitation): string {
+    const parts = [cit.source];
+    if (cit.sectionTitle?.trim()) {
+      parts.push(cit.sectionTitle.trim());
+    }
+    if (cit.pageStart !== null && cit.pageStart !== undefined) {
+      parts.push(
+        cit.pageEnd && cit.pageEnd !== cit.pageStart
+          ? `Trang ${cit.pageStart}–${cit.pageEnd}`
+          : `Trang ${cit.pageStart}`,
+      );
+    }
+    return parts.join(' · ');
   }
 
   getPreviewButtonLabel(cit: RagChatCitation): string {

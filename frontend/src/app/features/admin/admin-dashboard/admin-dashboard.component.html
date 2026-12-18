@@ -1,41 +1,67 @@
 <div class="admin-page">
   <header class="admin-header">
-    <div>
+    <div class="admin-header__content">
       <span class="admin-badge">
-        <span class="material-symbols-outlined">admin_panel_settings</span>
-        Quản trị Hệ thống & Giám sát AI
+        <span class="material-symbols-outlined" aria-hidden="true">admin_panel_settings</span>
+        Quản trị Hệ thống &amp; Giám sát AI
       </span>
-      <h1 class="admin-title">Tổng quan Hệ thống & Trạng thái AI Service</h1>
+      <h1 class="admin-title">Tổng quan Hệ thống &amp; Trạng thái AI Service</h1>
       <p class="admin-sub">
-        Theo dõi trạng thái hoạt động của Microservice AI (STT, Contextual Spell Correction, Hybrid
-        RAG ChromaDB + BM25) và cấu hình bảo mật từ <code>.env</code>.
+        Theo dõi sức khỏe Microservice AI (STT, hiệu đính ngữ cảnh, Hybrid RAG) và quản lý cấu hình mô hình tập trung qua <code>ai-service/.env</code>.
       </p>
     </div>
 
-    <button type="button" class="btn btn--primary" (click)="checkSystemStatus()">
-      <span class="material-symbols-outlined">refresh</span>
-      Kiểm tra lại trạng thái
-    </button>
+    <div class="admin-header__actions">
+      @if (lastCheckedAt) {
+        <span class="admin-checked-at" aria-live="polite">
+          <span class="material-symbols-outlined" aria-hidden="true">schedule</span>
+          Cập nhật lúc {{ lastCheckedAt }}
+        </span>
+      }
+      <button
+        type="button"
+        class="btn btn--primary admin-refresh-btn"
+        [disabled]="loading"
+        (click)="checkSystemStatus()"
+      >
+        <span class="material-symbols-outlined" [class.spin]="loading" aria-hidden="true">refresh</span>
+        {{ loading ? 'Đang kiểm tra...' : 'Kiểm tra lại trạng thái' }}
+      </button>
+    </div>
   </header>
 
   @if (loading) {
-    <div class="admin-grid">
+    <div class="admin-kpi-grid" aria-busy="true" aria-label="Đang tải trạng thái hệ thống">
       <app-skeleton variant="card"></app-skeleton>
+      <app-skeleton variant="card"></app-skeleton>
+      <app-skeleton variant="card"></app-skeleton>
+      <app-skeleton variant="card"></app-skeleton>
+    </div>
+    <div class="admin-workspace">
       <app-skeleton variant="card"></app-skeleton>
       <app-skeleton variant="card"></app-skeleton>
     </div>
   } @else if (offlineError) {
-    <section class="card status-banner status-banner--offline">
-      <span class="material-symbols-outlined">cloud_off</span>
-      <div>
+    <section class="card status-banner status-banner--offline" role="alert">
+      <span class="material-symbols-outlined status-banner__icon" aria-hidden="true">cloud_off</span>
+      <div class="status-banner__body">
         <h2>AI Service đang ngoại tuyến (Offline)</h2>
         <p>{{ offlineError }}</p>
       </div>
+      <button
+        type="button"
+        class="btn btn--secondary btn--sm status-banner__action"
+        (click)="checkSystemStatus(true)"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+        Thử kết nối lại
+      </button>
     </section>
   } @else if (health) {
-    <section class="card status-banner status-banner--online">
-      <span class="material-symbols-outlined">verified_user</span>
-      <div>
+    <!-- Banner trạng thái tổng thể -->
+    <section class="card status-banner status-banner--online" role="status" aria-live="polite">
+      <span class="material-symbols-outlined status-banner__icon" aria-hidden="true">verified_user</span>
+      <div class="status-banner__body">
         <h2>AI Service ({{ health.service }} v{{ health.version }}) đang hoạt động ổn định</h2>
         <p>
           Cấu hình bảo mật API Key và tham số Hybrid RAG được quản lý tập trung qua file
@@ -44,51 +70,123 @@
       </div>
     </section>
 
-    <div class="admin-grid">
-      <div class="card admin-stat-card">
-        <h3>Cấu hình Nhận dạng Giọng nói (STT)</h3>
-        <div class="admin-kv">
-          <span>Provider đang dùng:</span>
-          <strong>{{ activeSttProvider | uppercase }} ({{ activeSttModel }})</strong>
+    <!-- Tầng 1: Thanh KPI tổng quan 4 cột đều nhau -->
+    <section class="admin-kpi-grid" aria-label="Chỉ số trạng thái dịch vụ AI">
+      <div class="kpi-tile">
+        <span class="kpi-tile__icon kpi-tile__icon--admin" aria-hidden="true">
+          <span class="material-symbols-outlined">mic</span>
+        </span>
+        <div class="kpi-tile__body">
+          <span class="kpi-tile__label">STT đang hoạt động</span>
+          <strong class="kpi-tile__value">{{ activeSttProvider | uppercase }}</strong>
+          <span class="kpi-tile__meta" [title]="activeSttModel">{{ activeSttModel }}</span>
         </div>
-        <div class="admin-kv">
-          <span>Phần cứng xử lý cục bộ:</span>
-          <strong>
-            {{ sttRuntime.device === 'cuda' ? 'GPU CUDA' : 'CPU' }}
-            ({{ sttRuntime.recommendedComputeType }})
+      </div>
+
+      <div class="kpi-tile">
+        <span class="kpi-tile__icon kpi-tile__icon--primary" aria-hidden="true">
+          <span class="material-symbols-outlined">psychology</span>
+        </span>
+        <div class="kpi-tile__body">
+          <span class="kpi-tile__label">LLM chấm điểm &amp; hiệu đính</span>
+          <strong class="kpi-tile__value" [title]="health.defaultLlmModel">{{ health.defaultLlmModel }}</strong>
+          <span class="kpi-tile__meta">API Keys: {{ configuredKeysCount }}/2 đã cấu hình</span>
+        </div>
+      </div>
+
+      <div class="kpi-tile">
+        <span class="kpi-tile__icon kpi-tile__icon--info" aria-hidden="true">
+          <span class="material-symbols-outlined">memory</span>
+        </span>
+        <div class="kpi-tile__body">
+          <span class="kpi-tile__label">Phần cứng cục bộ</span>
+          <strong class="kpi-tile__value">
+            {{ sttRuntime.device === 'cuda' ? 'GPU CUDA' : 'CPU' }} ({{ sttRuntime.recommendedComputeType }})
           </strong>
-        </div>
-        <div class="admin-kv">
-          <span>Trạng thái GROQ_API_KEY:</span>
-          <span [class.key-ok]="health.groqKeyConfigured" [class.key-missing]="!health.groqKeyConfigured">
-            {{ health.groqKeyConfigured ? 'Đã cấu hình (.env)' : 'Chưa cấu hình' }}
+          <span class="kpi-tile__meta">
+            Faster-Whisper: {{ sttRuntime.fasterWhisperInstalled ? 'Sẵn sàng' : 'Chưa cài' }}
           </span>
         </div>
-        <div class="admin-kv">
-          <span>Thư viện Faster-Whisper:</span>
-          <span
-            [class.key-ok]="sttRuntime.fasterWhisperInstalled"
-            [class.key-missing]="!sttRuntime.fasterWhisperInstalled"
-          >
-            {{ sttRuntime.fasterWhisperInstalled ? 'Đã cài đặt (Sẵn sàng cục bộ)' : 'Chưa cài đặt' }}
-          </span>
+      </div>
+
+      <div class="kpi-tile">
+        <span class="kpi-tile__icon kpi-tile__icon--success" aria-hidden="true">
+          <span class="material-symbols-outlined">menu_book</span>
+        </span>
+        <div class="kpi-tile__body">
+          <span class="kpi-tile__label">Kho RAG ({{ selectedRagCourseCode }})</span>
+          <strong class="kpi-tile__value">
+            {{ ragStatus?.totalFiles || 0 }} tài liệu · {{ ragStatus?.totalChunks || 0 }} chunks
+          </strong>
+          <span class="kpi-tile__meta" [title]="health.embeddingModel">{{ health.embeddingModel }}</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tầng 2: Không gian cấu hình 2 cột cân đối (không khoảng trống thừa) -->
+    <div class="admin-workspace">
+      <!-- Cột trái: Cấu hình STT -->
+      <section class="card admin-config-card">
+        <div class="admin-card-head">
+          <div class="admin-card-head__title">
+            <span class="material-symbols-outlined admin-card-head__icon" aria-hidden="true">record_voice_over</span>
+            <h3>Cấu hình Nhận dạng Giọng nói (STT)</h3>
+          </div>
+          @if (isSttConfigDirty) {
+            <span class="dirty-pill">Chưa lưu</span>
+          }
+        </div>
+
+        <div class="admin-kv-list">
+          <div class="admin-kv">
+            <span class="admin-kv__label">Provider đang dùng</span>
+            <strong class="admin-kv__val">{{ activeSttProvider | uppercase }} ({{ activeSttModel }})</strong>
+          </div>
+          <div class="admin-kv">
+            <span class="admin-kv__label">Trạng thái GROQ_API_KEY</span>
+            <span
+              class="status-pill"
+              [class.status-pill--ok]="health.groqKeyConfigured"
+              [class.status-pill--danger]="!health.groqKeyConfigured"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                {{ health.groqKeyConfigured ? 'check_circle' : 'error' }}
+              </span>
+              {{ health.groqKeyConfigured ? 'Đã cấu hình (.env)' : 'Chưa cấu hình' }}
+            </span>
+          </div>
+          <div class="admin-kv">
+            <span class="admin-kv__label">Thư viện Faster-Whisper</span>
+            <span
+              class="status-pill"
+              [class.status-pill--ok]="sttRuntime.fasterWhisperInstalled"
+              [class.status-pill--warning]="!sttRuntime.fasterWhisperInstalled"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                {{ sttRuntime.fasterWhisperInstalled ? 'check_circle' : 'info' }}
+              </span>
+              {{ sttRuntime.fasterWhisperInstalled ? 'Sẵn sàng cục bộ' : 'Chưa cài đặt' }}
+            </span>
+          </div>
         </div>
 
         <div class="admin-llm-form">
-          <label class="admin-llm-label" for="admin-stt-provider-select">
-            Chọn bộ nhận dạng giọng nói (STT Provider):
-          </label>
-          <select
-            id="admin-stt-provider-select"
-            class="admin-select"
-            [(ngModel)]="selectedSttProvider"
-            (ngModelChange)="onSttProviderChanged()"
-            [disabled]="savingSttConfig"
-          >
-            @for (provider of availableSttProviders; track provider.id) {
-              <option [value]="provider.id">{{ provider.label }}</option>
-            }
-          </select>
+          <div class="admin-field">
+            <label class="admin-llm-label" for="admin-stt-provider-select">
+              Bộ nhận dạng giọng nói (STT Provider)
+            </label>
+            <select
+              id="admin-stt-provider-select"
+              class="admin-select"
+              [(ngModel)]="selectedSttProvider"
+              (ngModelChange)="onSttProviderChanged()"
+              [disabled]="savingSttConfig"
+            >
+              @for (provider of availableSttProviders; track provider.id) {
+                <option [value]="provider.id">{{ provider.label }}</option>
+              }
+            </select>
+          </div>
 
           @if (selectedSttProviderOption; as opt) {
             <div class="stt-recommend-box" [class.stt-recommend-box--local]="opt.mode === 'local'">
@@ -117,7 +215,7 @@
               <p class="stt-recommend-box__desc">{{ opt.description }}</p>
 
               <div class="stt-recommend-box__rec">
-                <div>
+                <div class="stt-recommend-box__rec-text">
                   <strong>Gợi ý mô hình nên dùng:</strong>
                   <code>{{ opt.recommendedModel }}</code>
                   <p class="stt-recommend-box__reason">{{ opt.recommendationReason }}</p>
@@ -125,7 +223,7 @@
                 @if (effectiveSelectedSttModel !== opt.recommendedModel) {
                   <button
                     type="button"
-                    class="btn btn--ghost btn--sm"
+                    class="btn btn--secondary btn--sm"
                     (click)="applyRecommendedSttModel()"
                     [disabled]="savingSttConfig"
                   >
@@ -135,37 +233,58 @@
               </div>
 
               @if (opt.id === 'faster-whisper' && !sttRuntime.fasterWhisperInstalled) {
-                <p class="stt-install-hint">
-                  Chưa cài thư viện cục bộ. Chạy lệnh trong <code>ai-service</code>:
-                  <code>pip install faster-whisper</code> (hoặc <code>pip install -e .[local-stt]</code>) rồi khởi động lại AI Service.
-                </p>
+                <div class="stt-install-hint">
+                  <div class="stt-install-hint__text">
+                    Chưa cài thư viện cục bộ. Chạy trong thư mục <code>ai-service</code>:
+                    <code>pip install faster-whisper</code> rồi khởi động lại AI Service.
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn--ghost btn--sm stt-copy-btn"
+                    (click)="copyInstallCommand()"
+                    aria-label="Sao chép lệnh cài đặt faster-whisper"
+                  >
+                    <span class="material-symbols-outlined" aria-hidden="true">
+                      {{ copiedInstallCmd ? 'check' : 'content_copy' }}
+                    </span>
+                    {{ copiedInstallCmd ? 'Đã chép' : 'Chép lệnh' }}
+                  </button>
+                </div>
               }
             </div>
           }
 
-          <label class="admin-llm-label" for="admin-stt-model-select">
-            Chọn mô hình STT ({{ selectedSttProvider }}):
-          </label>
-          <select
-            id="admin-stt-model-select"
-            class="admin-select"
-            [(ngModel)]="selectedSttModel"
-            [disabled]="savingSttConfig"
-          >
-            @for (m of currentSttModels; track m.id) {
-              <option [value]="m.id">{{ m.label }}</option>
-            }
-            <option value="__custom__">Khác (nhập tên model thủ công)...</option>
-          </select>
+          <div class="admin-field">
+            <label class="admin-llm-label" for="admin-stt-model-select">
+              Mô hình STT ({{ selectedSttProvider }})
+            </label>
+            <select
+              id="admin-stt-model-select"
+              class="admin-select"
+              [(ngModel)]="selectedSttModel"
+              [disabled]="savingSttConfig"
+            >
+              @for (m of currentSttModels; track m.id) {
+                <option [value]="m.id">{{ m.label }}</option>
+              }
+              <option value="__custom__">Khác (nhập tên model thủ công)...</option>
+            </select>
+          </div>
 
           @if (selectedSttModel === '__custom__') {
-            <input
-              type="text"
-              class="admin-input"
-              [(ngModel)]="customSttModel"
-              placeholder="Ví dụ: small, large-v3-turbo, whisper-large-v3"
-              [disabled]="savingSttConfig"
-            />
+            <div class="admin-field">
+              <label class="admin-llm-label" for="admin-stt-custom-input">
+                Tên mô hình STT tùy chỉnh
+              </label>
+              <input
+                id="admin-stt-custom-input"
+                type="text"
+                class="admin-input"
+                [(ngModel)]="customSttModel"
+                placeholder="Ví dụ: small, large-v3-turbo, whisper-large-v3"
+                [disabled]="savingSttConfig"
+              />
+            </div>
           }
 
           @if (selectedSttModelInfo?.resourceNote) {
@@ -175,91 +294,177 @@
           }
 
           <div class="admin-llm-actions">
+            @if (isSttConfigDirty) {
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                [disabled]="savingSttConfig"
+                (click)="resetSttConfig()"
+              >
+                Đặt lại
+              </button>
+            }
             <button
               type="button"
               class="btn btn--primary btn--sm"
               (click)="saveSttConfig()"
               [disabled]="savingSttConfig || !effectiveSelectedSttModel || !isSttConfigDirty"
             >
-              <span class="material-symbols-outlined">save</span>
+              <span class="material-symbols-outlined" [class.spin]="savingSttConfig" aria-hidden="true">
+                {{ savingSttConfig ? 'progress_activity' : 'save' }}
+              </span>
               {{ savingSttConfig ? 'Đang lưu...' : 'Áp dụng cấu hình STT' }}
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="card admin-stat-card">
-        <h3>Cấu hình Chấm điểm & Hiệu đính (LLM)</h3>
-        <div class="admin-kv">
-          <span>Model mặc định:</span>
-          <strong>{{ health.defaultLlmModel }}</strong>
-        </div>
-        <div class="admin-kv">
-          <span>Trạng thái GEMINI_API_KEY:</span>
-          <span
-            [class.key-ok]="health.geminiKeyConfigured"
-            [class.key-missing]="!health.geminiKeyConfigured"
-          >
-            {{ health.geminiKeyConfigured ? 'Đã cấu hình (.env)' : 'Chưa cấu hình' }}
-          </span>
-        </div>
-
-        <div class="admin-llm-form">
-          <label class="admin-llm-label" for="admin-llm-select">Đổi mô hình LLM hệ thống:</label>
-          <select
-            id="admin-llm-select"
-            class="admin-select"
-            [(ngModel)]="selectedLlmModel"
-            [disabled]="savingLlmConfig"
-          >
-            @for (opt of availableLlmModels; track opt.id) {
-              <option [value]="opt.id">{{ opt.label }}</option>
+      <!-- Cột phải: Xếp dọc LLM + Kho tri thức RAG -->
+      <div class="admin-right-stack">
+        <section class="card admin-config-card">
+          <div class="admin-card-head">
+            <div class="admin-card-head__title">
+              <span class="material-symbols-outlined admin-card-head__icon" aria-hidden="true">psychology</span>
+              <h3>Cấu hình Chấm điểm &amp; Hiệu đính (LLM)</h3>
+            </div>
+            @if (isLlmConfigDirty) {
+              <span class="dirty-pill">Chưa lưu</span>
             }
-            <option value="__custom__">Khác (nhập tên model thủ công)...</option>
-          </select>
+          </div>
 
-          @if (selectedLlmModel === '__custom__') {
-            <input
-              type="text"
-              class="admin-input"
-              [(ngModel)]="customLlmModel"
-              placeholder="Ví dụ: gemini-3.5-flash-lite"
-              [disabled]="savingLlmConfig"
-            />
+          <div class="admin-kv-list">
+            <div class="admin-kv">
+              <span class="admin-kv__label">Model mặc định</span>
+              <strong class="admin-kv__val">{{ health.defaultLlmModel }}</strong>
+            </div>
+            <div class="admin-kv">
+              <span class="admin-kv__label">Trạng thái GEMINI_API_KEY</span>
+              <span
+                class="status-pill"
+                [class.status-pill--ok]="health.geminiKeyConfigured"
+                [class.status-pill--danger]="!health.geminiKeyConfigured"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">
+                  {{ health.geminiKeyConfigured ? 'check_circle' : 'error' }}
+                </span>
+                {{ health.geminiKeyConfigured ? 'Đã cấu hình (.env)' : 'Chưa cấu hình' }}
+              </span>
+            </div>
+          </div>
+
+          <div class="admin-llm-form">
+            <div class="admin-field">
+              <label class="admin-llm-label" for="admin-llm-select">Đổi mô hình LLM hệ thống</label>
+              <select
+                id="admin-llm-select"
+                class="admin-select"
+                [(ngModel)]="selectedLlmModel"
+                [disabled]="savingLlmConfig"
+              >
+                @for (opt of availableLlmModels; track opt.id) {
+                  <option [value]="opt.id">{{ opt.label }}</option>
+                }
+                <option value="__custom__">Khác (nhập tên model thủ công)...</option>
+              </select>
+            </div>
+
+            @if (selectedLlmModel === '__custom__') {
+              <div class="admin-field">
+                <label class="admin-llm-label" for="admin-llm-custom-input">
+                  Tên mô hình LLM tùy chỉnh
+                </label>
+                <input
+                  id="admin-llm-custom-input"
+                  type="text"
+                  class="admin-input"
+                  [(ngModel)]="customLlmModel"
+                  placeholder="Ví dụ: gemini-3.5-flash-lite"
+                  [disabled]="savingLlmConfig"
+                />
+              </div>
+            }
+
+            <div class="admin-llm-actions">
+              @if (isLlmConfigDirty) {
+                <button
+                  type="button"
+                  class="btn btn--ghost btn--sm"
+                  [disabled]="savingLlmConfig"
+                  (click)="resetLlmConfig()"
+                >
+                  Đặt lại
+                </button>
+              }
+              <button
+                type="button"
+                class="btn btn--primary btn--sm"
+                (click)="saveLlmModelConfig()"
+                [disabled]="savingLlmConfig || !effectiveSelectedLlmModel || !isLlmConfigDirty"
+              >
+                <span class="material-symbols-outlined" [class.spin]="savingLlmConfig" aria-hidden="true">
+                  {{ savingLlmConfig ? 'progress_activity' : 'save' }}
+                </span>
+                {{ savingLlmConfig ? 'Đang lưu...' : 'Áp dụng mô hình' }}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card admin-config-card">
+          <div class="admin-card-head">
+            <div class="admin-card-head__title">
+              <span class="material-symbols-outlined admin-card-head__icon" aria-hidden="true">menu_book</span>
+              <h3>Kho tri thức Giáo trình (Hybrid RAG)</h3>
+            </div>
+            @if (ragStatus?.hybridBm25Active) {
+              <span class="status-pill status-pill--ok">
+                <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
+                Hybrid BM25
+              </span>
+            }
+          </div>
+
+          @if (courses.length > 0) {
+            <div class="admin-field admin-rag-picker">
+              <label class="admin-llm-label" for="admin-rag-course-select">Kiểm tra theo học phần</label>
+              <select
+                id="admin-rag-course-select"
+                class="admin-select"
+                [(ngModel)]="selectedRagCourseCode"
+                (ngModelChange)="onRagCourseChanged()"
+                [disabled]="loadingRagCourse"
+              >
+                @for (c of courses; track c.id) {
+                  <option [value]="c.code">{{ c.code }} — {{ c.name }}</option>
+                }
+              </select>
+            </div>
           }
 
-          <div class="admin-llm-actions">
-            <button
-              type="button"
-              class="btn btn--primary btn--sm"
-              (click)="saveLlmModelConfig()"
-              [disabled]="
-                savingLlmConfig ||
-                !effectiveSelectedLlmModel ||
-                effectiveSelectedLlmModel === health.defaultLlmModel
-              "
-            >
-              <span class="material-symbols-outlined">save</span>
-              {{ savingLlmConfig ? 'Đang lưu...' : 'Áp dụng mô hình' }}
-            </button>
+          <div class="admin-kv-list">
+            <div class="admin-kv">
+              <span class="admin-kv__label">Embedding Model</span>
+              <strong class="admin-kv__val">{{ health.embeddingModel }}</strong>
+            </div>
+            <div class="admin-kv">
+              <span class="admin-kv__label">Học phần ({{ selectedRagCourseCode }})</span>
+              <strong class="admin-kv__val">
+                {{
+                  loadingRagCourse
+                    ? 'Đang tải...'
+                    : (ragStatus?.totalFiles || 0) + ' tài liệu · ' + (ragStatus?.totalChunks || 0) + ' chunks'
+                }}
+              </strong>
+            </div>
+            @if (ragStatus?.rerankerModel) {
+              <div class="admin-kv">
+                <span class="admin-kv__label">Cross-Encoder Rerank</span>
+                <strong class="admin-kv__val">{{ ragStatus?.rerankerModel }}</strong>
+              </div>
+            }
           </div>
-        </div>
-      </div>
-
-      <div class="card admin-stat-card">
-        <h3>Kho tri thức Giáo trình (Hybrid RAG)</h3>
-        <div class="admin-kv">
-          <span>Embedding Model:</span>
-          <strong>{{ health.embeddingModel }}</strong>
-        </div>
-        <div class="admin-kv">
-          <span>Học phần mẫu (IT2030):</span>
-          <strong>
-            {{ ragStatus?.totalFiles || 0 }} tài liệu · {{ ragStatus?.totalChunks || 0 }} chunks
-          </strong>
-        </div>
+        </section>
       </div>
     </div>
   }
 </div>
-

@@ -10,6 +10,19 @@ class RubricCriterionItem(BaseModel):
     max_score: float = Field(..., description="Điểm tối đa của tiêu chí")
 
 
+class SourceChunkItem(BaseModel):
+    chunk_id: str = Field(default="", description="ID đoạn văn bản trong kho RAG")
+    source: str = Field(..., description="Tên file tài liệu nguồn")
+    course_id: str = Field(default="", description="Mã học phần")
+    index: int = Field(default=0, description="Vị trí đoạn trong tài liệu")
+    text: str = Field(default="", description="Nội dung đoạn trích giáo trình RAG")
+    section_title: str = Field(default="", description="Tiêu đề chương/mục chứa đoạn trích")
+    page_start: Optional[int] = Field(default=None, description="Trang/slide bắt đầu")
+    page_end: Optional[int] = Field(default=None, description="Trang/slide kết thúc")
+    citation: str = Field(default="", description="Chuỗi trích dẫn hiển thị")
+    matched_terms: List[str] = Field(default_factory=list, description="Từ khóa khớp truy vấn")
+
+
 class ExtractedQuestionItem(BaseModel):
     temp_id: str = Field(..., description="Mã định danh tạm thời ở client")
     code: str = Field(..., description="Mã câu hỏi (VD: Q1, Q1.1)")
@@ -56,6 +69,10 @@ class ExtractedQuestionItem(BaseModel):
     source_citations: List[str] = Field(
         default_factory=list,
         description="Danh sách nguồn giáo trình RAG (tên tài liệu, mục, trang) làm căn cứ sinh câu hỏi",
+    )
+    source_chunks: List[SourceChunkItem] = Field(
+        default_factory=list,
+        description="Chi tiết các đoạn trích giáo trình RAG tương ứng để giảng viên xem trước trực tiếp",
     )
 
 
