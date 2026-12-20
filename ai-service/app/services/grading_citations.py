@@ -10,13 +10,37 @@ Nhiệm vụ:
 from __future__ import annotations
 
 from typing import Any, Optional
+import re
+import unicodedata
 
 from app.schemas.eval_schema import ErrorCitation
+
+
+def _fold_for_quote_match(text: str) -> str:
+    """Chuẩn hóa bỏ dấu tiếng Việt, thường hóa và gọn dấu câu để chịu lỗi OCR nhẹ."""
+    raw = (text or "").replace("đ", "d").replace("Đ", "D")
+    nfd = unicodedata.normalize("NFD", raw)
+    no_marks = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+    alnum = re.sub(r"[^a-zA-Z0-9]+", " ", no_marks.lower())
+    return " ".join(alnum.split())
+
+
+def quote_matches_source(quote: str, source_text: str) -> bool:
+    """Kiểm tra `quote` xuất hiện trong `source_text` (ưu tiên khớp nguyên văn, fallback bỏ dấu OCR)."""
+    q_norm = " ".join((quote or "").split())
+    if not q_norm:
+        return False
+    s_norm = " ".join((source_text or "").split())
+    if q_norm in s_norm:
+        return True
+    q_folded = _fold_for_quote_match(q_norm)
+    if len(q_folded) < 6:
+        return False
+    return q_folded in _fold_for_quote_match(s_norm)
 
 GEMINI_RUBRIC_EVALUATION_SCHEMA = {
     "type": "OBJECT",
     "properties": {
-        "score": {"type": "NUMBER", "description": "Điểm số đánh giá trên thang 10"},
         "summary": {
             "type": "STRING",
             "description": "Nhận xét chung chi tiết về tính logic, độ chính xác kiến thức và cách diễn đạt",
@@ -125,7 +149,6 @@ GEMINI_RUBRIC_EVALUATION_SCHEMA = {
         },
     },
     "required": [
-        "score",
         "summary",
         "criteria",
         "strengths",
@@ -218,7 +241,7 @@ def resolve_error_citations(
             matched_chunk = rag_chunks[ref_idx_val - 1]
             source_text = " ".join(str(matched_chunk.get("text") or "").split())
             evidence_quote = " ".join(evidence_quote.split())
-            if not evidence_quote or evidence_quote not in source_text:
+            if not quote_matches_source(evidence_quote, source_text):
                 ref_idx_val = None
 
         if ref_idx_val is not None:

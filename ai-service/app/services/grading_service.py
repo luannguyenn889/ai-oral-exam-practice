@@ -14,13 +14,8 @@ Nhiệm vụ:
 """
 
 import json
-import os
-import re
 import time
 from typing import Any, Callable, Optional
-
-from google import genai
-from google.genai import types
 
 from app.config import settings
 from app.schemas.eval_schema import (
@@ -31,14 +26,13 @@ from app.schemas.eval_schema import (
     EvaluationResponse,
     RagReference,
 )
-from app.services import rag_service, stt_service
-from app.services.gemini_client import run_with_gemini_client
+from app.services import rag_service
 from app.services.grading_citations import (
-    GEMINI_RUBRIC_EVALUATION_SCHEMA,
     build_ground_truth_secondary_query as _build_ground_truth_secondary_query,
     format_indexed_rag_context as _format_indexed_rag_context,
     resolve_error_citations as _resolve_error_citations,
 )
+from app.services.grading_llm import generate_validated_grading
 from app.services.rag.retriever import chunks_with_neighbor_references
 
 
@@ -278,60 +272,31 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON (không kèm bất k�
     if on_progress is not None:
         on_progress("stage", {"stage": "grading_rubric"})
 
-    is_local = "ollama" in llm_model.lower() or llm_model.startswith("gemma3")
-    if is_local:
-        ollama_model_name = llm_model.split()[0] if " " in llm_model else llm_model
-        result_text = stt_service.call_ollama_api(ollama_model_name, prompt, is_json=True)
-    else:
-        response = run_with_gemini_client(
-            lambda client: client.models.generate_content(
-                model=llm_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=GEMINI_RUBRIC_EVALUATION_SCHEMA,
-                    temperature=0.1,
-                ),
-            ),
-            missing_key_message="Chưa cấu hình GEMINI_API_KEY / GEMINI_API_KEYS trong file .env để chấm điểm.",
-        )
-        result_text = (response.text or "").strip()
-
-    json_match = re.search(r"(\{[\s\S]*\})", result_text)
-    if json_match:
-        result_text = json_match.group(1)
-    result_text = (
-        result_text.replace("“", '"')
-        .replace("”", '"')
-        .replace("’", "'")
-        .replace("‘", "'")
+    llm_output, validation_attempts = generate_validated_grading(
+        llm_model=llm_model,
+        prompt=prompt,
+        rubric_items=rubric_items,
+        rag_chunks=rag_chunks,
     )
-    parsed = json.loads(result_text)
 
     if on_progress is not None:
         on_progress("stage", {"stage": "verifying_citations"})
 
-    # 3. Hậu kiểm (Post-validation): Khóa biên điểm từng tiêu chí và tự cộng lại total_score
-    raw_criteria_map: dict[str, dict[str, Any]] = {}
-    for c_obj in parsed.get("criteria", []):
-        if isinstance(c_obj, dict) and c_obj.get("criterion_id"):
-            raw_criteria_map[str(c_obj["criterion_id"])] = c_obj
+    # 3. Ánh xạ từ LLMGradingOutput đã xác thực sang EvaluationResponse và tự cộng lại total_score
+    llm_criteria_map = {c.criterion_id.strip(): c for c in llm_output.criteria}
 
     validated_criteria: list[CriterionEvaluation] = []
     for item in rubric_items:
         cid = item["criterion_id"]
         c_max = float(item["max_score"])
-        raw_c = raw_criteria_map.get(cid, {})
-        raw_score = float(raw_c.get("score", 0.0) or 0.0)
-        clamped_score = round(min(max(raw_score, 0.0), c_max), 2)
+        llm_c = llm_criteria_map[cid]
+        awarded_score = round(float(llm_c.score), 2)
 
         resolved_citations = _resolve_error_citations(
-            raw_c.get("error_citations"),
+            [cit.model_dump() for cit in llm_c.error_citations],
             rag_chunks,
         )
-        missing_list = [
-            str(x) for x in (raw_c.get("missing_or_incorrect") or []) if str(x).strip()
-        ]
+        missing_list = [str(x).strip() for x in llm_c.missing_or_incorrect if str(x).strip()]
         if not missing_list and resolved_citations:
             for cit in resolved_citations:
                 if cit.error_type == "incorrect" and cit.student_claim:
@@ -342,41 +307,40 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON (không kèm bất k�
         validated_criteria.append(
             CriterionEvaluation(
                 criterion_id=cid,
-                score=clamped_score,
+                score=awarded_score,
                 max_score=c_max,
-                evidence=str(raw_c.get("evidence", "") or ""),
+                evidence=llm_c.evidence.strip(),
                 missing_or_incorrect=missing_list,
                 error_citations=resolved_citations,
-                feedback=str(raw_c.get("feedback", "") or ""),
+                feedback=llm_c.feedback.strip(),
             )
         )
 
     total_score = round(sum(c.score for c in validated_criteria), 2)
     elapsed_ms = int((time.perf_counter() - start_ts) * 1000)
 
-    weaknesses_list = [str(w) for w in (parsed.get("weaknesses") or []) if str(w).strip()]
-    improvements_list = [
-        str(i)
-        for i in (parsed.get("improvements") or parsed.get("improvement") or [])
-        if str(i).strip()
-    ]
+    strengths_list = [str(s).strip() for s in llm_output.strengths if str(s).strip()][:3]
+    weaknesses_list = [str(w).strip() for w in llm_output.weaknesses if str(w).strip()][:3]
+    improvements_list = [str(i).strip() for i in llm_output.improvements if str(i).strip()][:3]
+    uncertainty_list = [
+        str(u).strip() for u in llm_output.uncertainty_notes if str(u).strip()
+    ] + ([rag_warning] if rag_warning else [])
 
     return EvaluationResponse(
         total_score=total_score,
         max_score=max_total_score,
-        summary=str(parsed.get("summary", "") or "Đã hoàn thành đánh giá câu trả lời."),
+        summary=llm_output.summary.strip(),
         criteria=validated_criteria,
-        strengths=[str(s) for s in (parsed.get("strengths") or []) if str(s).strip()],
+        strengths=strengths_list,
         weaknesses=weaknesses_list,
         improvements=improvements_list,
-        uncertainty_notes=[
-            str(u) for u in (parsed.get("uncertainty_notes") or []) if str(u).strip()
-        ] + ([rag_warning] if rag_warning else []),
-        needs_human_review=bool(rag_warning or parsed.get("needs_human_review", False)),
+        uncertainty_notes=uncertainty_list,
+        needs_human_review=bool(rag_warning or llm_output.needs_human_review),
         rag_references=rag_refs,
         metadata=EvaluationMetadata(
             llm_model=llm_model,
             embedding_model=rag_service.get_active_embedding_name(effective_provider),
             processing_time_ms=elapsed_ms,
+            validation_attempts=validation_attempts,
         ),
     )

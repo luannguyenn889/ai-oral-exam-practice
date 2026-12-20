@@ -20,7 +20,14 @@ from app.services.rag.document_storage import get_document_storage
 from app.services.rag.embeddings import EMBEDDING_PROVIDERS, normalize_course_id
 from app.services.rag.chroma_client import get_collection_name, _get_course_index_lock
 from app.services.rag.index_manifest import publish_generations
-from app.services.rag.office_preview import invalidate_office_preview_cache
+from app.services.rag.document_preview import (
+    invalidate_text_preview_cache,
+    rename_text_preview_cache,
+)
+from app.services.rag.office_preview import (
+    invalidate_office_preview_cache,
+    rename_office_preview_cache,
+)
 from app.services.rag.store import (
     get_chroma_collection,
     index_documents,
@@ -164,14 +171,16 @@ def rename_course_folder(
 
     if norm_old != norm_new:
         migrated_files += storage.move_course_documents(norm_old, norm_new)
-        invalidate_office_preview_cache(norm_old)
+        rename_office_preview_cache(norm_old, norm_new)
+        rename_text_preview_cache(norm_old, norm_new)
         rename_course_ocr_cache(norm_old, norm_new)
         purge_keys.extend([old_code, norm_old])
 
     norm_legacy = normalize_course_id(legacy_id) if legacy_id else None
     if norm_legacy and norm_legacy.lower() not in {norm_old.lower(), norm_new.lower()}:
         migrated_files += storage.move_course_documents(norm_legacy, norm_new)
-        invalidate_office_preview_cache(norm_legacy)
+        rename_office_preview_cache(norm_legacy, norm_new)
+        rename_text_preview_cache(norm_legacy, norm_new)
         rename_course_ocr_cache(norm_legacy, norm_new)
         purge_keys.extend([legacy_id, norm_legacy])
 
@@ -223,6 +232,7 @@ def delete_course_folder(course_code: str, legacy_id: Optional[str] = None) -> d
         if existed_local and not local_folder.exists():
             deleted_dirs += 1
         invalidate_office_preview_cache(code)
+        invalidate_text_preview_cache(code)
 
     # Dọn cả thư mục local cũ (nếu còn tồn tại trên đĩa)
     seen_paths: set[str] = set()

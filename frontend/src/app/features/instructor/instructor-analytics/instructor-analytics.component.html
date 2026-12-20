@@ -1,136 +1,145 @@
 <div class="analytics-page">
   @if (isRefreshing) {
-    <div class="refresh-progress-bar" role="status" aria-live="polite" aria-label="Đang làm mới dữ liệu thống kê">
-      <div class="refresh-progress-bar__fill"></div>
+    <div class="refresh-bar" role="status" aria-live="polite" aria-label="Đang làm mới dữ liệu thống kê">
+      <div class="refresh-bar__fill"></div>
     </div>
   }
 
-  <header class="page-header">
-    <div class="page-header__intro">
-      <span class="page-header__badge">
+  <!-- Page Header -->
+  <header class="analytics-header">
+    <div class="analytics-header__text">
+      <span class="eyebrow">
         <span class="material-symbols-outlined" aria-hidden="true">analytics</span>
         Phân tích học tập &amp; Cải tiến bài giảng
       </span>
-      <h1 class="page-header__title">Thống kê lỗ hổng kiến thức theo học phần</h1>
-      <p class="page-header__subtitle">
-        Tổng hợp từ kết quả chấm Rubric và dẫn chứng AI để xác định câu hỏi khó, tiêu chí hay mất điểm và các ý kiến thức sinh viên thường trả lời thiếu.
+      <h1 class="page-title">Thống kê lỗ hổng kiến thức</h1>
+      <p class="page-subtitle">
+        Tổng hợp từ điểm chấm Rubric &amp; dẫn chứng AI để xác định nhanh chủ đề yếu, câu hỏi khó và các ý kiến thức sinh viên thường bỏ sót.
       </p>
     </div>
 
-    <div class="page-header__controls">
-      <label class="filter-field">
-        <span class="filter-field__label">Học phần</span>
-        <select
-          class="filter-select filter-select--course"
-          [(ngModel)]="selectedCourseId"
-          (ngModelChange)="onCourseChange()"
-          aria-label="Lọc theo học phần"
-        >
-          <option value="">Tất cả học phần ({{ courses.length }} môn)</option>
-          @for (c of courses; track c.id) {
-            <option [value]="c.id">{{ c.code }} — {{ c.name }}</option>
-          }
-        </select>
-      </label>
-
-      <label class="filter-field">
-        <span class="filter-field__label">Thời gian</span>
-        <select
-          class="filter-select"
-          [(ngModel)]="selectedTimeRange"
-          (ngModelChange)="onFilterChange()"
-          aria-label="Lọc theo khoảng thời gian"
-        >
-          <option value="all">Toàn bộ thời gian</option>
-          <option value="7d">7 ngày gần nhất</option>
-          <option value="30d">30 ngày gần nhất</option>
-          <option value="90d">90 ngày gần nhất</option>
-        </select>
-      </label>
-
-      <label class="filter-field">
-        <span class="filter-field__label">Lượt tối thiểu</span>
-        <select
-          class="filter-select"
-          [(ngModel)]="minAttempts"
-          (ngModelChange)="onFilterChange()"
-          aria-label="Số lượt làm tối thiểu cho bảng câu hỏi yếu"
-        >
-          <option [ngValue]="1">Từ 1 lượt</option>
-          <option [ngValue]="2">Từ 2 lượt</option>
-          <option [ngValue]="3">Từ 3 lượt</option>
-        </select>
-      </label>
-
-      <div class="page-header__actions">
-        @if (hasActiveFilters) {
-          <button type="button" class="btn btn--ghost" (click)="resetFilters()">
-            <span class="material-symbols-outlined" aria-hidden="true">filter_alt_off</span>
-            Xóa lọc
-          </button>
-        }
-
+    <div class="analytics-header__actions">
+      @if (!loading && !error && totalSessions > 0) {
         <button
           type="button"
-          class="btn btn--secondary"
-          (click)="loadData()"
-          [disabled]="loading || isRefreshing"
+          class="btn btn--ghost btn--sm"
+          (click)="toggleAllSections()"
         >
-          @if (isRefreshing) {
-            <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
-            Đang làm mới...
-          } @else {
-            <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
-            Làm mới
-          }
+          <span class="material-symbols-outlined" aria-hidden="true">
+            {{ allSectionsCollapsed ? 'unfold_more' : 'unfold_less' }}
+          </span>
+          {{ allSectionsCollapsed ? 'Mở tất cả' : 'Thu gọn tất cả' }}
         </button>
-      </div>
+      }
+      <a routerLink="/instructor/student-history" class="btn btn--ghost btn--sm">
+        <span class="material-symbols-outlined" aria-hidden="true">history_edu</span>
+        Rà soát bài làm
+      </a>
+      <button
+        type="button"
+        class="btn btn--secondary btn--sm"
+        (click)="loadData()"
+        [disabled]="loading || isRefreshing"
+      >
+        @if (isRefreshing) {
+          <span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>
+          Đang làm mới...
+        } @else {
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          Làm mới
+        }
+      </button>
     </div>
   </header>
 
-  @if (selectedTopicFilter) {
-    <div class="active-filter-banner" role="status">
-      <div class="active-filter-banner__text">
-        <span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>
-        <span>
-          Đang lọc chi tiết theo chủ đề: <strong>{{ selectedTopicFilter }}</strong>
-        </span>
-      </div>
-      <button type="button" class="btn btn--ghost btn--sm" (click)="toggleTopicFilter(selectedTopicFilter)">
-        Bỏ lọc chủ đề
-      </button>
+  <!-- Unified Filter Toolbar -->
+  <section class="toolbar-card" aria-label="Bộ lọc thống kê">
+    <div class="toolbar-group toolbar-group--course">
+      <label class="toolbar-label" for="analyticsCourseSelect">Học phần</label>
+      <select
+        id="analyticsCourseSelect"
+        class="toolbar-select"
+        [(ngModel)]="selectedCourseId"
+        (ngModelChange)="onCourseChange()"
+      >
+        <option value="">Tất cả học phần ({{ courses.length }} môn)</option>
+        @for (c of courses; track c.id) {
+          <option [value]="c.id">{{ c.code }} — {{ c.name }}</option>
+        }
+      </select>
     </div>
-  }
+
+    <div class="toolbar-group">
+      <span class="toolbar-label">Khoảng thời gian</span>
+      <div class="segmented" role="group" aria-label="Lọc khoảng thời gian">
+        @for (opt of timeRangeOptions; track opt.value) {
+          <button
+            type="button"
+            class="segmented__btn"
+            [class.is-active]="selectedTimeRange === opt.value"
+            [attr.aria-pressed]="selectedTimeRange === opt.value"
+            (click)="setTimeRange(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="toolbar-group">
+      <span class="toolbar-label">Ngưỡng câu hỏi</span>
+      <div class="segmented" role="group" aria-label="Số lượt tối thiểu">
+        @for (opt of minAttemptOptions; track opt.value) {
+          <button
+            type="button"
+            class="segmented__btn"
+            [class.is-active]="minAttempts === opt.value"
+            [attr.aria-pressed]="minAttempts === opt.value"
+            (click)="setMinAttempts(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        }
+      </div>
+    </div>
+
+    @if (selectedTopicFilter || hasActiveFilters) {
+      <div class="toolbar-active">
+        @if (selectedTopicFilter) {
+          <button
+            type="button"
+            class="topic-pill"
+            (click)="toggleTopicFilter(selectedTopicFilter)"
+            title="Bấm để bỏ lọc chủ đề"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>
+            <span>Chủ đề: <strong>{{ selectedTopicFilter }}</strong></span>
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        }
+        @if (hasActiveFilters) {
+          <button type="button" class="btn btn--ghost btn--sm" (click)="resetFilters()">
+            Xóa lọc
+          </button>
+        }
+      </div>
+    }
+  </section>
 
   @if (loading) {
-    <div class="skeleton-dashboard" aria-busy="true" aria-label="Đang tải dữ liệu thống kê">
+    <div class="skeleton-stack" aria-busy="true" aria-label="Đang tải dữ liệu thống kê">
       <div class="kpi-grid">
         @for (slot of skeletonKpiSlots; track slot) {
-          <div class="kpi-card skeleton-kpi-card">
-            <app-skeleton variant="avatar" width="44px" height="44px" radius="8px"></app-skeleton>
-            <div class="skeleton-kpi-card__lines">
-              <app-skeleton variant="text" width="55%" height="12px"></app-skeleton>
-              <app-skeleton variant="title" width="70%" height="22px"></app-skeleton>
-              <app-skeleton variant="text" width="45%" height="12px"></app-skeleton>
-            </div>
+          <div class="kpi-card">
+            <app-skeleton variant="text" width="55%" height="12px"></app-skeleton>
+            <app-skeleton variant="title" width="65%" height="26px"></app-skeleton>
+            <app-skeleton variant="text" width="45%" height="12px"></app-skeleton>
           </div>
         }
       </div>
-
-      <div class="card skeleton-insight-card">
-        <app-skeleton variant="title" width="35%" height="20px"></app-skeleton>
-        <app-skeleton variant="text" width="90%" height="14px"></app-skeleton>
-        <app-skeleton variant="text" width="78%" height="14px"></app-skeleton>
-      </div>
-
-      <div class="analytics-grid">
-        @for (slot of skeletonPanelSlots; track slot) {
-          <div class="card skeleton-panel-card">
-            <app-skeleton variant="title" width="55%" height="20px"></app-skeleton>
-            <app-skeleton variant="text" width="80%" height="14px"></app-skeleton>
-            <app-skeleton variant="card" height="160px"></app-skeleton>
-          </div>
-        }
+      <div class="panel-card">
+        <app-skeleton variant="title" width="38%" height="18px"></app-skeleton>
+        <app-skeleton variant="card" height="240px"></app-skeleton>
       </div>
     </div>
   } @else if (error) {
@@ -154,356 +163,552 @@
       (action)="resetFilters()"
     ></app-empty-state>
   } @else {
-    <!-- 4 thẻ KPI tổng quan -->
+    <!-- Tier 1: Executive KPI Strip -->
     <section class="kpi-grid" aria-label="Chỉ số tổng quan">
-      <div class="kpi-card">
-        <div class="kpi-card__icon kpi-card__icon--primary" aria-hidden="true">
-          <span class="material-symbols-outlined">fact_check</span>
+      <article class="kpi-card kpi-card--primary">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">Tổng lượt đã chấm</span>
+          <span class="kpi-icon kpi-icon--primary" aria-hidden="true">
+            <span class="material-symbols-outlined">fact_check</span>
+          </span>
         </div>
-        <div>
-          <div class="kpi-card__label">Tổng lượt đã chấm</div>
-          <div class="kpi-card__value tabular-num">{{ totalSessions }} lượt</div>
-          <div class="kpi-card__sub tabular-num">{{ uniqueStudents }} sinh viên tham gia</div>
-        </div>
-      </div>
+        <div class="kpi-card__value tabular-num">{{ totalSessions }}</div>
+        <div class="kpi-card__sub tabular-num">{{ uniqueStudents }} sinh viên tham gia</div>
+      </article>
 
-      <div class="kpi-card">
-        <div class="kpi-card__icon kpi-card__icon--info" aria-hidden="true">
-          <span class="material-symbols-outlined">grade</span>
+      <article class="kpi-card kpi-card--info">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">Điểm trung bình</span>
+          <span class="kpi-icon kpi-icon--info" aria-hidden="true">
+            <span class="material-symbols-outlined">grade</span>
+          </span>
         </div>
-        <div>
-          <div class="kpi-card__label">Điểm trung bình</div>
-          <div class="kpi-card__value tabular-num">{{ formatScore(averageScore) }} / 10</div>
-          <div class="kpi-card__sub">Tính theo điểm chốt/AI</div>
+        <div class="kpi-card__value tabular-num">
+          {{ formatScore(averageScore) }}<span class="kpi-card__unit">/10</span>
         </div>
-      </div>
+        <div class="kpi-card__sub">Tính theo điểm chốt / AI ({{ scoredSessionsCount }} bài)</div>
+      </article>
 
-      <div class="kpi-card">
-        <div class="kpi-card__icon kpi-card__icon--success" aria-hidden="true">
-          <span class="material-symbols-outlined">trending_up</span>
+      <article class="kpi-card kpi-card--success">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">Tỷ lệ đạt (≥ 5,0đ)</span>
+          <span class="kpi-icon kpi-icon--success" aria-hidden="true">
+            <span class="material-symbols-outlined">trending_up</span>
+          </span>
         </div>
-        <div>
-          <div class="kpi-card__label">Tỷ lệ đạt (≥ 5,0đ)</div>
-          <div class="kpi-card__value tabular-num">{{ passRate }}%</div>
-          <div class="kpi-card__sub tabular-num">{{ lowScoreCount }} lượt dưới 5,0đ</div>
-        </div>
-      </div>
+        <div class="kpi-card__value tabular-num">{{ passRate }}%</div>
+        <div class="kpi-card__sub tabular-num">{{ lowScoreCount }} lượt dưới 5,0đ</div>
+      </article>
 
-      <div class="kpi-card">
-        <div class="kpi-card__icon kpi-card__icon--warning" aria-hidden="true">
-          <span class="material-symbols-outlined">rate_review</span>
+      <article class="kpi-card kpi-card--warning">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">Cần GV hậu kiểm</span>
+          <span class="kpi-icon kpi-icon--warning" aria-hidden="true">
+            <span class="material-symbols-outlined">rate_review</span>
+          </span>
         </div>
-        <div>
-          <div class="kpi-card__label">Cần GV hậu kiểm</div>
-          <div class="kpi-card__value tabular-num">{{ needsReviewCount }} bài</div>
-          <div class="kpi-card__sub">
-            <a routerLink="/instructor/student-history" class="kpi-link">Mở danh sách rà soát →</a>
-          </div>
+        <div class="kpi-card__value tabular-num">{{ needsReviewCount }}</div>
+        <div class="kpi-card__sub">
+          <a routerLink="/instructor/student-history" class="kpi-link">Mở danh sách rà soát →</a>
         </div>
-      </div>
+      </article>
     </section>
 
-    <!-- Tổng quan trực quan: Phân bố dải điểm + Gợi ý sư phạm -->
-    <div class="analytics-grid analytics-grid--overview">
-      <section class="card panel-card">
-        <div class="panel-card__header">
-          <div>
-            <h2 class="panel-card__title">
-              <span class="material-symbols-outlined" aria-hidden="true">bar_chart</span>
-              Phân bố kết quả theo dải điểm
-            </h2>
-            <p class="panel-card__desc">
-              Tỷ trọng {{ scoredSessionsCount }} lượt có điểm hợp lệ trên 4 mức đánh giá.
-            </p>
-          </div>
-        </div>
+    <!-- Collapsible Pedagogical Insights Banner (mặc định thu gọn 1 dòng) -->
+    @if (pedagogicalInsights.length > 0) {
+      <section class="insights-banner" [class.is-collapsed]="!showInsights" aria-label="Đề xuất điều chỉnh bài giảng">
+        <button
+          type="button"
+          class="insights-toggle"
+          [attr.aria-expanded]="showInsights"
+          (click)="showInsights = !showInsights"
+        >
+          <span class="insights-toggle__left">
+            <span class="material-symbols-outlined" aria-hidden="true">lightbulb</span>
+            <strong>Đề xuất trọng tâm cho buổi giảng tiếp theo</strong>
+            <span class="count-pill tabular-num">{{ pedagogicalInsights.length }} gợi ý</span>
+          </span>
+          <span class="collapse-hint">
+            <span>{{ showInsights ? 'Ẩn' : 'Xem gợi ý' }}</span>
+            <span class="material-symbols-outlined" aria-hidden="true">
+              {{ showInsights ? 'expand_less' : 'expand_more' }}
+            </span>
+          </span>
+        </button>
 
-        @if (scoredSessionsCount === 0) {
-          <p class="empty-inline">Chưa có lượt luyện tập nào có điểm số để vẽ phân bố.</p>
-        } @else {
-          <div class="dist-chart" role="list" aria-label="Biểu đồ phân bố điểm luyện tập">
-            @for (bucket of scoreBuckets; track bucket.id) {
-              <div class="dist-row" role="listitem">
-                <div class="dist-row__head">
-                  <span class="dist-row__label">{{ bucket.label }}</span>
-                  <span class="dist-row__stat tabular-num">
-                    <strong>{{ bucket.count }} lượt</strong> ({{ bucket.percent }}%)
-                  </span>
-                </div>
-                <div class="dist-row__track">
-                  <svg
-                    class="dist-row__svg"
-                    viewBox="0 0 100 12"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    <rect x="0" y="0" width="100" height="12" rx="6" class="dist-svg-bg" />
-                    <rect
-                      x="0"
-                      y="0"
-                      [attr.width]="getBucketBarWidthPercent(bucket.count)"
-                      height="12"
-                      rx="6"
-                      [attr.class]="'dist-svg-fill dist-svg-fill--' + bucket.colorTone"
-                    />
-                  </svg>
-                </div>
-              </div>
-            }
-          </div>
-        }
-      </section>
-
-      <section class="card insights-box">
-        <h2 class="insights-box__title">
-          <span class="material-symbols-outlined" aria-hidden="true">lightbulb</span>
-          Đề xuất điều chỉnh bài giảng trên lớp
-        </h2>
-        @if (pedagogicalInsights.length === 0) {
-          <p class="empty-inline">Chưa đủ dữ liệu tổng hợp đề xuất sư phạm cho bộ lọc hiện tại.</p>
-        } @else {
-          <ul class="insights-box__list">
+        @if (showInsights) {
+          <ol class="insights-list">
             @for (tip of pedagogicalInsights; track $index) {
-              <li>{{ tip }}</li>
-            }
-          </ul>
-        }
-      </section>
-    </div>
-
-    <!-- Lưới phân tích 1: Câu hỏi yếu nhất + Tiêu chí Rubric hay mất điểm -->
-    <div class="analytics-grid">
-      <section class="card panel-card">
-        <div class="panel-card__header">
-          <div>
-            <h2 class="panel-card__title">
-              <span class="material-symbols-outlined" aria-hidden="true">help_outline</span>
-              Câu hỏi có điểm trung bình thấp nhất
-            </h2>
-            <p class="panel-card__desc">
-              Xếp từ thấp đến cao (tối thiểu {{ minAttempts }} lượt) để phát hiện phần kiến thức sinh viên yếu nhất.
-            </p>
-          </div>
-        </div>
-
-        @if (weakestQuestions.length === 0) {
-          <p class="empty-inline">
-            Không có câu hỏi nào đạt ngưỡng tối thiểu {{ minAttempts }} lượt chấm trong bộ lọc này.
-          </p>
-        } @else {
-          <div class="question-gap-list">
-            @for (q of weakestQuestions; track (q.questionId || q.questionTitle) + '_' + $index) {
-              <div class="gap-row">
-                <div class="gap-row__main">
-                  <div class="gap-row__title-line">
-                    <span class="gap-row__title" [title]="q.questionTitle">{{ q.questionTitle }}</span>
-                    <span class="score-chip tabular-num" [class.score-chip--danger]="q.avgScore < 5">
-                      {{ formatScore(q.avgScore) }} / 10
-                    </span>
-                  </div>
-                  <div class="gap-row__meta">
-                    <span class="meta-tag">{{ q.courseCode }}</span>
-                    <span class="meta-tag">{{ q.topic }}</span>
-                    <span class="tabular-num">
-                      {{ q.attempts }} lượt · {{ q.lowCount }} bài &lt; 5,0đ ({{ q.lowRate }}%)
-                    </span>
-                  </div>
-                </div>
-                @if (q.questionId) {
-                  <a
-                    [routerLink]="['/instructor/questions', q.questionId, 'rubric']"
-                    class="btn btn--ghost btn--sm gap-row__action"
-                    title="Mở trang soạn Rubric của câu hỏi này"
-                  >
-                    Xem Rubric
-                  </a>
-                }
-              </div>
-            }
-          </div>
-        }
-      </section>
-
-      <section class="card panel-card">
-        <div class="panel-card__header">
-          <div>
-            <h2 class="panel-card__title">
-              <span class="material-symbols-outlined" aria-hidden="true">checklist</span>
-              Tiêu chí Rubric sinh viên hay mất điểm nhất
-            </h2>
-            <p class="panel-card__desc">Tỷ lệ % điểm đạt được trung bình trên điểm tối đa của từng tiêu chí.</p>
-          </div>
-        </div>
-
-        @if (weakestCriteria.length === 0) {
-          <p class="empty-inline">Chưa có dữ liệu chi tiết từng tiêu chí Rubric từ AI.</p>
-        } @else {
-          <div class="criteria-gap-list">
-            @for (c of weakestCriteria; track c.key) {
-              <div class="criterion-bar-item">
-                <div class="criterion-bar-item__top">
-                  <span class="criterion-bar-item__name">{{ c.name }}</span>
-                  <span class="criterion-bar-item__stat tabular-num">
-                    <span class="level-badge" [ngClass]="getCriterionBadgeClass(c.avgPercent)">
-                      {{ getCriterionLevelLabel(c.avgPercent) }}
-                    </span>
-                    <strong>{{ c.avgPercent }}%</strong> ({{ formatScore(c.avgScore) }}/{{ formatScore(c.avgMaxScore) }}đ)
-                  </span>
-                </div>
-                <div
-                  class="bar-track"
-                  role="progressbar"
-                  [attr.aria-label]="c.name"
-                  [attr.aria-valuenow]="c.avgPercent"
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                >
-                  <div
-                    class="bar-fill"
-                    [ngClass]="getBarColorClass(c.avgPercent)"
-                    [style.width.%]="c.avgPercent"
-                  ></div>
-                </div>
-                <div class="criterion-bar-item__sub tabular-num">
-                  {{ c.attempts }} lượt chấm · {{ c.below60Count }} lượt đạt dưới 60% điểm tiêu chí
-                </div>
-              </div>
-            }
-          </div>
-        }
-      </section>
-    </div>
-
-    <!-- Lưới phân tích 2: Chủ đề cần ôn tập + Ý kiến thức AI hay báo thiếu -->
-    <div class="analytics-grid">
-      <section class="card panel-card">
-        <div class="panel-card__header">
-          <div>
-            <h2 class="panel-card__title">
-              <span class="material-symbols-outlined" aria-hidden="true">category</span>
-              Mức độ nắm vững theo chủ đề
-            </h2>
-            <p class="panel-card__desc">
-              Bấm tiêu đề cột để sắp xếp, hoặc bấm vào một chủ đề để lọc sâu các bảng khác.
-            </p>
-          </div>
-        </div>
-
-        @if (sortedTopicGaps.length === 0) {
-          <p class="empty-inline">Chưa có dữ liệu phân nhóm theo chủ đề.</p>
-        } @else {
-          <div class="table-scroll">
-            <table class="topic-table">
-              <thead>
-                <tr>
-                  <th scope="col" [attr.aria-sort]="getTopicAriaSort('topic')">
-                    <button type="button" class="sort-btn" (click)="sortTopicsBy('topic')">
-                      <span>Chủ đề</span>
-                      <span class="material-symbols-outlined sort-icon" aria-hidden="true">
-                        {{ topicSortKey === 'topic' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
-                      </span>
-                    </button>
-                  </th>
-                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('attempts')">
-                    <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('attempts')">
-                      <span>Lượt</span>
-                      <span class="material-symbols-outlined sort-icon" aria-hidden="true">
-                        {{ topicSortKey === 'attempts' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
-                      </span>
-                    </button>
-                  </th>
-                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('avgScore')">
-                    <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('avgScore')">
-                      <span>Điểm TB</span>
-                      <span class="material-symbols-outlined sort-icon" aria-hidden="true">
-                        {{ topicSortKey === 'avgScore' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
-                      </span>
-                    </button>
-                  </th>
-                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('lowCount')">
-                    <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('lowCount')">
-                      <span>Dưới 5đ</span>
-                      <span class="material-symbols-outlined sort-icon" aria-hidden="true">
-                        {{ topicSortKey === 'lowCount' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
-                      </span>
-                    </button>
-                  </th>
-                  <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('missingCount')">
-                    <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('missingCount')">
-                      <span>Ý thiếu</span>
-                      <span class="material-symbols-outlined sort-icon" aria-hidden="true">
-                        {{ topicSortKey === 'missingCount' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
-                      </span>
-                    </button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (t of sortedTopicGaps; track t.topic) {
-                  <tr
-                    class="topic-row"
-                    [class.topic-row--active]="selectedTopicFilter === t.topic"
-                  >
-                    <td class="topic-name">
-                      <button
-                        type="button"
-                        class="topic-filter-btn"
-                        [attr.aria-pressed]="selectedTopicFilter === t.topic"
-                        (click)="toggleTopicFilter(t.topic)"
-                      >
-                        {{ t.topic }}
-                      </button>
-                    </td>
-                    <td class="text-right tabular-num">{{ t.attempts }}</td>
-                    <td class="text-right tabular-num">
-                      <span class="score-chip" [class.score-chip--danger]="t.avgScore < 5">
-                        {{ formatScore(t.avgScore) }}
-                      </span>
-                    </td>
-                    <td class="text-right tabular-num">{{ t.lowCount }}</td>
-                    <td class="text-right tabular-num">{{ t.missingCount }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
-      </section>
-
-      <section class="card panel-card">
-        <div class="panel-card__header">
-          <div>
-            <h2 class="panel-card__title">
-              <span class="material-symbols-outlined" aria-hidden="true">report_problem</span>
-              Ý kiến thức AI hay báo thiếu / chưa chuẩn
-            </h2>
-            <p class="panel-card__desc">Tổng hợp các lỗ hổng phổ biến từ nhận xét chi tiết của AI.</p>
-          </div>
-        </div>
-
-        @if (commonMissingPoints.length === 0) {
-          <p class="empty-inline">Chưa ghi nhận ý thiếu hoặc điểm yếu lặp lại.</p>
-        } @else {
-          <ul class="missing-list">
-            @for (m of commonMissingPoints; track m.text + '_' + $index) {
-              <li class="missing-item">
-                <div class="missing-item__header">
-                  <span class="missing-count tabular-num">{{ m.count }} lần</span>
-                  <span class="missing-text">{{ m.text }}</span>
-                </div>
-                <div class="missing-item__meta">
-                  @for (tp of m.topics; track tp) {
-                    <span class="meta-tag">{{ tp }}</span>
-                  }
-                  @if (m.sampleQuestion) {
-                    <span class="sample-q">VD: {{ m.sampleQuestion }}</span>
-                  }
-                </div>
+              <li>
+                <span class="insight-num tabular-num">{{ $index + 1 }}</span>
+                <span>{{ tip }}</span>
               </li>
             }
-          </ul>
+          </ol>
         }
       </section>
-    </div>
+    }
+
+    <!-- Tier 2: Visual Analytics (Tabbed + Collapsible) -->
+    <section class="section-block" aria-label="Biểu đồ trực quan">
+      <div class="section-bar">
+        <div class="section-bar__left">
+          <h2 class="section-bar__title">Biểu đồ trực quan</h2>
+          <div class="segmented" role="tablist" aria-label="Chọn loại biểu đồ">
+            <button
+              type="button"
+              role="tab"
+              class="segmented__btn"
+              [class.is-active]="activeVisualTab === 'heatmap' && showVisualSection"
+              [attr.aria-selected]="activeVisualTab === 'heatmap'"
+              (click)="setVisualTab('heatmap')"
+            >
+              Mức độ theo chủ đề
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="segmented__btn"
+              [class.is-active]="activeVisualTab === 'trends' && showVisualSection"
+              [attr.aria-selected]="activeVisualTab === 'trends'"
+              (click)="setVisualTab('trends')"
+            >
+              Xu hướng &amp; Phân bố điểm
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="segmented__btn"
+              [class.is-active]="activeVisualTab === 'both' && showVisualSection"
+              [attr.aria-selected]="activeVisualTab === 'both'"
+              (click)="setVisualTab('both')"
+            >
+              Xem toàn bộ
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm"
+          [attr.aria-expanded]="showVisualSection"
+          (click)="showVisualSection = !showVisualSection"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">
+            {{ showVisualSection ? 'visibility_off' : 'visibility' }}
+          </span>
+          {{ showVisualSection ? 'Ẩn biểu đồ' : 'Hiện biểu đồ' }}
+        </button>
+      </div>
+
+      @if (showVisualSection) {
+        @if (activeVisualTab === 'heatmap' || activeVisualTab === 'both') {
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">
+                  <span class="material-symbols-outlined" aria-hidden="true">grid_on</span>
+                  Mức độ nắm vững theo chủ đề &amp; tiêu chí
+                </h3>
+                <p class="panel-desc">
+                  Chủ đề yếu nhất xếp trên cùng. Nhấp vào bất kỳ ô nào để lọc sâu toàn bộ bảng bên dưới theo chủ đề đó.
+                </p>
+              </div>
+              @if (selectedTopicFilter) {
+                <button
+                  type="button"
+                  class="topic-pill"
+                  (click)="toggleTopicFilter(selectedTopicFilter)"
+                >
+                  <span>{{ selectedTopicFilter }}</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                </button>
+              }
+            </div>
+
+            @if (topicHeatmapOption) {
+              <app-echarts-box
+                [option]="topicHeatmapOption"
+                [height]="topicHeatmapHeight"
+                ariaLabel="Biểu đồ mức độ nắm vững theo chủ đề và tiêu chí Rubric"
+                (chartClick)="onTopicHeatmapClick($event)"
+              ></app-echarts-box>
+            } @else {
+              <p class="empty-inline">
+                Chưa có đủ dữ liệu điểm theo tiêu chí Rubric để hiển thị bảng mức độ theo chủ đề.
+              </p>
+            }
+          </div>
+        }
+
+        @if (activeVisualTab === 'trends' || activeVisualTab === 'both') {
+          <div class="bento-grid bento-grid--charts">
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">
+                    <span class="material-symbols-outlined" aria-hidden="true">show_chart</span>
+                    Xu hướng tiến bộ theo thời gian
+                  </h3>
+                  <p class="panel-desc">
+                    Số lượt luyện tập (cột) và điểm trung bình lớp (đường) trong 14 ngày hoạt động gần nhất.
+                  </p>
+                </div>
+              </div>
+              @if (classTrendChartOption) {
+                <app-echarts-box
+                  [option]="classTrendChartOption"
+                  height="245px"
+                  ariaLabel="Biểu đồ xu hướng số lượt và điểm trung bình lớp theo ngày"
+                ></app-echarts-box>
+              } @else {
+                <p class="empty-inline">Chưa đủ dữ liệu theo ngày để vẽ biểu đồ xu hướng.</p>
+              }
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">
+                    <span class="material-symbols-outlined" aria-hidden="true">bar_chart</span>
+                    Phân bố kết quả theo dải điểm
+                  </h3>
+                  <p class="panel-desc">
+                    Tỷ trọng {{ scoredSessionsCount }} lượt có điểm hợp lệ trên 4 mức đánh giá.
+                  </p>
+                </div>
+              </div>
+              @if (scoredSessionsCount === 0 || !scoreDistributionChartOption) {
+                <p class="empty-inline">Chưa có lượt luyện tập nào có điểm số để vẽ phân bố.</p>
+              } @else {
+                <app-echarts-box
+                  [option]="scoreDistributionChartOption"
+                  height="245px"
+                  ariaLabel="Biểu đồ cột phân bố kết quả theo 4 dải điểm"
+                ></app-echarts-box>
+              }
+            </div>
+          </div>
+        }
+      }
+    </section>
+
+    <!-- Tier 3: Diagnostic Workspace (Tabbed + Collapsible + Show More) -->
+    <section class="section-block" aria-label="Chẩn đoán chi tiết">
+      <div class="section-bar">
+        <div class="section-bar__left">
+          <h2 class="section-bar__title">Chẩn đoán chi tiết</h2>
+          <div class="segmented" role="tablist" aria-label="Chế độ xem chi tiết">
+            <button
+              type="button"
+              role="tab"
+              class="segmented__btn"
+              [class.is-active]="activeDetailTab === 'questions_criteria' && showDetailSection"
+              [attr.aria-selected]="activeDetailTab === 'questions_criteria'"
+              (click)="setDetailTab('questions_criteria')"
+            >
+              Câu hỏi &amp; Tiêu chí ({{ weakestQuestions.length }})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="segmented__btn"
+              [class.is-active]="activeDetailTab === 'topics_missing' && showDetailSection"
+              [attr.aria-selected]="activeDetailTab === 'topics_missing'"
+              (click)="setDetailTab('topics_missing')"
+            >
+              Chủ đề &amp; Ý thiếu ({{ sortedTopicGaps.length }})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="segmented__btn"
+              [class.is-active]="activeDetailTab === 'all' && showDetailSection"
+              [attr.aria-selected]="activeDetailTab === 'all'"
+              (click)="setDetailTab('all')"
+            >
+              Tất cả
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm"
+          [attr.aria-expanded]="showDetailSection"
+          (click)="showDetailSection = !showDetailSection"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">
+            {{ showDetailSection ? 'visibility_off' : 'visibility' }}
+          </span>
+          {{ showDetailSection ? 'Ẩn chi tiết' : 'Hiện chi tiết' }}
+        </button>
+      </div>
+
+      @if (showDetailSection) {
+        @if (activeDetailTab === 'all' || activeDetailTab === 'questions_criteria') {
+          <div class="bento-grid">
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">
+                    <span class="material-symbols-outlined" aria-hidden="true">help_outline</span>
+                    Câu hỏi điểm trung bình thấp nhất
+                  </h3>
+                  <p class="panel-desc">
+                    Tối thiểu {{ minAttempts }} lượt chấm, xếp từ thấp đến cao.
+                  </p>
+                </div>
+              </div>
+
+              @if (weakestQuestions.length === 0) {
+                <p class="empty-inline">
+                  Không có câu hỏi nào đạt ngưỡng tối thiểu {{ minAttempts }} lượt chấm.
+                </p>
+              } @else {
+                <div class="gap-list">
+                  @for (q of visibleWeakestQuestions; track (q.questionId || q.questionTitle) + '_' + $index) {
+                    <div class="gap-row">
+                      <div class="gap-row__main">
+                        <div class="gap-row__top">
+                          <span class="gap-row__title" [title]="q.questionTitle">{{ q.questionTitle }}</span>
+                          <span class="score-chip tabular-num" [class.score-chip--danger]="q.avgScore < 5">
+                            {{ formatScore(q.avgScore) }}/10
+                          </span>
+                        </div>
+                        <div class="gap-row__meta">
+                          <span class="meta-tag">{{ q.courseCode }}</span>
+                          <span class="meta-tag">{{ q.topic }}</span>
+                          <span class="tabular-num">
+                            {{ q.attempts }} lượt · {{ q.lowCount }} bài &lt; 5đ ({{ q.lowRate }}%)
+                          </span>
+                        </div>
+                      </div>
+                      @if (q.questionId) {
+                        <a
+                          [routerLink]="['/instructor/questions', q.questionId, 'rubric']"
+                          class="btn btn--ghost btn--sm gap-row__action"
+                        >
+                          Rubric
+                        </a>
+                      }
+                    </div>
+                  }
+                </div>
+                @if (weakestQuestions.length > defaultListLimit) {
+                  <button
+                    type="button"
+                    class="show-more-btn"
+                    (click)="showAllQuestions = !showAllQuestions"
+                  >
+                    {{ showAllQuestions ? 'Thu gọn danh sách' : 'Xem thêm ' + (weakestQuestions.length - defaultListLimit) + ' câu hỏi' }}
+                  </button>
+                }
+              }
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">
+                    <span class="material-symbols-outlined" aria-hidden="true">checklist</span>
+                    Tiêu chí Rubric hay mất điểm nhất
+                  </h3>
+                  <p class="panel-desc">Tỷ lệ % điểm trung bình đạt được trên điểm tối đa.</p>
+                </div>
+              </div>
+
+              @if (weakestCriteria.length === 0) {
+                <p class="empty-inline">Chưa có dữ liệu chi tiết từng tiêu chí Rubric từ AI.</p>
+              } @else {
+                <div class="criteria-list">
+                  @for (c of visibleWeakestCriteria; track c.key) {
+                    <div class="criterion-item">
+                      <div class="criterion-item__top">
+                        <span class="criterion-item__name">{{ c.name }}</span>
+                        <span class="criterion-item__stat tabular-num">
+                          <span class="level-badge" [ngClass]="getCriterionBadgeClass(c.avgPercent)">
+                            {{ getCriterionLevelLabel(c.avgPercent) }}
+                          </span>
+                          <strong>{{ c.avgPercent }}%</strong> ({{ formatScore(c.avgScore) }}/{{ formatScore(c.avgMaxScore) }}đ)
+                        </span>
+                      </div>
+                      <div
+                        class="bar-track"
+                        role="progressbar"
+                        [attr.aria-label]="c.name"
+                        [attr.aria-valuenow]="c.avgPercent"
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                      >
+                        <div
+                          class="bar-fill"
+                          [ngClass]="getBarColorClass(c.avgPercent)"
+                          [style.width.%]="c.avgPercent"
+                        ></div>
+                      </div>
+                      <div class="criterion-item__sub tabular-num">
+                        {{ c.attempts }} lượt chấm · {{ c.below60Count }} lượt dưới 60%
+                      </div>
+                    </div>
+                  }
+                </div>
+                @if (weakestCriteria.length > defaultListLimit) {
+                  <button
+                    type="button"
+                    class="show-more-btn"
+                    (click)="showAllCriteria = !showAllCriteria"
+                  >
+                    {{ showAllCriteria ? 'Thu gọn danh sách' : 'Xem thêm ' + (weakestCriteria.length - defaultListLimit) + ' tiêu chí' }}
+                  </button>
+                }
+              }
+            </div>
+          </div>
+        }
+
+        @if (activeDetailTab === 'all' || activeDetailTab === 'topics_missing') {
+          <div class="bento-grid">
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">
+                    <span class="material-symbols-outlined" aria-hidden="true">category</span>
+                    Mức độ nắm vững theo chủ đề
+                  </h3>
+                  <p class="panel-desc">
+                    Bấm tiêu đề cột để sắp xếp hoặc chọn chủ đề để lọc chéo.
+                  </p>
+                </div>
+              </div>
+
+              @if (sortedTopicGaps.length === 0) {
+                <p class="empty-inline">Chưa có dữ liệu phân nhóm theo chủ đề.</p>
+              } @else {
+                <div class="table-scroll">
+                  <table class="topic-table">
+                    <thead>
+                      <tr>
+                        <th scope="col" [attr.aria-sort]="getTopicAriaSort('topic')">
+                          <button type="button" class="sort-btn" (click)="sortTopicsBy('topic')">
+                            <span>Chủ đề</span>
+                            <span class="material-symbols-outlined sort-icon" aria-hidden="true">
+                              {{ topicSortKey === 'topic' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
+                            </span>
+                          </button>
+                        </th>
+                        <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('attempts')">
+                          <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('attempts')">
+                            <span>Lượt</span>
+                            <span class="material-symbols-outlined sort-icon" aria-hidden="true">
+                              {{ topicSortKey === 'attempts' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
+                            </span>
+                          </button>
+                        </th>
+                        <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('avgScore')">
+                          <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('avgScore')">
+                            <span>Điểm TB</span>
+                            <span class="material-symbols-outlined sort-icon" aria-hidden="true">
+                              {{ topicSortKey === 'avgScore' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
+                            </span>
+                          </button>
+                        </th>
+                        <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('lowCount')">
+                          <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('lowCount')">
+                            <span>&lt; 5đ</span>
+                            <span class="material-symbols-outlined sort-icon" aria-hidden="true">
+                              {{ topicSortKey === 'lowCount' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
+                            </span>
+                          </button>
+                        </th>
+                        <th scope="col" class="text-right" [attr.aria-sort]="getTopicAriaSort('missingCount')">
+                          <button type="button" class="sort-btn sort-btn--right" (click)="sortTopicsBy('missingCount')">
+                            <span>Ý thiếu</span>
+                            <span class="material-symbols-outlined sort-icon" aria-hidden="true">
+                              {{ topicSortKey === 'missingCount' ? (topicSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}
+                            </span>
+                          </button>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (t of sortedTopicGaps; track t.topic) {
+                        <tr
+                          class="topic-row"
+                          [class.topic-row--active]="selectedTopicFilter === t.topic"
+                        >
+                          <td class="topic-name">
+                            <button
+                              type="button"
+                              class="topic-filter-btn"
+                              [attr.aria-pressed]="selectedTopicFilter === t.topic"
+                              (click)="toggleTopicFilter(t.topic)"
+                            >
+                              {{ t.topic }}
+                            </button>
+                          </td>
+                          <td class="text-right tabular-num">{{ t.attempts }}</td>
+                          <td class="text-right tabular-num">
+                            <span class="score-chip" [class.score-chip--danger]="t.avgScore < 5">
+                              {{ formatScore(t.avgScore) }}
+                            </span>
+                          </td>
+                          <td class="text-right tabular-num">{{ t.lowCount }}</td>
+                          <td class="text-right tabular-num">{{ t.missingCount }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title">
+                    <span class="material-symbols-outlined" aria-hidden="true">report_problem</span>
+                    Ý kiến thức AI hay báo thiếu / chưa chuẩn
+                  </h3>
+                  <p class="panel-desc">Các lỗ hổng lặp lại nhiều nhất từ nhận xét chi tiết của AI.</p>
+                </div>
+              </div>
+
+              @if (commonMissingPoints.length === 0) {
+                <p class="empty-inline">Chưa ghi nhận ý thiếu hoặc điểm yếu lặp lại.</p>
+              } @else {
+                <ul class="missing-list">
+                  @for (m of visibleMissingPoints; track m.text + '_' + $index) {
+                    <li class="missing-item">
+                      <div class="missing-item__head">
+                        <span class="missing-count tabular-num">{{ m.count }}×</span>
+                        <span class="missing-text">{{ m.text }}</span>
+                      </div>
+                      <div class="missing-item__meta">
+                        @for (tp of m.topics; track tp) {
+                          <span class="meta-tag">{{ tp }}</span>
+                        }
+                        @if (m.sampleQuestion) {
+                          <span class="sample-q">VD: {{ m.sampleQuestion }}</span>
+                        }
+                      </div>
+                    </li>
+                  }
+                </ul>
+                @if (commonMissingPoints.length > defaultListLimit) {
+                  <button
+                    type="button"
+                    class="show-more-btn"
+                    (click)="showAllMissing = !showAllMissing"
+                  >
+                    {{ showAllMissing ? 'Thu gọn danh sách' : 'Xem thêm ' + (commonMissingPoints.length - defaultListLimit) + ' ý thiếu' }}
+                  </button>
+                }
+              }
+            </div>
+          </div>
+        }
+      }
+    </section>
   }
 </div>

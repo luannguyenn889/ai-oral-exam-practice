@@ -11,10 +11,13 @@ from app.services.rag import indexer, pdf_extractor, store
 from app.services.rag.index_manifest import active_where
 
 _authorize = rag_access.require_ai_access
+_require_bearer = rag_access.require_bearer_header
 
 
 def test_search_scope_and_job_writes_require_authorization(monkeypatch):
+    monkeypatch.setattr(rag_access, "require_bearer_header", _require_bearer)
     monkeypatch.setattr(rag_access, "require_ai_access", _authorize)
+    rag_access.clear_ai_access_cache()
     calls = []
 
     def authorize(url, **kwargs):
@@ -40,7 +43,9 @@ def test_search_scope_and_job_writes_require_authorization(monkeypatch):
 def test_chat_uses_the_role_returned_by_the_application_server(monkeypatch):
     from app.routers import rag
 
+    monkeypatch.setattr(rag_access, "require_bearer_header", _require_bearer)
     monkeypatch.setattr(rag_access, "require_ai_access", _authorize)
+    rag_access.clear_ai_access_cache()
     monkeypatch.setattr(rag_access.requests, "get", lambda *args, **kwargs: SimpleNamespace(
         status_code=200, raise_for_status=lambda: None, json=lambda: {"role": "instructor"},
     ))

@@ -29,13 +29,16 @@ public class AiAccessController {
         boolean admin = hasRole(authentication, "ADMIN");
         boolean instructor = hasRole(authentication, "INSTRUCTOR");
         boolean student = hasRole(authentication, "STUDENT");
+        String userId = authentication != null && authentication.getName() != null
+                ? authentication.getName()
+                : "";
         if (operation.equals("internal")) {
             if (!hasRole(authentication, "AI_INTERNAL")) throw forbidden();
-            return Map.of("role", "internal");
+            return Map.of("role", "internal", "userId", userId);
         }
         if (operation.equals("admin")) {
             if (!admin) throw forbidden();
-            return Map.of("role", "admin");
+            return Map.of("role", "admin", "userId", userId);
         }
         if (!admin && !instructor && !student) throw forbidden();
         if (operation.equals("staff")) {
@@ -51,10 +54,12 @@ public class AiAccessController {
                     || !resolved.getCreatedBy().toString().equals(authentication.getName()))) {
                 throw forbidden();
             }
-        } else if (!operation.equals("chat")) {
+        } else if (!operation.equals("chat") && !operation.equals("speech")) {
             throw forbidden();
         }
-        return Map.of("role", admin ? "admin" : instructor ? "instructor" : "student");
+        return Map.of(
+                "role", admin ? "admin" : instructor ? "instructor" : "student",
+                "userId", userId);
     }
 
     private static boolean hasRole(Authentication authentication, String role) {

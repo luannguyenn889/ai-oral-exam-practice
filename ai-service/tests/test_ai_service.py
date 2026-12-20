@@ -9,13 +9,121 @@ Nhiệm vụ:
 - Kiểm tra toàn trình endpoint chấm điểm (/ai/evaluations): gửi câu hỏi, rubric, transcript -> kiểm tra định dạng JSON và điểm số.
 """
 
+import hashlib
+import math
+import uuid
+
+import chromadb
+import pytest
 from fastapi.testclient import TestClient
+import requests
 
 from app.config import settings
 from app.main import app
-from app.services import rag_service
+from app.routers import rag_access
+from app.services import rag_service, rate_limit, stt_service
+from app.services.rag import question_generator as rag_question_generator
+from app.services.rag import store as rag_store
+from app.services.rag import suggest as rag_suggest
+from app.services.rag.document_storage import LocalDocumentStorage, reset_document_storage
 
 client = TestClient(app)
+_REAL_REQUIRE_BEARER_HEADER = rag_access.require_bearer_header
+_REAL_REQUIRE_AI_ACCESS = rag_access.require_ai_access
+
+_SAMPLE_RAG_TEXTBOOK = (
+    "# Chương 1: Xác minh (Verification) và Thẩm định (Validation)\n"
+    "Verification (Xác minh) là quá trình kiểm tra xem phần mềm có được xây dựng đúng theo tài liệu đặc tả yêu cầu "
+    "và thiết kế kỹ thuật hay không. Các kỹ thuật xác minh thường bao gồm duyệt mã nguồn, kiểm tra tĩnh và phân tích thiết kế "
+    "nhằm phát hiện lỗi sớm trước khi chạy chương trình.\n\n"
+    "Validation (Thẩm định) là quá trình đánh giá phần mềm trong hoặc cuối giai đoạn phát triển để đảm bảo sản phẩm "
+    "đáp ứng đúng nhu cầu thực tế và kỳ vọng của người dùng cuối. Thẩm định thường thực hiện thông qua kiểm thử động, "
+    "kiểm thử chấp nhận người dùng (UAT) và chạy thử nghiệm trên kịch bản nghiệp vụ thực tế.\n\n"
+    "# Chương 2: Kiểm thử hộp đen và Kiểm thử hộp trắng\n"
+    "Kiểm thử phần mềm gồm hai nhóm phương pháp cơ bản là kiểm thử hộp đen (Black-box Testing) và kiểm thử hộp trắng "
+    "(White-box Testing). Kiểm thử hộp đen tập trung vào đầu vào và đầu ra dựa trên đặc tả chức năng mà không cần biết "
+    "cấu trúc mã nguồn bên trong, sử dụng kỹ thuật phân vùng tương đương và phân tích giá trị biên.\n\n"
+    "Kiểm thử hộp trắng kiểm tra trực tiếp cấu trúc bên trong của mã nguồn, luồng điều khiển và các nhánh rẽ điều kiện. "
+    "Mục tiêu của kiểm thử hộp trắng là đạt độ bao phủ câu lệnh, độ bao phủ nhánh và độ bao phủ đường dẫn để phát hiện "
+    "các lỗi logic ẩn sâu trong thuật toán.\n\n"
+    "# Chương 3: Kiểm thử hồi quy và Quy trình phát triển phần mềm\n"
+    "Kiểm thử hồi quy (Regression Testing) được thực hiện sau mỗi lần sửa lỗi hoặc bổ sung tính năng nhằm chắc chắn rằng "
+    "những thay đổi mới không làm hỏng các chức năng đã hoạt động ổn định trước đó. Trong quy trình Agile và Scrum, "
+    "kiểm thử hồi quy tự động giúp đội ngũ bàn giao sản phẩm liên tục qua từng Sprint.\n\n"
+    "Mô hình thác nước (Waterfall) triển khai phần mềm theo các pha tuần tự gồm phân tích yêu cầu, thiết kế hệ thống, "
+    "lập trình, kiểm thử và bảo trì. Ngược lại, các phương pháp linh hoạt như Agile nhấn mạnh phản hồi sớm từ khách hàng, "
+    "phát triển lặp tăng trưởng và thích ứng nhanh với thay đổi yêu cầu trong kiểm thử phần mềm.\n"
+)
+
+
+def _fake_embed_texts(texts: list[str], **_kwargs) -> list[list[float]]:
+    """Sinh vector 16 chiều tất định mô phỏng thang cosine kiểu E5 (khớp từ khóa > 0.82, lệch chủ đề ~0.66)."""
+    dim = 16
+    vectors: list[list[float]] = []
+    for text in texts:
+        token_vec = [0.0] * (dim - 1)
+        tokens = rag_service.tokenize_text(text or "")
+        for token in tokens:
+            bucket = int(hashlib.md5(token.encode("utf-8")).hexdigest()[:8], 16) % (dim - 1)
+            token_vec[bucket] += 1.0
+        tok_norm = math.sqrt(sum(v * v for v in token_vec))
+        if tok_norm > 0:
+            token_vec = [v / tok_norm for v in token_vec]
+        raw = [1.4, *token_vec]
+        total_norm = math.sqrt(sum(v * v for v in raw)) or 1.0
+        vectors.append([v / total_norm for v in raw])
+    return vectors
+
+
+@pytest.fixture
+def isolated_rag_env(tmp_path, monkeypatch):
+    """Cô lập thư mục giáo trình tạm, ChromaDB Ephemeral và fake embedding/reranker cho test tích hợp."""
+    course_code = "IT2030"
+    docs_root = tmp_path / "documents"
+    course_dir = docs_root / course_code
+    course_dir.mkdir(parents=True, exist_ok=True)
+    (course_dir / "GiaoTrinh_KiemThu_PhanMem.txt").write_text(_SAMPLE_RAG_TEXTBOOK, encoding="utf-8")
+
+    monkeypatch.setattr(settings, "documents_dir", str(docs_root))
+    reset_document_storage(LocalDocumentStorage())
+
+    collection = chromadb.EphemeralClient().get_or_create_collection(
+        name=f"ai_service_test_{uuid.uuid4().hex}",
+        metadata={"hnsw:space": "cosine"},
+    )
+    monkeypatch.setattr(rag_store, "get_chroma_collection", lambda provider=None: collection)
+    monkeypatch.setattr(rag_question_generator, "get_chroma_collection", lambda provider=None: collection)
+    monkeypatch.setattr(rag_suggest, "get_chroma_collection", lambda provider=None: collection)
+    monkeypatch.setattr(rag_store, "embed_texts", _fake_embed_texts)
+    monkeypatch.setattr(rag_store, "get_reranker_model", lambda **_kwargs: None)
+
+    rag_service.invalidate_bm25_cache(clear_empty_cache=True)
+    try:
+        yield course_code
+    finally:
+        rag_service.invalidate_bm25_cache(clear_empty_cache=True)
+        reset_document_storage(None)
+
+
+@pytest.fixture
+def indexed_rag_course(isolated_rag_env):
+    """Lập chỉ mục sẵn học phần mẫu trên ChromaDB tạm cho các endpoint phụ thuộc RAG."""
+    res = rag_service.index_documents(course_id=isolated_rag_env, force_reindex=True)
+    assert res["total_chunks"] >= 2
+    return isolated_rag_env
+
+
+class _FakeAuthResponse:
+    def __init__(self, status_code: int, payload: dict | None = None):
+        self.status_code = status_code
+        self._payload = payload or {}
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}")
 
 
 def _resolve_sample_course_id() -> str:
@@ -59,8 +167,8 @@ def test_clean_oral_query_and_chunking():
     assert all(c["id"].startswith("IT2030::sample.txt_chunk_") for c in chunks)
 
 
-def test_rag_index_status_and_hybrid_search():
-    course_code = _resolve_sample_course_id()
+def test_rag_index_status_and_hybrid_search(isolated_rag_env):
+    course_code = isolated_rag_env
     idx_resp = client.post(
         "/ai/rag/index",
         json={"course_id": course_code, "force_reindex": False},
@@ -100,7 +208,7 @@ def test_rag_index_status_and_hybrid_search():
     assert empty_status.json()["total_chunks"] == 0
 
 
-def test_transcriptions_and_evaluations_contract():
+def test_transcriptions_and_evaluations_contract(indexed_rag_course):
     stt_resp = client.post(
         "/ai/transcriptions",
         json={
@@ -120,7 +228,7 @@ def test_transcriptions_and_evaluations_contract():
         "/ai/evaluations",
         json={
             "session_id": "test-session-001",
-            "course_id": _resolve_sample_course_id(),
+            "course_id": indexed_rag_course,
             "question": "Phân biệt Verification và Validation trong kiểm thử phần mềm.",
             "reference_answer": "Verification kiểm tra sản phẩm có đúng đặc tả không; Validation kiểm tra sản phẩm có đúng nhu cầu khách hàng không.",
             "transcript": "Dạ thưa thầy verification là kiểm tra xem mình làm có đúng tài liệu thiết kế không, còn validation là kiểm tra xem phần mềm có đúng ý người dùng cần không ạ.",
@@ -156,12 +264,12 @@ def test_transcriptions_and_evaluations_contract():
     assert eval_data["total_score"] == round(sum(c["score"] for c in eval_data["criteria"]), 2)
 
 
-def test_hitl_suggest_reference_answer():
+def test_hitl_suggest_reference_answer(indexed_rag_course):
     """Kiểm tra luồng Human-in-the-loop: AI khởi tạo Đáp án mẫu + Tham chiếu RAG + lọc đoạn nhiễu."""
     resp = client.post(
         "/ai/rag/suggest-answer",
         json={
-            "course_id": "IT2030",
+            "course_id": indexed_rag_course,
             "question": "Phân biệt Verification và Validation trong kiểm thử phần mềm.",
             "topic": "Kiểm thử phần mềm",
             "top_k": 3,
@@ -185,7 +293,7 @@ def test_hitl_suggest_reference_answer():
         filtered_resp = client.post(
             "/ai/rag/suggest-answer",
             json={
-                "course_id": "IT2030",
+                "course_id": indexed_rag_course,
                 "question": "Phân biệt Verification và Validation trong kiểm thử phần mềm.",
                 "top_k": 3,
                 "selected_chunk_ids": [kept_id],
@@ -197,7 +305,7 @@ def test_hitl_suggest_reference_answer():
         assert filtered_data["used_chunk_ids"] == [kept_id]
 
 
-def test_hitl_suggest_reference_answer_styles():
+def test_hitl_suggest_reference_answer_styles(indexed_rag_course):
     """Kiểm tra AI sinh đáp án mẫu theo 3 mức độ: short / presentation / detailed."""
     expected_markers = {
         "short": "Trả lời ngắn",
@@ -209,7 +317,7 @@ def test_hitl_suggest_reference_answer_styles():
         resp = client.post(
             "/ai/rag/suggest-answer",
             json={
-                "course_id": "IT2030",
+                "course_id": indexed_rag_course,
                 "question": "Trình bày cơ chế kiểm thử hộp đen và hộp trắng trong phát triển phần mềm.",
                 "topic": "Kiểm thử phần mềm",
                 "answer_style": style,
@@ -293,9 +401,9 @@ def test_grading_grounded_error_citations_and_query_isolation():
     assert resolved[1].evidence_quote == ""
 
 
-def test_generate_questions_from_rag():
+def test_generate_questions_from_rag(indexed_rag_course):
     """Kiểm tra Mục 2: AI sinh bộ câu hỏi vấn đáp + đáp án mẫu + Rubric từ tài liệu RAG."""
-    course_code = _resolve_sample_course_id()
+    course_code = indexed_rag_course
     resp = client.post(
         "/ai/questions/generate-from-rag",
         json={
@@ -332,12 +440,12 @@ def test_generate_questions_from_rag():
     assert empty_resp.status_code == 400
 
 
-def test_student_hint_two_levels():
+def test_student_hint_two_levels(indexed_rag_course):
     """Kiểm tra Mục 5: Gợi ý trả lời 2 cấp độ (keywords & outline) cho Sinh viên."""
     kw_resp = client.post(
         "/ai/rag/student-hint",
         json={
-            "course_id": "IT2030",
+            "course_id": indexed_rag_course,
             "question": "Phân biệt Verification và Validation trong kiểm thử phần mềm.",
             "topic": "Kiểm thử phần mềm",
             "rubric": [
@@ -357,7 +465,7 @@ def test_student_hint_two_levels():
     outline_resp = client.post(
         "/ai/rag/student-hint",
         json={
-            "course_id": "IT2030",
+            "course_id": indexed_rag_course,
             "question": "Phân biệt Verification và Validation trong kiểm thử phần mềm.",
             "topic": "Kiểm thử phần mềm",
             "rubric": [
@@ -375,9 +483,9 @@ def test_student_hint_two_levels():
     assert len(outline_data["outline_steps"]) >= 3
 
 
-def test_rag_chat_assistant_roles():
+def test_rag_chat_assistant_roles(indexed_rag_course):
     """Kiểm tra Trợ lý Chatbot AI kết hợp RAG theo vai trò Sinh viên & Giảng viên."""
-    course_code = _resolve_sample_course_id()
+    course_code = indexed_rag_course
     student_resp = client.post(
         "/ai/rag/chat",
         json={
@@ -409,6 +517,212 @@ def test_rag_chat_assistant_roles():
     i_data = instructor_resp.json()
     assert i_data["used_rag"] is False
     assert "giảng viên" in i_data["reply"].lower()
+
+
+def test_stt_security_auth_and_limits(monkeypatch, tmp_path):
+    """Kiểm tra xác thực JWT, phân quyền, path traversal, quota và giới hạn tài nguyên cho STT."""
+    monkeypatch.setattr(rag_access, "require_bearer_header", _REAL_REQUIRE_BEARER_HEADER)
+    monkeypatch.setattr(rag_access, "require_ai_access", _REAL_REQUIRE_AI_ACCESS)
+    monkeypatch.setattr(settings, "audio_dir", str(tmp_path / "audio"))
+    (tmp_path / "audio").mkdir(parents=True, exist_ok=True)
+
+    called = {"pipeline": 0, "groq": 0, "gemini_correct": 0}
+
+    def _spy_pipeline(*args, **kwargs):
+        called["pipeline"] += 1
+        return {
+            "raw_transcript": "raw",
+            "corrected_transcript": "corrected",
+            "duration_seconds": 1.0,
+            "stt_model": "mock-stt",
+            "correction_model": "disabled",
+            "processing_time_ms": 5,
+        }
+
+    def _spy_groq(*args, **kwargs):
+        called["groq"] += 1
+        return "groq text"
+
+    def _spy_correct(*args, **kwargs):
+        called["gemini_correct"] += 1
+        return "corrected text"
+
+    monkeypatch.setattr(stt_service, "run_transcription_pipeline", _spy_pipeline)
+    monkeypatch.setattr(stt_service, "transcribe_with_groq", _spy_groq)
+    monkeypatch.setattr(stt_service, "correct_transcript_with_gemini", _spy_correct)
+
+    # 1. Không có JWT -> 401 trên cả 4 endpoint STT & không gọi AI bên ngoài
+    assert client.post("/ai/transcriptions", json={"audio_path": "a.wav", "stt_provider": "mock"}).status_code == 401
+    assert (
+        client.post(
+            "/ai/transcriptions/upload",
+            files={"file": ("a.webm", b"audio-bytes", "audio/webm")},
+            data={"stt_provider": "groq"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/ai/transcriptions/upload/stream",
+            files={"file": ("a.webm", b"audio-bytes", "audio/webm")},
+            data={"course_id": "CNPM", "stt_provider": "groq"},
+        ).status_code
+        == 401
+    )
+    assert client.post("/ai/transcriptions/correct", json={"transcript": "xin chao"}).status_code == 401
+    assert called == {"pipeline": 0, "groq": 0, "gemini_correct": 0}
+
+    # 2. JWT hết hạn hoặc giả mạo (backend trả 401) -> 401 & không gọi AI bên ngoài
+    monkeypatch.setattr(rag_access.requests, "get", lambda *a, **kw: _FakeAuthResponse(401))
+    assert (
+        client.post(
+            "/ai/transcriptions/upload",
+            files={"file": ("a.webm", b"audio-bytes", "audio/webm")},
+            headers={"Authorization": "Bearer expired-or-forged-token"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/ai/transcriptions/correct",
+            json={"transcript": "xin chao"},
+            headers={"Authorization": "Bearer expired-or-forged-token"},
+        ).status_code
+        == 401
+    )
+    assert called == {"pipeline": 0, "groq": 0, "gemini_correct": 0}
+
+    # 3. Sinh viên gọi endpoint đọc file từ máy chủ (/ai/transcriptions) -> 403
+    captured_ops: list[str] = []
+
+    def _student_policy(*args, **kwargs):
+        op = (kwargs.get("params") or {}).get("operation", "")
+        captured_ops.append(op)
+        if op == "internal":
+            return _FakeAuthResponse(403)
+        return _FakeAuthResponse(200, {"role": "student", "userId": "student-1"})
+
+    monkeypatch.setattr(rag_access.requests, "get", _student_policy)
+    forbidden_path = client.post(
+        "/ai/transcriptions",
+        json={"audio_path": "a.wav", "stt_provider": "mock"},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert forbidden_path.status_code == 403
+    assert captured_ops[-1] == "internal"
+    assert called["pipeline"] == 0
+
+    # 4. Internal hợp lệ nhưng đường dẫn nằm ngoài thư mục audio -> 400
+    monkeypatch.setattr(
+        rag_access.requests,
+        "get",
+        lambda *a, **kw: _FakeAuthResponse(200, {"role": "internal", "userId": "svc-backend"}),
+    )
+    traversal = client.post(
+        "/ai/transcriptions",
+        json={"audio_path": "../../secret.wav", "stt_provider": "mock"},
+        headers={"Authorization": "Bearer internal-token"},
+    )
+    assert traversal.status_code == 400
+    assert called["pipeline"] == 0
+
+    # 5. Sinh viên hợp lệ upload audio -> 200 (operation=speech)
+    monkeypatch.setattr(rag_access.requests, "get", _student_policy)
+    monkeypatch.setattr(settings, "rate_limit_stt_per_minute", 2)
+    monkeypatch.setattr(settings, "rate_limit_stt_per_day", 10)
+    ok_upload = client.post(
+        "/ai/transcriptions/upload",
+        files={"file": ("a.webm", b"audio-bytes", "audio/webm")},
+        data={"stt_provider": "mock"},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert ok_upload.status_code == 200
+    assert captured_ops[-1] == "speech"
+    assert called["pipeline"] == 1
+
+    # 6. Dùng chung hạn mức giữa /upload và /upload/stream -> lần 2 OK, lần 3 trả 429
+    ok_stream = client.post(
+        "/ai/transcriptions/upload/stream",
+        files={"file": ("a.webm", b"audio-bytes", "audio/webm")},
+        data={"course_id": "CNPM", "stt_provider": "mock"},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert ok_stream.status_code == 200
+    assert called["pipeline"] == 2
+
+    rate_limited = client.post(
+        "/ai/transcriptions/upload",
+        files={"file": ("a.webm", b"audio-bytes", "audio/webm")},
+        data={"stt_provider": "mock"},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert rate_limited.status_code == 429
+    assert called["pipeline"] == 2
+
+    # 7. Upload vượt quá dung lượng cho phép -> 413 & không gọi pipeline
+    rate_limit.reset_rate_limits()
+    monkeypatch.setattr(settings, "max_audio_upload_mb", 1)
+    oversized = client.post(
+        "/ai/transcriptions/upload",
+        files={"file": ("huge.webm", b"x" * (1024 * 1024 + 10), "audio/webm")},
+        data={"stt_provider": "mock"},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert oversized.status_code == 413
+    assert called["pipeline"] == 2
+
+    # 8. Thời lượng vượt quá 5 phút -> 400 & không gọi pipeline
+    rate_limit.reset_rate_limits()
+    monkeypatch.setattr(settings, "max_audio_upload_mb", 25)
+    monkeypatch.setattr(stt_service, "get_audio_duration", lambda _path: 301.0)
+    too_long = client.post(
+        "/ai/transcriptions/upload",
+        files={"file": ("long.webm", b"audio-bytes", "audio/webm")},
+        data={"stt_provider": "groq"},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert too_long.status_code == 400
+    assert called["pipeline"] == 2
+
+    # 9. Sửa lỗi vượt 10.000 ký tự -> 422 & không gọi Gemini
+    too_many_chars = client.post(
+        "/ai/transcriptions/correct",
+        json={"transcript": "a" * 10001},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert too_many_chars.status_code == 422
+    assert called["gemini_correct"] == 0
+
+    # 10. Concurrency limit STT / tài khoản -> 429
+    rate_limit.reset_rate_limits()
+    monkeypatch.setattr(settings, "max_stt_concurrency_per_user", 2)
+    rate_limit.acquire_stt_slot("user:student-1")
+    rate_limit.acquire_stt_slot("user:student-1")
+    try:
+        busy = client.post(
+            "/ai/transcriptions/upload",
+            files={"file": ("a.webm", b"audio-bytes", "audio/webm")},
+            data={"stt_provider": "mock"},
+            headers={"Authorization": "Bearer student-token"},
+        )
+        assert busy.status_code == 429
+        assert called["pipeline"] == 2
+    finally:
+        rate_limit.release_stt_slot("user:student-1")
+        rate_limit.release_stt_slot("user:student-1")
+
+    # 11. Backend xác thực ngừng hoạt động -> 503 & không gọi AI bên ngoài
+    def _backend_down(*args, **kwargs):
+        raise requests.ConnectionError("Backend down")
+
+    monkeypatch.setattr(rag_access.requests, "get", _backend_down)
+    down = client.post(
+        "/ai/transcriptions/correct",
+        json={"transcript": "xin chao"},
+        headers={"Authorization": "Bearer student-token"},
+    )
+    assert down.status_code == 503
+    assert called["gemini_correct"] == 0
 
 
 if __name__ == "__main__":

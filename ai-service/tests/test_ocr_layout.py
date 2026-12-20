@@ -13,6 +13,7 @@ from app.routers import rag_access, rag_documents
 from app.services.rag import indexer, ocr_layout_cache as cache, pdf_extractor as pdf, store
 
 _authorize = rag_access.require_ai_access
+_require_bearer = rag_access.require_bearer_header
 url = "/ai/rag/documents/CNPM/scan.pdf/ocr-layout?page=1"
 digest = "a" * 64
 layout = dict(page=1, image_width=100, image_height=100, words=[])
@@ -60,7 +61,9 @@ def test_cache(monkeypatch):
 
 
 def test_permissions(monkeypatch):
+    monkeypatch.setattr(rag_access, "require_bearer_header", _require_bearer)
     monkeypatch.setattr(rag_access, "require_ai_access", _authorize)
+    rag_access.clear_ai_access_cache()
     def deny(url, **kwargs):
         assert kwargs["params"] == {"operation": "read", "course": "CNPM"}
         return SimpleNamespace(status_code=403, raise_for_status=lambda: None)

@@ -3,8 +3,10 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
+from app.routers.rag_access import ai_access
 from app.schemas.tts_schema import TtsSynthesizeRequest, TtsVoiceOption, TtsVoicesResponse
 from app.services import tts_service
+from app.services.rate_limit import rate_limit
 
 router = APIRouter(prefix="/ai/tts", tags=["tts"])
 
@@ -18,7 +20,7 @@ def list_tts_voices() -> TtsVoicesResponse:
     )
 
 
-@router.post("")
+@router.post("", dependencies=[*ai_access("speech"), rate_limit("tts")])
 async def synthesize_tts_audio(request: TtsSynthesizeRequest) -> Response:
     """Tổng hợp văn bản thành luồng âm thanh MP3 qua Microsoft Edge TTS."""
     try:

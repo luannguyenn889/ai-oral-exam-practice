@@ -78,6 +78,8 @@ app.add_middleware(
         "Content-Range",
         "Content-Length",
         "Content-Disposition",
+        "ETag",
+        "Retry-After",
         "X-TTS-Voice",
         "X-TTS-Cache",
     ],

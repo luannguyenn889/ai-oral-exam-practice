@@ -1,13 +1,15 @@
-﻿@if (modalMode) {
+﻿@if (modalMode || isFullscreen) {
   <div
     class="rag-preview-backdrop"
-    (click)="closePreview()"
+    [class.rag-preview-backdrop--fullscreen]="isFullscreen"
+    (click)="!isFullscreen && closePreview()"
     role="dialog"
     aria-modal="true"
     aria-labelledby="rag-preview-title"
   >
     <div
       class="card file-preview-card file-preview-card--modal"
+      [class.file-preview-card--fullscreen]="isFullscreen"
       (keydown)="onModalKeydown($event)"
       (click)="$event.stopPropagation()"
     >
@@ -24,10 +26,10 @@
   <div class="file-preview-card__header">
     <div class="file-preview-card__info">
       <span class="material-symbols-outlined file-preview-card__icon" aria-hidden="true">
-        {{ isPdfDocument && viewMode === 'pdf' ? 'picture_as_pdf' : 'article' }}
+        {{ viewMode === 'pdf' && canViewPdf ? 'picture_as_pdf' : 'article' }}
       </span>
-      <div>
-        <h3 id="rag-preview-title" class="file-preview-card__title">
+      <div class="file-preview-card__heading">
+        <h3 id="rag-preview-title" class="file-preview-card__title" [title]="fileName">
           {{ fileName }}
         </h3>
         <div class="file-preview-card__meta">
@@ -39,71 +41,205 @@
           @if (!loading && totalChars > 0) {
             <span class="file-preview-card__sub">{{ totalChars | number }} ký tự trích xuất</span>
           }
-          @if (!loading && highlightExcerpt && viewMode === 'text') {
-            <span
-              class="file-preview-card__badge"
-              [class.file-preview-card__badge--found]="excerptSegments.found"
-            >
-              {{
-                excerptSegments.found
-                  ? 'Đã định vị & tô sáng đoạn RAG'
-                  : 'Đoạn RAG đã qua chuẩn hóa dòng'
-              }}
-            </span>
-          }
         </div>
       </div>
     </div>
+
     <div class="file-preview-card__actions">
-      @if (isPdfDocument) {
-        <button type="button" class="btn btn--ghost btn--sm" (click)="toggleViewMode()">
-          <span class="material-symbols-outlined" aria-hidden="true">
-            {{ viewMode === 'pdf' ? 'segment' : 'picture_as_pdf' }}
-          </span>
-          {{ viewMode === 'pdf' ? 'Xem văn bản thuần' : 'Xem trang PDF' }}
-        </button>
-      }
       @if (serverFileUrl) {
+        <a
+          [href]="serverFileUrl"
+          (click)="downloadDocument($event, serverFileUrl)"
+          class="btn btn--secondary btn--sm"
+          title="Tải xuống tệp gốc"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">download</span>
+          Tải xuống
+        </a>
         <a
           [href]="serverFileUrl"
           (click)="openDocument($event, serverFileUrl)"
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn--secondary btn--sm"
+          class="btn btn--ghost btn--sm"
+          title="Mở tệp gốc trong tab mới"
+          aria-label="Mở tệp gốc trong tab mới"
         >
           <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
-          {{ pageStart ? 'Mở file gốc (Trang ' + pageStart + ')' : 'Mở file gốc Server' }}
         </a>
       }
-      <button #modalCloseBtn type="button" class="btn btn--ghost btn--sm" (click)="closePreview()" aria-label="Đóng xem trước tài liệu">
+      @if (viewMode === 'text') {
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm"
+          (click)="toggleFullscreen()"
+          [title]="isFullscreen ? 'Thu nhỏ toàn màn hình (Esc)' : 'Mở toàn màn hình'"
+          [attr.aria-label]="isFullscreen ? 'Thu nhỏ toàn màn hình' : 'Mở toàn màn hình'"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">
+            {{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}
+          </span>
+        </button>
+      }
+      <button
+        #modalCloseBtn
+        type="button"
+        class="btn btn--ghost btn--sm"
+        (click)="closePreview()"
+        aria-label="Đóng xem trước tài liệu"
+        title="Đóng"
+      >
         <span class="material-symbols-outlined" aria-hidden="true">close</span>
-        Đóng
       </button>
     </div>
   </div>
 
-  @if (isPdfDocument && viewMode === 'pdf') {
-    <app-pdf-highlight-viewer
-      [pdfUrl]="resolvedPdfUrl"
-      [initialPage]="pageStart ?? 1"
-      [highlightKind]="highlightKind"
-      [highlightExcerpt]="highlightExcerpt"
-      [highlightTerms]="highlightTerms"
-      [modalMode]="modalMode"
-    />
-  } @else if (loading) {
-    <div class="file-preview-card__empty">
-      <p>Đang đọc nội dung tài liệu trực tiếp từ Server...</p>
-    </div>
-  } @else if (content) {
-    @if (excerptSegments.found) {
-      <pre class="file-preview-content" [class.file-preview-content--modal]="modalMode">{{ excerptSegments.before }}<mark #highlightTarget id="rag-preview-target" class="rag-preview-focus">@for (seg of matchedTermSegments; track $index) {@if (seg.highlighted) {<span class="rag-preview-term">{{ seg.text }}</span>}@else {<span>{{ seg.text }}</span>}}</mark>{{ excerptSegments.after }}</pre>
-    } @else {
-      <pre class="file-preview-content" [class.file-preview-content--modal]="modalMode">{{ content }}</pre>
-    }
-  } @else {
-    <div class="file-preview-card__empty">
-      <p>Tệp này không có nội dung văn bản đọc được.</p>
+  @if (canViewPdf) {
+    <div class="file-preview-mode-bar">
+      <div class="file-preview-tabs" role="tablist" aria-label="Chế độ xem tài liệu">
+        <button
+          type="button"
+          role="tab"
+          class="file-preview-tab"
+          [class.file-preview-tab--active]="viewMode === 'pdf'"
+          [attr.aria-selected]="viewMode === 'pdf'"
+          (click)="selectViewMode('pdf')"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span>
+          Bản gốc
+          @if (isOfficeDocument && !pdfPreviewCached && !resolvedPdfUrl) {
+            <span class="file-preview-tab__hint">PDF</span>
+          }
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="file-preview-tab"
+          [class.file-preview-tab--active]="viewMode === 'text'"
+          [attr.aria-selected]="viewMode === 'text'"
+          (click)="selectViewMode('text')"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">segment</span>
+          Văn bản
+        </button>
+      </div>
+
+      @if (isOfficeDocument && viewMode === 'text') {
+        <span class="file-preview-mode-note">
+          <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
+          {{
+            pdfPreviewCached
+              ? 'Hiển thị nhanh văn bản · Chọn «Bản gốc» để xem PDF đã cache tại đúng đoạn trích'
+              : 'Hiển thị nhanh văn bản trích xuất · Chọn «Bản gốc» để chuyển đổi bố cục PDF'
+          }}
+        </span>
+      }
     </div>
   }
+
+  <div class="file-preview-body" [class.file-preview-body--fullscreen]="isFullscreen">
+    @if (viewMode === 'pdf' && canViewPdf) {
+      @if (resolvedPdfUrl) {
+        <app-pdf-highlight-viewer
+          [pdfUrl]="resolvedPdfUrl"
+          [initialPage]="effectivePdfInitialPage"
+          [hasVerifiedPageHint]="hasVerifiedPageHint"
+          [textPositionRatio]="textPositionRatio"
+          [highlightKind]="highlightKind"
+          [highlightExcerpt]="highlightExcerpt"
+          [highlightTerms]="highlightTerms"
+          [modalMode]="modalMode"
+          [isOfficeConversion]="isOfficeDocument"
+          [isFullscreen]="isFullscreen"
+          (fullscreenToggle)="toggleFullscreen()"
+        />
+      } @else {
+        <div class="file-preview-card__empty">
+          <span class="ui-spinner" aria-hidden="true"></span>
+          <p>Đang chuẩn bị bản gốc PDF từ máy chủ...</p>
+        </div>
+      }
+    } @else if (loading) {
+      <div class="file-preview-card__empty">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <p>Đang đọc nội dung văn bản tài liệu...</p>
+      </div>
+    } @else if (textError) {
+      <div class="file-preview-card__empty file-preview-card__empty--error">
+        <span class="material-symbols-outlined" aria-hidden="true">error_outline</span>
+        <p>{{ textError }}</p>
+        <button type="button" class="btn btn--secondary btn--sm" (click)="selectViewMode('text')">
+          Thử lại
+        </button>
+      </div>
+    } @else if (content) {
+      <div class="file-preview-text-wrap" [class.file-preview-text-wrap--fullscreen]="isFullscreen">
+        @if (excerptSegments.found) {
+          <div class="file-preview-content" [class.file-preview-content--modal]="modalMode" [class.file-preview-content--fullscreen]="isFullscreen">
+            @if (hasHiddenBeforeText) {
+              <div class="file-preview-expand-bar">
+                <button type="button" class="btn btn--ghost btn--sm" (click)="expandTextBefore()">
+                  <span class="material-symbols-outlined" aria-hidden="true">expand_less</span>
+                  Xem thêm nội dung phía trên
+                </button>
+              </div>
+            }
+            <pre class="file-preview-pre">{{ visibleBeforeText }}<mark #highlightTarget id="rag-preview-target" class="rag-preview-focus">@for (seg of matchedTermSegments; track $index) {@if (seg.highlighted) {<span class="rag-preview-term">{{ seg.text }}</span>}@else {<span>{{ seg.text }}</span>}}</mark>{{ visibleAfterText }}</pre>
+            @if (hasHiddenAfterText) {
+              <div class="file-preview-expand-bar">
+                <button type="button" class="btn btn--ghost btn--sm" (click)="expandTextAfter()">
+                  <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+                  Xem thêm nội dung phía dưới
+                </button>
+              </div>
+            }
+          </div>
+        } @else {
+          <div class="file-preview-content" [class.file-preview-content--modal]="modalMode" [class.file-preview-content--fullscreen]="isFullscreen">
+            <pre class="file-preview-pre">{{ visibleFullText }}</pre>
+            @if (hasHiddenFullText) {
+              <div class="file-preview-expand-bar">
+                <button type="button" class="btn btn--ghost btn--sm" (click)="expandFullText()">
+                  <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+                  Xem thêm nội dung ({{ content.length - visibleFullText.length | number }} ký tự còn lại)
+                </button>
+              </div>
+            }
+          </div>
+        }
+
+        @if (highlightExcerpt) {
+          <div class="file-preview-text-footer">
+            <span
+              class="file-preview-card__badge"
+              [class.file-preview-card__badge--found]="excerptSegments.found"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">
+                {{ excerptSegments.found ? 'check_circle' : 'info' }}
+              </span>
+              {{
+                excerptSegments.found
+                  ? 'Đã tìm thấy đoạn trích trong văn bản'
+                  : 'Đoạn trích đã được chuẩn hóa dòng'
+              }}
+            </span>
+            @if (excerptSegments.found) {
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                (click)="scrollToTextHighlight()"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">my_location</span>
+                Đến đoạn trích
+              </button>
+            }
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="file-preview-card__empty">
+        <p>Tệp này không có nội dung văn bản đọc được.</p>
+      </div>
+    }
+  </div>
 </ng-template>

@@ -549,10 +549,15 @@
     <app-rag-document-preview
       [fileName]="previewingFile"
       [loading]="previewLoading"
+      [textError]="previewError"
       [content]="previewContent"
       [totalChars]="previewTotalChars"
       [serverFileUrl]="getServerFileUrl(previewingFile)"
       [pdfPreviewUrl]="previewPdfUrl"
+      [pdfPreviewAvailable]="previewPdfAvailable"
+      [pdfPreviewCached]="previewPdfCached"
+      (textRequested)="requestPreviewText()"
+      (pdfRequested)="requestPreviewPdf()"
       (closed)="closeFilePreview()"
     />
   }

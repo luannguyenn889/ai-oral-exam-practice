@@ -1,4 +1,4 @@
-﻿<div class="pdf-viewer">
+﻿<div class="pdf-viewer" [class.pdf-viewer--fullscreen]="isFullscreen">
   <div class="pdf-viewer__toolbar">
     <div class="pdf-viewer__nav">
       <button
@@ -6,14 +6,13 @@
         class="btn btn--secondary btn--xs"
         (click)="prevPage()"
         [disabled]="loadingDocument || currentPage <= 1"
-        title="Trang trước"
+        title="Trang trước (←)"
         aria-label="Trang trước"
       >
         <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
       </button>
 
       <label class="pdf-viewer__page-label">
-        Trang
         <input
           type="number"
           class="pdf-viewer__page-input"
@@ -33,57 +32,21 @@
         class="btn btn--secondary btn--xs"
         (click)="nextPage()"
         [disabled]="loadingDocument || totalPages === 0 || currentPage >= totalPages"
-        title="Trang sau"
+        title="Trang sau (→)"
         aria-label="Trang sau"
       >
         <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
       </button>
-
-      @if (highlightExcerpt && (ragMatchedPage || initialPage)) {
-        <button
-          type="button"
-          class="btn btn--ghost btn--xs pdf-viewer__jump-btn"
-          (click)="jumpToRagTarget()"
-          [disabled]="loadingDocument"
-          title="Nhảy về trang chứa đoạn trích RAG"
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">my_location</span>
-          Đoạn RAG (Trang {{ ragMatchedPage || initialPage }})
-        </button>
-      }
     </div>
 
     <div class="pdf-viewer__right">
-      @if (highlightExcerpt && !loadingDocument && !loadError) {
-        <span
-          class="pdf-viewer__status"
-          [class.pdf-viewer__status--matched]="excerptHighlightedOnPage"
-        >
-          @if (ocrLoading) {
-            <span class="ocr-spinner" aria-hidden="true"></span> Đang nhận diện chữ trang scan…
-          } @else if (ocrError) {
-            {{ ocrError }}
-          } @else if (highlightSource === 'ocr') {
-            @if (ocrMatchTier === 'keywords') {
-              Đã tô từ khóa đặc trưng trên bản scan
-            } @else if (excerptHighlightedOnPage) {
-              ✓ Đã tìm thấy đoạn trích trên bản scan
-            } @else {
-              Không khớp trên bản scan. Hãy xem văn bản thuần để đối chiếu.
-            }
-          } @else if (!renderingPage) {
-            {{ excerptHighlightedOnPage ? 'Đã tô sáng đoạn trích' : 'Không khớp ở trang ' + currentPage }}
-          }
-        </span>
-      }
-
       <div class="pdf-viewer__zoom">
         <button
           type="button"
           class="btn btn--secondary btn--xs"
           (click)="zoomOut()"
           [disabled]="loadingDocument || scale <= 0.7"
-          title="Thu nhỏ"
+          title="Thu nhỏ (-)"
           aria-label="Thu nhỏ PDF"
         >
           <span class="material-symbols-outlined" aria-hidden="true">remove</span>
@@ -94,29 +57,66 @@
           class="btn btn--secondary btn--xs"
           (click)="zoomIn()"
           [disabled]="loadingDocument || scale >= 2.4"
-          title="Phóng to"
+          title="Phóng to (+)"
           aria-label="Phóng to PDF"
         >
           <span class="material-symbols-outlined" aria-hidden="true">add</span>
         </button>
+        <button
+          type="button"
+          class="btn btn--xs"
+          [class.btn--primary]="fitWidthMode"
+          [class.btn--secondary]="!fitWidthMode"
+          (click)="toggleFitWidth()"
+          [disabled]="loadingDocument || totalPages === 0"
+          [attr.aria-pressed]="fitWidthMode"
+          title="Vừa chiều rộng khung xem (0)"
+          aria-label="Vừa chiều rộng khung xem"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">fit_width</span>
+          Vừa khung
+        </button>
       </div>
+
+      <button
+        type="button"
+        class="btn btn--secondary btn--xs"
+        (click)="fullscreenToggle.emit()"
+        [title]="isFullscreen ? 'Thu nhỏ toàn màn hình (Esc)' : 'Mở toàn màn hình'"
+        [attr.aria-label]="isFullscreen ? 'Thu nhỏ toàn màn hình' : 'Mở toàn màn hình'"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">
+          {{ isFullscreen ? 'fullscreen_exit' : 'fullscreen' }}
+        </span>
+      </button>
     </div>
   </div>
 
   <div
     #scrollViewport
     class="pdf-viewer__viewport"
-    [class.pdf-viewer__viewport--modal]="modalMode"
+    [class.pdf-viewer__viewport--modal]="modalMode && !isFullscreen"
+    [class.pdf-viewer__viewport--fullscreen]="isFullscreen"
   >
     @if (loadError) {
       <div class="pdf-viewer__state pdf-viewer__state--error">
         <span class="material-symbols-outlined" aria-hidden="true">error_outline</span>
         <p>{{ loadError }}</p>
+        <button type="button" class="btn btn--secondary btn--sm" (click)="retryLoad()">
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          Thử lại
+        </button>
       </div>
     } @else if (loadingDocument) {
       <div class="pdf-viewer__state">
         <span class="ui-spinner" aria-hidden="true"></span>
-        <p>Đang tải &amp; dựng trang PDF kèm lớp tô sáng RAG...</p>
+        <p>
+          {{
+            isOfficeConversion
+              ? 'Đang chuyển đổi & tải bản gốc PDF từ máy chủ...'
+              : 'Đang tải trang PDF...'
+          }}
+        </p>
       </div>
     } @else {
       <div
@@ -155,4 +155,54 @@
       </div>
     }
   </div>
+
+  @if (hasHighlightQuery && !loadingDocument && !loadError) {
+    <div class="pdf-viewer__footer">
+      <span
+        class="pdf-viewer__status"
+        [class.pdf-viewer__status--matched]="excerptHighlightedOnPage"
+        [class.pdf-viewer__status--error]="!!ocrError"
+      >
+        @if (ocrLoading) {
+          <span class="ocr-spinner" aria-hidden="true"></span> Đang nhận diện chữ trang scan…
+        } @else if (ocrError) {
+          <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+          {{ ocrError }}
+        } @else if (highlightSource === 'ocr') {
+          @if (ocrMatchTier === 'keywords') {
+            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+            Đã tô từ khóa đặc trưng trên bản scan
+          } @else if (excerptHighlightedOnPage) {
+            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+            Đã tìm thấy đoạn trích trên bản scan
+          } @else {
+            <span class="material-symbols-outlined" aria-hidden="true">info</span>
+            Không khớp trên bản scan. Hãy chuyển sang tab Văn bản để đối chiếu.
+          }
+        } @else if (!renderingPage) {
+          <span class="material-symbols-outlined" aria-hidden="true">
+            {{ excerptHighlightedOnPage ? 'check_circle' : 'info' }}
+          </span>
+          {{
+            excerptHighlightedOnPage
+              ? 'Đã tìm thấy đoạn trích'
+              : 'Không khớp ở trang ' + currentPage
+          }}
+        }
+      </span>
+
+      @if (ragMatchedPage || (hasVerifiedPageHint && initialPage)) {
+        <button
+          type="button"
+          class="btn btn--ghost btn--xs pdf-viewer__jump-btn"
+          (click)="jumpToRagTarget()"
+          [disabled]="loadingDocument"
+          title="Nhảy về trang chứa đoạn trích RAG"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">my_location</span>
+          Đến đoạn trích (Trang {{ ragMatchedPage || initialPage }})
+        </button>
+      }
+    </div>
+  }
 </div>

@@ -634,25 +634,29 @@ export class AiChatMarkdownComponent implements OnChanges {
   }
 
   private parseInline(text: string, autoBoldLeadIn: boolean): InlineToken[] {
-    // Chuẩn hóa đa ref trong ngoặc và biến thể lỗi của LLM (VD: "(REF-1, REF-2)", "[REF 7]", "REF-7]")
+    // Chuẩn hóa đa ref trong ngoặc và biến thể lỗi của LLM (VD: "(REF-1, REF-2)", "[REF 7]", "REF-7]", "REF-3")
     let cleaned = text
       .replace(
         /\(\s*((?:\[?REF[-\s]*\d+\]?(?:\s*[,;]\s*)?)+)\s*\)/gi,
         (_m, inner: string) => inner.replace(/\s*[,;]\s*/g, ' '),
       )
       .replace(/\[?REF[-\s]+(\d+)\]/gi, '[REF-$1]')
-      .replace(/\[REF[-\s]+(\d+)\b(?!\])/gi, '[REF-$1]');
+      .replace(/\[REF[-\s]+(\d+)\b(?!\])/gi, '[REF-$1]')
+      .replace(/(?<!\[)\bREF[-\s]+(\d+)\b(?!\])/gi, '[REF-$1]');
 
     // Loại bỏ ref vượt ngoài số lượng nguồn thực tế để không rò tag kỹ thuật (VD: [REF-7] khi chỉ có 1 nguồn)
     cleaned = cleaned
-      .replace(/\s*\[REF-(\d+)\]/gi, (full, numStr: string) => {
+      .replace(/\s*\[REF-(\d+)\]/gi, (_full, numStr: string) => {
         const refNum = parseInt(numStr, 10);
         if (this.citations.length > 0 && refNum >= 1 && refNum <= this.citations.length) {
           return ` [REF-${refNum}]`;
         }
         return '';
       })
+      .replace(/(\[REF-\d+\])\s*[,;]+\s*(?=\[REF-\d+\])/g, '$1 ')
       .replace(/\s+([.,;:!?])/g, '$1')
+      .replace(/[,;]+\s*([.!?])/g, '$1')
+      .replace(/,\s*,+/g, ',')
       .trim();
 
     if (autoBoldLeadIn && !cleaned.startsWith('**')) {

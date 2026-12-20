@@ -21,6 +21,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { Course, RagStatus } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
+import { isPdfSource } from '../../../shared/utils/rag-highlight.util';
 import { GoogleDrivePickerService } from './google-drive-picker.service';
 import { RagDocumentPreviewComponent } from './rag-document-preview/rag-document-preview.component';
 import { RagSearchTesterComponent } from './rag-search-tester/rag-search-tester.component';
@@ -54,6 +55,7 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
 
   private ragStatusSub: Subscription | null = null;
+  private previewSub: Subscription | null = null;
 
   courseId = '';
   courses: Course[] = [];
@@ -67,9 +69,12 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
   isServerFilesCollapsed = false;
   previewingFile: string | null = null;
   previewLoading = false;
+  previewError: string | null = null;
   previewContent = '';
   previewTotalChars = 0;
   previewPdfUrl = '';
+  previewPdfAvailable = false;
+  previewPdfCached = false;
   deletingFile: string | null = null;
 
   // Cấu hình RAG theo học phần
@@ -188,6 +193,8 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
     // Chỉ hủy lắng nghe của component; KHÔNG dừng tiến trình upload hoặc polling RAG nền
     this.ragStatusSub?.unsubscribe();
     this.ragStatusSub = null;
+    this.previewSub?.unsubscribe();
+    this.previewSub = null;
   }
 
   onCourseSelect(courseCode: string): void {
@@ -432,41 +439,83 @@ export class CourseDocumentsComponent implements OnInit, OnDestroy {
   }
 
   openFilePreview(fileName: string): void {
+    this.previewSub?.unsubscribe();
+    this.previewSub = null;
     this.previewingFile = fileName;
-    this.previewLoading = true;
+    this.previewError = null;
     this.previewContent = '';
     this.previewTotalChars = 0;
-    this.previewPdfUrl = fileName.trim().toLowerCase().endsWith('.pdf')
-      ? this.aiRagService.getDocumentPdfPreviewUrl(this.ragCourseCode, fileName)
-      : '';
 
-    this.aiRagService.previewCourseDocument(this.ragCourseCode, fileName).subscribe({
+    if (isPdfSource(fileName)) {
+      this.previewPdfUrl = this.aiRagService.getDocumentPdfPreviewUrl(this.ragCourseCode, fileName);
+      this.previewPdfAvailable = true;
+      this.previewPdfCached = true;
+      this.previewLoading = false;
+      return;
+    }
+
+    this.previewPdfUrl = '';
+    this.previewPdfAvailable = false;
+    this.previewPdfCached = false;
+    this.fetchPreviewText(fileName);
+  }
+
+  requestPreviewText(): void {
+    if (!this.previewingFile || this.previewLoading || this.previewContent) return;
+    this.fetchPreviewText(this.previewingFile);
+  }
+
+  requestPreviewPdf(): void {
+    if (!this.previewingFile || this.previewPdfUrl) return;
+    this.previewPdfUrl = this.aiRagService.getDocumentPdfPreviewUrl(
+      this.ragCourseCode,
+      this.previewingFile,
+    );
+  }
+
+  private fetchPreviewText(fileName: string): void {
+    this.previewSub?.unsubscribe();
+    this.previewLoading = true;
+    this.previewError = null;
+
+    this.previewSub = this.aiRagService.previewCourseDocument(this.ragCourseCode, fileName).subscribe({
       next: (res) => {
+        if (this.previewingFile !== fileName) return;
         this.previewContent = res.content;
         this.previewTotalChars = res.totalChars;
-        if (res.pdfPreviewAvailable) {
+        this.previewPdfAvailable = Boolean(res.pdfPreviewAvailable);
+        this.previewPdfCached = Boolean(res.pdfPreviewCached);
+        if (this.previewPdfCached && !this.previewPdfUrl) {
           this.previewPdfUrl = this.aiRagService.getDocumentPdfPreviewUrl(
             this.ragCourseCode,
             fileName,
           );
         }
         this.previewLoading = false;
+        this.previewSub = null;
       },
       error: (err) => {
+        if (this.previewingFile !== fileName) return;
         this.previewLoading = false;
-        this.previewingFile = null;
-        this.previewPdfUrl = '';
-        this.toast.error(err?.error?.detail || 'Không thể đọc nội dung tài liệu từ Server.');
+        this.previewSub = null;
+        const msg = err?.error?.detail || 'Không thể đọc nội dung văn bản tài liệu từ Server.';
+        this.previewError = msg;
+        this.toast.error(msg);
       },
     });
   }
 
   closeFilePreview(): void {
+    this.previewSub?.unsubscribe();
+    this.previewSub = null;
     this.previewingFile = null;
     this.previewLoading = false;
+    this.previewError = null;
     this.previewContent = '';
     this.previewTotalChars = 0;
     this.previewPdfUrl = '';
+    this.previewPdfAvailable = false;
+    this.previewPdfCached = false;
   }
 
   async deleteDocument(fileName: string): Promise<void> {

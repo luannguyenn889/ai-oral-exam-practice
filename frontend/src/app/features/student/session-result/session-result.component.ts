@@ -4,7 +4,13 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { PracticeApi } from '../../../data-access/api/practice.api';
-import { AiRagService, TtsVoiceOption } from '../../../core/services/ai-rag.service';
+import {
+  AiRagService,
+  TtsVoiceOption,
+  extractAiHttpStatus,
+  formatAiHttpError,
+} from '../../../core/services/ai-rag.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { CriterionEvaluation, Evaluation, PracticeSession, Question } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
@@ -29,6 +35,7 @@ export class SessionResultComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private practiceApi = inject(PracticeApi);
   private aiRagService = inject(AiRagService);
+  private toast = inject(ToastService);
   private ngZone = inject(NgZone);
 
   sessionId = '';
@@ -278,9 +285,16 @@ export class SessionResultComponent implements OnInit, OnDestroy {
           this.ttsObjectUrlCache.set(cacheKey, objectUrl);
           this.playTtsAudioUrl(objectUrl, feedbackText);
         },
-        error: () => {
+        error: (err) => {
           this.ttsSubscription = null;
           this.isLoadingTts = false;
+          const status = extractAiHttpStatus(err);
+          if (status === 401 || status === 403 || status === 429 || status === 503) {
+            this.toast.error(
+              formatAiHttpError(err, 'Không thể tổng hợp giọng nói từ máy chủ AI.'),
+            );
+            return;
+          }
           this.speakWithBrowserFallback(feedbackText);
         },
       });

@@ -478,6 +478,76 @@ def _attach_page_numbers(
     return chunks
 
 
+def _attach_char_offsets(
+    chunks: list[dict[str, Any]],
+    raw_text: str,
+) -> list[dict[str, Any]]:
+    """Gắn vị trí ký tự (start_offset, end_offset) tương đối trên raw_text cho từng chunk theo thứ tự tăng dần."""
+    if not chunks or not raw_text:
+        return chunks
+
+    text_len = len(raw_text)
+    cursor = 0
+
+    def _find_slice(probe: str, start_from: int, end_at: int) -> Optional[tuple[int, int]]:
+        if not probe:
+            return None
+        pos = raw_text.find(probe, start_from, end_at)
+        if pos != -1:
+            return pos, pos + len(probe)
+        words = [w for w in probe.split() if w]
+        if len(words) < 4:
+            return None
+        pattern = r"\s+".join(re.escape(w) for w in words[:10])
+        m = re.search(pattern, raw_text[start_from:end_at])
+        if m:
+            return start_from + m.start(), start_from + m.end()
+        return None
+
+    for chunk in chunks:
+        body = _strip_section_header(str(chunk.get("text", "")))
+        if len(body) < 16:
+            continue
+
+        # Lấy đoạn đầu thực sự (tránh dòng tiêu đề/ngắt dòng ngắn)
+        first_line = next((ln.strip() for ln in body.split("\n") if len(ln.strip()) >= 16), body)
+        head_probes = [first_line[:48].strip(), first_line[:28].strip()]
+        search_start = max(0, cursor - 260)
+        near_end = min(text_len, search_start + 12000)
+
+        hit: Optional[tuple[int, int]] = None
+        for probe in head_probes:
+            if len(probe) < 12:
+                continue
+            hit = _find_slice(probe, search_start, near_end)
+            if hit is None and near_end < text_len:
+                hit = _find_slice(probe, near_end, text_len)
+            if hit is None and search_start > 0:
+                hit = _find_slice(probe, 0, search_start)
+            if hit is not None:
+                break
+
+        if hit is None:
+            continue
+
+        start_offset = hit[0]
+        end_offset = min(text_len, max(hit[1], start_offset + len(body)))
+        tail_words = body.split()
+        if len(tail_words) >= 6:
+            tail_probe = " ".join(tail_words[-6:])
+            tail_limit = min(text_len, start_offset + len(body) + 320)
+            tail_hit = _find_slice(tail_probe, start_offset, tail_limit)
+            if tail_hit is not None and tail_hit[1] > start_offset:
+                end_offset = tail_hit[1]
+
+        chunk["start_offset"] = int(start_offset)
+        chunk["end_offset"] = int(end_offset)
+        if start_offset >= cursor - 260:
+            cursor = max(cursor, start_offset)
+
+    return chunks
+
+
 def chunk_text(
     text: str,
     source_name: str,
@@ -518,4 +588,5 @@ def chunk_text(
             overlap=overlap if overlap is not None else rec_overlap,
         )
     raw_chunks = _attach_page_numbers(raw_chunks, page_entries)
+    raw_chunks = _attach_char_offsets(raw_chunks, text)
     return _apply_chunk_context_smoothing(raw_chunks)

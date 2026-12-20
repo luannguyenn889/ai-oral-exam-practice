@@ -219,6 +219,8 @@ export interface RagChunkResult {
   method: string;
   pageStart?: number | null;
   pageEnd?: number | null;
+  startOffset?: number | null;
+  endOffset?: number | null;
   matchedTerms?: string[];
 }
 

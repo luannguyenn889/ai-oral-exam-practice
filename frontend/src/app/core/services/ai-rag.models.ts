@@ -205,6 +205,8 @@ export interface RawRagChunkItem {
   method: string;
   page_start?: number | null;
   page_end?: number | null;
+  start_offset?: number | null;
+  end_offset?: number | null;
   matched_terms?: string[];
 }
 

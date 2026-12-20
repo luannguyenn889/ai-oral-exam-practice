@@ -63,6 +63,49 @@ def _format_rag_blocks_and_citations(
     return "\n\n".join(blocks), citations
 
 
+def _normalize_and_renumber_refs(
+    reply_text: str,
+    citations: list[dict[str, Any]],
+) -> tuple[str, list[dict[str, Any]]]:
+    """Chuẩn hóa mọi biến thể REF-k, lọc nguồn hợp lệ và đánh số lại [REF-1], [REF-2]... khớp 1-1 với citations."""
+    text = reply_text or ""
+    # Chuẩn hóa nhóm trong ngoặc: (REF-1, REF-2) hoặc ([REF-1], [REF-2]) -> [REF-1] [REF-2]
+    text = re.sub(
+        r"\(\s*((?:\[?REF[-\s]*\d{1,3}\]?(?:\s*[,;]\s*)?)+)\s*\)",
+        lambda m: re.sub(r"\s*[,;]\s*", " ", m.group(1)),
+        text,
+        flags=re.IGNORECASE,
+    )
+    # Chuẩn hóa tất cả dạng [REF-3], REF-3], [REF-3, và dạng trần REF-3 -> [REF-3]
+    text = re.sub(r"\[?REF[-\s]+(\d{1,3})\]?", r"[REF-\1]", text, flags=re.IGNORECASE)
+
+    found_refs = [int(r) for r in re.findall(r"\[REF-(\d{1,3})\]", text)]
+    valid_refs = list(dict.fromkeys(r for r in found_refs if 1 <= r <= len(citations)))
+    selected_citations = [citations[r - 1] for r in valid_refs]
+    remap = {old_ref: new_idx for new_idx, old_ref in enumerate(valid_refs, start=1)}
+
+    def _replace_ref(match: re.Match[str]) -> str:
+        old_ref = int(match.group(1))
+        new_idx = remap.get(old_ref)
+        return f" [REF-{new_idx}]" if new_idx is not None else ""
+
+    text = re.sub(r"[ \t]*\[REF-(\d{1,3})\]", _replace_ref, text)
+    # Bỏ dấu phẩy/chấm phẩy nằm giữa hai badge liên tiếp: [REF-1], [REF-2] -> [REF-1] [REF-2]
+    while True:
+        updated = re.sub(r"(\[REF-\d+\])[ \t]*[,;]+[ \t]*(\[REF-\d+\])", r"\1 \2", text)
+        if updated == text:
+            break
+        text = updated
+    # Khử badge trùng lặp đứng cạnh nhau: [REF-1] [REF-1] -> [REF-1]
+    text = re.sub(r"(\[REF-\d+\])(?:[ \t]+\1)+", r"\1", text)
+    # Dọn khoảng trắng và dấu câu thừa: "nguồn lực [REF-1] ,." -> "nguồn lực [REF-1]."
+    text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
+    text = re.sub(r"[,;]+[ \t]*([.!?])", r"\1", text)
+    text = re.sub(r",[ \t]*,+", ",", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip(), selected_citations
+
+
 def _build_role_instruction(user_role: str, in_exam_room: bool) -> str:
     if user_role in ("instructor", "admin"):
         return (
@@ -202,7 +245,7 @@ def chat_with_rag_assistant(
         f"TIN NHẮN MỚI CỦA NGƯỜI DÙNG:\n{clean_msg}\n\n"
         "QUY TẮC TRẢ LỜI:\n"
         "1. BẮT BUỘC viết bằng tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả.\n"
-        "2. Sau mỗi ý dựa trên giáo trình, ghi [REF-k] tương ứng. Chỉ sử dụng mã trong ngữ cảnh đã cho.\n"
+        "2. Sau MỖI ý/gạch đầu dòng dựa trên giáo trình, ghi [REF-k] tương ứng (kể cả khi nhiều ý liên tiếp cùng dùng một nguồn). Chỉ sử dụng mã trong ngữ cảnh đã cho.\n"
         "3. Trình bày gọn gàng bằng văn bản thuần (xuống dòng và dùng `- ` cho các ý chính), tránh dùng thẻ HTML hay bảng Markdown rối mắt.\n"
         "4. Độ dài vừa phải (khoảng 60–220 từ trừ khi người dùng yêu cầu phân tích sâu)."
     )
@@ -216,9 +259,7 @@ def chat_with_rag_assistant(
             )
         )
         reply_text = _clean_html_to_text((response.text or "").strip())
-        used_refs = dict.fromkeys(int(ref) for ref in re.findall(r"\[REF-([0-9]{1,3})\]", reply_text))
-        selected_citations = [citations[ref - 1] for ref in used_refs if 1 <= ref <= len(citations)]
-        reply_text = re.sub(r"[ \t]*\[REF-[0-9]{1,3}\]", "", reply_text).strip()
+        reply_text, selected_citations = _normalize_and_renumber_refs(reply_text, citations)
         if not reply_text:
             reply_text = _build_fallback_reply(clean_msg, user_role, citations)
             selected_citations = citations[:1]

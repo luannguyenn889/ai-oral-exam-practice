@@ -48,7 +48,12 @@ class TranscriptionResponse(BaseModel):
 
 
 class SpellCorrectionRequest(BaseModel):
-    transcript: str = Field(..., min_length=1, description="Văn bản thô cần sửa lỗi chính tả/thuật ngữ")
+    transcript: str = Field(
+        ...,
+        min_length=1,
+        max_length=10000,
+        description="Văn bản thô cần sửa lỗi chính tả/thuật ngữ",
+    )
     question_text: str = Field(default="", description="Câu hỏi đề thi")
     rubric_summary: str = Field(default="", description="Tóm tắt các tiêu chí Rubric")
     correction_model: Optional[str] = Field(

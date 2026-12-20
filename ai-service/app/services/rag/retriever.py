@@ -108,6 +108,8 @@ def _search_candidates_for_query(
         n_type: Any,
         page_start: Any = None,
         page_end: Any = None,
+        start_offset: Any = None,
+        end_offset: Any = None,
     ) -> dict[str, Any]:
         if chunk_id not in candidates:
             candidates[chunk_id] = {
@@ -121,6 +123,8 @@ def _search_candidates_for_query(
                 "noise_type": n_type,
                 "page_start": page_start,
                 "page_end": page_end,
+                "start_offset": start_offset,
+                "end_offset": end_offset,
                 "dense_sim": None,
                 "dense_distance": None,
                 "dense_rank": 999,
@@ -162,6 +166,8 @@ def _search_candidates_for_query(
                     meta.get("noise_type"),
                     meta.get("page_start"),
                     meta.get("page_end"),
+                    meta.get("start_offset"),
+                    meta.get("end_offset"),
                 )
                 entry[dense_rank_key] = min(entry[dense_rank_key], rank)
                 if record_primary_metrics:
@@ -199,6 +205,8 @@ def _search_candidates_for_query(
                         b_doc.get("noise_type"),
                         b_doc.get("page_start"),
                         b_doc.get("page_end"),
+                        b_doc.get("start_offset"),
+                        b_doc.get("end_offset"),
                     )
                     entry[bm25_rank_key] = min(entry[bm25_rank_key], rank)
                     if record_primary_metrics:

@@ -9,7 +9,7 @@ import {
   PracticeEvaluationStage,
   PracticeEvaluationStreamEvent,
 } from '../../../data-access/api/practice.api';
-import { AiRagService } from '../../../core/services/ai-rag.service';
+import { AiRagService, formatAiHttpError } from '../../../core/services/ai-rag.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { PracticeSession, Question } from '../../../shared/models';
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
@@ -155,9 +155,11 @@ export class TranscriptReviewComponent implements OnInit, OnDestroy {
             'Đã nhận bản chép lời để kiểm tra lại chính tả và thuật ngữ theo ngữ cảnh câu hỏi.',
           );
         },
-        error: () => {
+        error: (err) => {
           this.correcting = false;
-          this.toast.error('Không thể kết nối AI Service để hiệu đính chính tả.');
+          this.toast.error(
+            formatAiHttpError(err, 'Không thể kết nối AI Service để hiệu đính chính tả.'),
+          );
         },
       });
   }

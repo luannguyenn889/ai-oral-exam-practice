@@ -1,135 +1,72 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, Output } from '@angular/core';
+import type { ECElementEvent } from 'echarts/core';
 import { MaeBucket, MaeScorePair } from '../../../../shared/models';
+import {
+  EchartsBoxComponent,
+  EChartsOption,
+} from '../../../../shared/components/echarts-box/echarts-box.component';
+
+function escapeHtml(text: string): string {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 @Component({
   selector: 'app-mae-charts',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, EchartsBoxComponent],
   template: `
     <div class="mae-charts-grid">
-      <!-- Biểu đồ phân tán: Điểm AI vs Điểm Giảng viên -->
       <section class="mae-chart-card">
         <div class="mae-chart-card__head">
           <div>
-            <h3>Tương quan Điểm AI vs Điểm Giảng viên</h3>
-            <p>Đường chéo nét đứt là chuẩn tuyệt đối (y = x), vùng xanh là ngưỡng đồng thuận ±1.0đ</p>
+            <h3>Tương quan điểm AI và Giảng viên</h3>
+            <p>Đường nét đứt là chuẩn khớp tuyệt đối (y = x). Nhấp vào điểm để mở nhanh bài làm.</p>
           </div>
           <span class="mae-chart-badge">{{ pairs.length }} cặp điểm</span>
         </div>
 
-        @if (pairs.length === 0) {
+        @if (pairs.length === 0 || !scatterOption) {
           <div class="mae-chart-empty">
             Chưa có bài chấm đối chiếu nào để vẽ biểu đồ tương quan.
           </div>
         } @else {
-          <div class="mae-scatter-wrap">
-            <svg viewBox="0 0 360 250" class="mae-scatter-svg" role="img" aria-label="Biểu đồ tương quan điểm AI và Giảng viên">
-              <!-- Lưới tọa độ -->
-              @for (tick of ticks; track tick) {
-                <line
-                  [attr.x1]="padL"
-                  [attr.x2]="padL + plotW"
-                  [attr.y1]="toY(tick)"
-                  [attr.y2]="toY(tick)"
-                  class="grid-line"
-                />
-                <line
-                  [attr.x1]="toX(tick)"
-                  [attr.x2]="toX(tick)"
-                  [attr.y1]="padT"
-                  [attr.y2]="padT + plotH"
-                  class="grid-line"
-                />
-                <text [attr.x]="padL - 8" [attr.y]="toY(tick) + 4" class="axis-tick" text-anchor="end">
-                  {{ tick }}
-                </text>
-                <text [attr.x]="toX(tick)" [attr.y]="padT + plotH + 16" class="axis-tick" text-anchor="middle">
-                  {{ tick }}
-                </text>
-              }
-
-              <!-- Dải đồng thuận ±1.0 điểm -->
-              <polygon [attr.points]="toleranceBandPoints" class="tolerance-band" />
-
-              <!-- Đường chuẩn y = x -->
-              <line
-                [attr.x1]="toX(0)"
-                [attr.y1]="toY(0)"
-                [attr.x2]="toX(10)"
-                [attr.y2]="toY(10)"
-                class="diagonal-line"
-              />
-
-              <!-- Trục X / Y -->
-              <line [attr.x1]="padL" [attr.y1]="padT + plotH" [attr.x2]="padL + plotW" [attr.y2]="padT + plotH" class="axis-line" />
-              <line [attr.x1]="padL" [attr.y1]="padT" [attr.x2]="padL" [attr.y2]="padT + plotH" class="axis-line" />
-
-              <text [attr.x]="padL + plotW / 2" [attr.y]="245" class="axis-label" text-anchor="middle">
-                Điểm Giảng viên (0 – 10)
-              </text>
-              <text
-                x="14"
-                [attr.y]="padT + plotH / 2"
-                class="axis-label"
-                text-anchor="middle"
-                [attr.transform]="'rotate(-90, 14, ' + (padT + plotH / 2) + ')'"
-              >
-                Điểm AI (0 – 10)
-              </text>
-
-              <!-- Các điểm dữ liệu -->
-              @for (p of pairs; track p.recordId) {
-                <circle
-                  [attr.cx]="toX(p.instructorScore)"
-                  [attr.cy]="toY(p.aiScore)"
-                  r="5.5"
-                  [attr.class]="'scatter-dot ' + getDotClass(p.absDiff)"
-                  (click)="selectPair.emit(p.recordId)"
-                >
-                  <title>{{ p.studentName }} ({{ p.courseCode }}) — GV: {{ p.instructorScore }} | AI: {{ p.aiScore }} | Lệch: {{ p.absDiff }}</title>
-                </circle>
-              }
-            </svg>
-          </div>
+          <app-echarts-box
+            [option]="scatterOption"
+            height="255px"
+            ariaLabel="Biểu đồ phân tán tương quan điểm AI và Giảng viên"
+            (chartClick)="onScatterClick($event)"
+          />
           <div class="mae-scatter-legend">
-            <span><i class="dot dot--ok"></i> Lệch ≤ 0.5đ</span>
-            <span><i class="dot dot--good"></i> 0.5 – 1.0đ</span>
-            <span><i class="dot dot--warn"></i> 1.0 – 2.0đ</span>
-            <span><i class="dot dot--bad"></i> &gt; 2.0đ (Click điểm để xem bài)</span>
+            <span><i class="dot dot--ok"></i> Lệch ≤ 0,5đ</span>
+            <span><i class="dot dot--good"></i> 0,5 – 1,0đ</span>
+            <span><i class="dot dot--warn"></i> 1,0 – 2,0đ</span>
+            <span><i class="dot dot--bad"></i> &gt; 2,0đ</span>
           </div>
         }
       </section>
 
-      <!-- Biểu đồ phân bố khoảng sai lệch -->
       <section class="mae-chart-card">
         <div class="mae-chart-card__head">
           <div>
             <h3>Phân bố độ lệch tuyệt đối |AI − GV|</h3>
-            <p>Tỷ lệ số bài rơi vào từng ngưỡng sai số điểm</p>
+            <p>Số lượng và tỷ lệ bài rơi vào từng ngưỡng sai số điểm</p>
           </div>
         </div>
 
-        <div class="mae-dist-list">
-          @for (b of distribution; track b.label; let idx = $index) {
-            <div class="mae-dist-row">
-              <div class="mae-dist-row__meta">
-                <span class="mae-dist-label">{{ b.label }}</span>
-                <span class="mae-dist-val">{{ b.count }} bài ({{ b.percent }}%)</span>
-              </div>
-              <div class="mae-dist-track">
-                <div
-                  class="mae-dist-fill"
-                  [class.mae-dist-fill--0]="idx === 0"
-                  [class.mae-dist-fill--1]="idx === 1"
-                  [class.mae-dist-fill--2]="idx === 2"
-                  [class.mae-dist-fill--3]="idx === 3"
-                  [style.width.%]="b.percent"
-                ></div>
-              </div>
-            </div>
-          }
-        </div>
+        @if (distribution.length === 0 || !distributionOption) {
+          <div class="mae-chart-empty">Chưa có dữ liệu phân bố sai lệch.</div>
+        } @else {
+          <app-echarts-box
+            [option]="distributionOption"
+            height="255px"
+            ariaLabel="Biểu đồ cột phân bố độ lệch tuyệt đối giữa điểm AI và Giảng viên"
+          />
+        }
       </section>
     </div>
   `,
@@ -137,9 +74,9 @@ import { MaeBucket, MaeScorePair } from '../../../../shared/models';
     `
       .mae-charts-grid {
         display: grid;
-        grid-template-columns: 1.25fr 1fr;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
         gap: 16px;
-        margin-bottom: 18px;
+        margin-bottom: 16px;
       }
       @media (max-width: 960px) {
         .mae-charts-grid {
@@ -147,108 +84,55 @@ import { MaeBucket, MaeScorePair } from '../../../../shared/models';
         }
       }
       .mae-chart-card {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 12px;
-        padding: 16px;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border-subtle);
+        border-radius: var(--radius-lg);
+        padding: 14px 16px;
       }
       .mae-chart-card__head {
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
         gap: 12px;
-        margin-bottom: 12px;
+        margin-bottom: 10px;
       }
       .mae-chart-card__head h3 {
         margin: 0;
-        font-size: 0.95rem;
+        font-size: 0.92rem;
         font-weight: 700;
-        color: #0f172a;
+        color: var(--color-text-strong);
       }
       .mae-chart-card__head p {
         margin: 2px 0 0;
-        font-size: 0.78rem;
-        color: #64748b;
+        font-size: 0.76rem;
+        color: var(--color-text-secondary);
       }
       .mae-chart-badge {
         flex-shrink: 0;
-        font-size: 0.75rem;
-        font-weight: 600;
-        color: #1d4ed8;
-        background: #eff6ff;
-        border: 1px solid #bfdbfe;
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--color-primary-hover);
+        background: var(--color-primary-subtle);
+        border: 1px solid var(--color-primary-border-subtle);
         padding: 2px 9px;
-        border-radius: 999px;
+        border-radius: var(--radius-full);
       }
       .mae-chart-empty {
         padding: 36px 16px;
         text-align: center;
-        color: #64748b;
+        color: var(--color-text-muted);
         font-size: 0.85rem;
-        background: #f8fafc;
-        border-radius: 8px;
-      }
-      .mae-scatter-wrap {
-        width: 100%;
-      }
-      .mae-scatter-svg {
-        width: 100%;
-        height: auto;
-        display: block;
-      }
-      .grid-line {
-        stroke: #e2e8f0;
-        stroke-width: 1;
-      }
-      .axis-line {
-        stroke: #94a3b8;
-        stroke-width: 1.5;
-      }
-      .diagonal-line {
-        stroke: #2563eb;
-        stroke-width: 1.4;
-        stroke-dasharray: 5 4;
-      }
-      .tolerance-band {
-        fill: rgba(34, 197, 94, 0.11);
-      }
-      .axis-tick {
-        font-size: 10px;
-        fill: #64748b;
-      }
-      .axis-label {
-        font-size: 10.5px;
-        font-weight: 600;
-        fill: #334155;
-      }
-      .scatter-dot {
-        cursor: pointer;
-        stroke: #ffffff;
-        stroke-width: 1.4;
-        transition: r 120ms ease;
-      }
-      .scatter-dot:hover {
-        r: 7.5;
-      }
-      .scatter-dot--ok {
-        fill: #16a34a;
-      }
-      .scatter-dot--good {
-        fill: #0284c7;
-      }
-      .scatter-dot--warn {
-        fill: #d97706;
-      }
-      .scatter-dot--bad {
-        fill: #dc2626;
+        background: var(--color-surface-subtle);
+        border: 1px dashed var(--color-border-strong);
+        border-radius: var(--radius-md);
       }
       .mae-scatter-legend {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
-        margin-top: 8px;
+        margin-top: 6px;
         font-size: 0.74rem;
-        color: #475569;
+        color: var(--color-text-secondary);
       }
       .mae-scatter-legend span {
         display: inline-flex;
@@ -256,106 +140,196 @@ import { MaeBucket, MaeScorePair } from '../../../../shared/models';
         gap: 5px;
       }
       .dot {
+        display: inline-block;
         width: 9px;
         height: 9px;
         border-radius: 50%;
-        display: inline-block;
       }
-      .dot--ok {
-        background: #16a34a;
-      }
-      .dot--good {
-        background: #0284c7;
-      }
-      .dot--warn {
-        background: #d97706;
-      }
-      .dot--bad {
-        background: #dc2626;
-      }
-      .mae-dist-list {
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-        margin-top: 10px;
-      }
-      .mae-dist-row__meta {
-        display: flex;
-        justify-content: space-between;
-        font-size: 0.82rem;
-        margin-bottom: 5px;
-      }
-      .mae-dist-label {
-        font-weight: 600;
-        color: #1e293b;
-      }
-      .mae-dist-val {
-        color: #475569;
-        font-variant-numeric: tabular-nums;
-      }
-      .mae-dist-track {
-        height: 11px;
-        background: #f1f5f9;
-        border-radius: 999px;
-        overflow: hidden;
-      }
-      .mae-dist-fill {
-        height: 100%;
-        border-radius: 999px;
-        transition: width 260ms ease;
-      }
-      .mae-dist-fill--0 {
-        background: #16a34a;
-      }
-      .mae-dist-fill--1 {
-        background: #0284c7;
-      }
-      .mae-dist-fill--2 {
-        background: #f59e0b;
-      }
-      .mae-dist-fill--3 {
-        background: #dc2626;
-      }
+      .dot--ok { background: #16a34a; }
+      .dot--good { background: #2563eb; }
+      .dot--warn { background: #d97706; }
+      .dot--bad { background: #dc2626; }
     `,
   ],
 })
-export class MaeChartsComponent {
+export class MaeChartsComponent implements OnChanges {
   @Input() pairs: MaeScorePair[] = [];
   @Input() distribution: MaeBucket[] = [];
   @Output() selectPair = new EventEmitter<string>();
 
-  readonly padL = 44;
-  readonly padT = 16;
-  readonly plotW = 296;
-  readonly plotH = 190;
-  readonly ticks = [0, 2, 4, 6, 8, 10];
+  scatterOption: EChartsOption | null = null;
+  distributionOption: EChartsOption | null = null;
 
-  toX(score: number): number {
-    const clamped = Math.max(0, Math.min(10, score));
-    return this.padL + (clamped / 10) * this.plotW;
+  ngOnChanges(): void {
+    this.scatterOption = this.pairs.length > 0 ? this.buildScatterOption() : null;
+    this.distributionOption = this.distribution.length > 0 ? this.buildDistributionOption() : null;
   }
 
-  toY(score: number): number {
-    const clamped = Math.max(0, Math.min(10, score));
-    return this.padT + this.plotH - (clamped / 10) * this.plotH;
+  onScatterClick(event: ECElementEvent): void {
+    const data = event?.data as { recordId?: string } | undefined;
+    if (data?.recordId) {
+      this.selectPair.emit(data.recordId);
+    }
   }
 
-  get toleranceBandPoints(): string {
-    const pts: Array<[number, number]> = [
-      [0, 1],
-      [9, 10],
-      [10, 10],
-      [10, 9],
-      [1, 0],
-      [0, 0],
-    ];
-    return pts.map(([x, y]) => `${this.toX(x)},${this.toY(y)}`).join(' ');
+  private getDotColor(absDiff: number): string {
+    if (absDiff <= 0.5) return '#16a34a';
+    if (absDiff <= 1.0) return '#2563eb';
+    if (absDiff <= 2.0) return '#d97706';
+    return '#dc2626';
   }
 
-  getDotClass(absDiff: number): string {
-    if (absDiff <= 0.5) return 'scatter-dot--ok';
-    if (absDiff <= 1.0) return 'scatter-dot--good';
-    if (absDiff <= 2.0) return 'scatter-dot--warn';
-    return 'scatter-dot--bad';
+  private buildScatterOption(): EChartsOption {
+    const points = this.pairs.map((p) => ({
+      value: [p.instructorScore, p.aiScore],
+      recordId: p.recordId,
+      pair: p,
+      itemStyle: {
+        color: this.getDotColor(p.absDiff),
+        borderColor: '#ffffff',
+        borderWidth: 1.5,
+      },
+    }));
+
+    return {
+      tooltip: {
+        trigger: 'item',
+        confine: true,
+        formatter: (params: unknown) => {
+          const item = (params as { data?: { pair?: MaeScorePair } })?.data?.pair;
+          if (!item) return '';
+          return (
+            `<div style="font-weight:700;margin-bottom:4px;">${escapeHtml(item.studentName)} (${escapeHtml(item.courseCode)})</div>` +
+            `<div style="font-size:11px;color:#64748b;margin-bottom:4px;">${escapeHtml(item.questionTitle.slice(0, 60))}</div>` +
+            `<div>Giảng viên: <strong>${item.instructorScore.toFixed(2)}đ</strong> · AI: <strong>${item.aiScore.toFixed(2)}đ</strong></div>` +
+            `<div>Độ lệch |AI − GV|: <strong>${item.absDiff.toFixed(2)}đ</strong></div>`
+          );
+        },
+      },
+      grid: { top: 16, right: 18, bottom: 38, left: 44 },
+      xAxis: {
+        type: 'value',
+        name: 'Điểm Giảng viên',
+        nameLocation: 'middle',
+        nameGap: 24,
+        min: 0,
+        max: 10,
+        interval: 2,
+        nameTextStyle: { fontSize: 11, color: '#475569', fontWeight: 600 },
+        axisLabel: { fontSize: 11, color: '#64748b' },
+        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+      },
+      yAxis: {
+        type: 'value',
+        name: 'Điểm AI',
+        min: 0,
+        max: 10,
+        interval: 2,
+        nameTextStyle: { fontSize: 11, color: '#475569', fontWeight: 600 },
+        axisLabel: { fontSize: 11, color: '#64748b' },
+        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+      },
+      series: [
+        {
+          name: 'Đường chuẩn y = x',
+          type: 'line',
+          symbol: 'none',
+          silent: true,
+          lineStyle: { color: '#94a3b8', width: 1.5, type: 'dashed' },
+          data: [
+            [0, 0],
+            [10, 10],
+          ],
+        },
+        {
+          name: 'Biên đồng thuận +1đ',
+          type: 'line',
+          symbol: 'none',
+          silent: true,
+          lineStyle: { color: 'rgba(22, 163, 74, 0.35)', width: 1, type: 'dotted' },
+          data: [
+            [0, 1],
+            [9, 10],
+          ],
+        },
+        {
+          name: 'Biên đồng thuận -1đ',
+          type: 'line',
+          symbol: 'none',
+          silent: true,
+          lineStyle: { color: 'rgba(22, 163, 74, 0.35)', width: 1, type: 'dotted' },
+          data: [
+            [1, 0],
+            [10, 9],
+          ],
+        },
+        {
+          name: 'Cặp điểm AI - GV',
+          type: 'scatter',
+          symbolSize: 11,
+          cursor: 'pointer',
+          emphasis: { scale: 1.35 },
+          data: points,
+        },
+      ],
+    };
+  }
+
+  private buildDistributionOption(): EChartsOption {
+    const colors = ['#16a34a', '#2563eb', '#d97706', '#dc2626'];
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        confine: true,
+        formatter: (params: unknown) => {
+          const first = Array.isArray(params) ? (params[0] as { dataIndex?: number }) : undefined;
+          const b = first?.dataIndex !== undefined ? this.distribution[first.dataIndex] : undefined;
+          if (!b) return '';
+          return (
+            `<div style="font-weight:700;margin-bottom:4px;">${escapeHtml(b.label)}</div>` +
+            `<div>Số bài: <strong>${b.count} bài</strong> (${b.percent}%)</div>`
+          );
+        },
+      },
+      grid: { top: 24, right: 16, bottom: 32, left: 36 },
+      xAxis: {
+        type: 'category',
+        data: this.distribution.map((b) => b.label),
+        axisLabel: { fontSize: 11, color: '#475569', interval: 0 },
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { fontSize: 11, color: '#64748b' },
+        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+      },
+      series: [
+        {
+          name: 'Số bài',
+          type: 'bar',
+          barMaxWidth: 42,
+          label: {
+            show: true,
+            position: 'top',
+            fontSize: 11,
+            fontWeight: 600,
+            color: '#334155',
+            formatter: (params: unknown) => {
+              const p = params as { dataIndex?: number };
+              const b = p?.dataIndex !== undefined ? this.distribution[p.dataIndex] : undefined;
+              return b ? `${b.count} (${b.percent}%)` : '';
+            },
+          },
+          data: this.distribution.map((b, idx) => ({
+            value: b.count,
+            itemStyle: {
+              color: colors[idx % colors.length],
+              borderRadius: [6, 6, 0, 0],
+            },
+          })),
+        },
+      ],
+    };
   }
 }

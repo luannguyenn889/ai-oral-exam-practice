@@ -254,7 +254,7 @@ def _recognize_page(page, runtime):
 
     cmd, args, language = runtime
     with _ocr_cpu_semaphore, tempfile.TemporaryDirectory(prefix="rag_pdf_ocr_") as temp_dir:
-        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+        pix = page.get_pixmap(matrix=fitz.Matrix(3, 3), alpha=False)
         path = os.path.join(temp_dir, "page.png")
         pix.save(path)
         result = subprocess.run(
@@ -447,3 +447,91 @@ def extract_text_from_pdf(file_path: str) -> str:
     """Đọc PDF có text layer (PyMuPDF -> pypdf); nếu là PDF scan thì OCR qua Tesseract."""
     text, _ = extract_pdf_with_pages(file_path)
     return text
+
+
+def _normalize_for_pdf_locate(text: str) -> str:
+    if not text:
+        return ""
+    s = text.replace("\r\n", "\n").replace("\r", "\n")
+    s = re.sub(r"([A-Za-zÀ-ỹ])-\s*\n\s*([a-zà-ỹ])", r"\1\2", s)
+    s = re.sub(r"[^\wÀ-ỹ]+", " ", s.lower())
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _strip_chunk_breadcrumb(text: str) -> str:
+    cleaned = (text or "").strip()
+    if cleaned.startswith("["):
+        nl = cleaned.find("]\n")
+        if nl != -1:
+            return cleaned[nl + 2 :].strip()
+    return cleaned
+
+
+def _build_locate_probes(excerpt: str) -> list[str]:
+    body = _normalize_for_pdf_locate(_strip_chunk_breadcrumb(excerpt))
+    if len(body) < 12:
+        return [body] if len(body) >= 6 else []
+    words = body.split()
+    probes: list[str] = []
+
+    def _add(seg: str) -> None:
+        seg = seg.strip()
+        if len(seg) >= 16 and seg not in probes:
+            probes.append(seg)
+
+    if len(words) >= 8:
+        _add(" ".join(words[:10]))
+        _add(" ".join(words[:6]))
+        mid = len(words) // 2
+        _add(" ".join(words[max(0, mid - 3) : mid + 4]))
+        _add(" ".join(words[-7:]))
+    else:
+        _add(body)
+    if not probes:
+        probes.append(body[:48])
+    return probes
+
+
+def locate_excerpt_page_in_pdf(
+    pdf_path: str,
+    excerpt: str,
+    position_ratio: float | None = None,
+) -> tuple[int | None, int]:
+    """Dò nhanh số trang (1-based) chứa đoạn trích trên PDF bằng PyMuPDF, tỏa ra từ position_ratio * total_pages."""
+    probes = _build_locate_probes(excerpt)
+    if not probes:
+        return None, 0
+
+    import fitz
+
+    doc = fitz.open(pdf_path)
+    try:
+        total_pages = len(doc)
+        if total_pages == 0:
+            return None, 0
+
+        if position_ratio is not None and 0.0 <= position_ratio <= 1.0:
+            center = max(1, min(total_pages, int(round(position_ratio * total_pages)) or 1))
+        else:
+            center = 1
+
+        # Xây thứ tự duyệt tỏa dần từ trang ước lượng ra hai phía để khớp nhanh nhất
+        order: list[int] = [center]
+        max_delta = max(center - 1, total_pages - center)
+        for delta in range(1, max_delta + 1):
+            if center + delta <= total_pages:
+                order.append(center + delta)
+            if center - delta >= 1:
+                order.append(center - delta)
+
+        for page_num in order:
+            raw_page = doc[page_num - 1].get_text("text") or ""
+            if not raw_page.strip():
+                continue
+            norm_page = _normalize_for_pdf_locate(raw_page)
+            if any(probe in norm_page for probe in probes):
+                return page_num, total_pages
+
+        return None, total_pages
+    finally:
+        doc.close()

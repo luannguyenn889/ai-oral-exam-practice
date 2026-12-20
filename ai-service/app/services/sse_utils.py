@@ -73,7 +73,11 @@ def stream_sync_task(
                 emit("error", {"message": str(ve), "code": 400})
         except Exception as exc:
             if not disconnected.is_set():
-                emit("error", {"message": f"{error_prefix}: {exc}", "code": 500})
+                to_payload = getattr(exc, "to_payload", None)
+                if callable(to_payload):
+                    emit("error", to_payload())
+                else:
+                    emit("error", {"message": f"{error_prefix}: {exc}", "code": 500})
         finally:
             if on_cleanup is not None:
                 try:
