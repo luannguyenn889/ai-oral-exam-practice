@@ -13,10 +13,6 @@ AI_SERVICE_ROOT = Path(__file__).resolve().parents[1]
 if str(AI_SERVICE_ROOT) not in sys.path:
     sys.path.insert(0, str(AI_SERVICE_ROOT))
 
-# Đảm bảo test chạy nhanh, tất định (offline structure parser) không gọi mạng ngoài
-os.environ["GEMINI_API_KEY"] = ""
-os.environ["GEMINI_API_KEYS"] = ""
-
 from app.config import settings  # noqa: E402
 from app.services.question_extractor_service import (  # noqa: E402
     _clean_html_to_text,
@@ -28,8 +24,14 @@ from app.services.question_extractor_service import (  # noqa: E402
     extract_questions_from_file,
 )
 
-settings.gemini_api_key = ""
-settings.gemini_api_keys = ""
+
+@pytest.fixture(autouse=True)
+def _disable_gemini_for_offline_extractor_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Đảm bảo suite này chạy tất định offline mà không làm ô nhiễm settings/env của test khác."""
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEYS", "")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "gemini_api_keys", "")
 
 
 def test_phan3_freeform_with_rubric_and_table() -> None:
@@ -582,6 +584,10 @@ def test_excel_duplicate_codes_and_parent_cycle() -> None:
 
 
 if __name__ == "__main__":
+    os.environ["GEMINI_API_KEY"] = ""
+    os.environ["GEMINI_API_KEYS"] = ""
+    settings.gemini_api_key = ""
+    settings.gemini_api_keys = ""
     test_phan3_freeform_with_rubric_and_table()
     test_word_auto_numbered_hierarchical_rubric()
     test_score_sum_reconciliation_for_plain_lines()

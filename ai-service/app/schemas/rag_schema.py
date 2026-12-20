@@ -96,6 +96,8 @@ class RagChunkResult(BaseModel):
     method: str = "Hybrid RRF"
     page_start: Optional[int] = None
     page_end: Optional[int] = None
+    start_offset: Optional[int] = None
+    end_offset: Optional[int] = None
     matched_terms: list[str] = Field(default_factory=list)
 
 

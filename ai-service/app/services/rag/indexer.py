@@ -36,6 +36,11 @@ from app.services.rag.embeddings import (
     get_active_embedding_name,
     normalize_course_id,
 )
+from app.services.rag.document_preview import (
+    prune_unused_text_preview_caches,
+    save_extracted_text_cache,
+)
+from app.services.rag.office_preview import prune_unused_office_preview_caches
 from app.services.rag.ocr_layout_cache import save_ocr_page_layout, prune_unused_course_ocr_caches
 from app.services.rag.extractors import extract_document_with_pages
 from app.services.rag.index_manifest import active_generations, active_where, publish_generations
@@ -68,6 +73,10 @@ def _build_chunk_metadatas(
             meta["page_start"] = int(chunk["page_start"])
         if chunk.get("page_end") is not None:
             meta["page_end"] = int(chunk["page_end"])
+        if chunk.get("start_offset") is not None:
+            meta["start_offset"] = int(chunk["start_offset"])
+        if chunk.get("end_offset") is not None:
+            meta["end_offset"] = int(chunk["end_offset"])
         metadatas.append(meta)
     return metadatas
 
@@ -257,6 +266,11 @@ def index_documents(
                 if extraction_warnings and previous and previous["extraction_complete"] is not False:
                     file_results[source] = "stale"
                     continue
+                if raw_text and not extraction_warnings:
+                    try:
+                        save_extracted_text_cache(norm_course, content_hash, raw_text)
+                    except OSError:
+                        pass
                 file_chunks = chunk_text(
                     raw_text,
                     source_name=source,
@@ -377,6 +391,8 @@ def index_documents(
 
         if hashes_complete:
             prune_unused_course_ocr_caches(norm_course, active_hashes)
+            prune_unused_text_preview_caches(norm_course, active_hashes)
+            prune_unused_office_preview_caches(norm_course, active_hashes)
 
         for source, item in existing_by_source.items():
             if source not in current_sources and item["ids"]:

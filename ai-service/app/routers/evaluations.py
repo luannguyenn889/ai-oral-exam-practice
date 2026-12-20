@@ -8,11 +8,12 @@ Nhiệm vụ:
 """
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import settings
 from app.routers.rag_access import ai_access
 from app.schemas.eval_schema import EvaluationRequest, EvaluationResponse
+from app.schemas.grading_output import GradingOutputInvalidError
 from app.services import grading_service
 from app.services.sse_utils import ProgressEmitter, stream_sync_task
 
@@ -37,6 +38,13 @@ def evaluate_submission(request: EvaluationRequest) -> EvaluationResponse:
             flush=True,
         )
         return result
+    except GradingOutputInvalidError as goi:
+        print(
+            f"[AI-SERVICE][EVALUATION ERROR 502] {goi.code} (attempts={goi.attempts}): "
+            f"{'; '.join(goi.validation_errors)[:300]}",
+            flush=True,
+        )
+        return JSONResponse(status_code=502, content=goi.to_payload())
     except ValueError as ve:
         print(f"[AI-SERVICE][EVALUATION ERROR 400] {ve}", flush=True)
         raise HTTPException(status_code=400, detail=str(ve)) from ve

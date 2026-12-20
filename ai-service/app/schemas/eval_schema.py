@@ -113,6 +113,7 @@ class EvaluationMetadata(BaseModel):
     llm_model: str
     embedding_model: str
     processing_time_ms: int
+    validation_attempts: int = 1
 
 
 class EvaluationResponse(BaseModel):

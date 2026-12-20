@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     default_stt_model: str = ""
     faster_whisper_compute_type: str = "auto"  # "auto" (float16 trên CUDA / int8 trên CPU), "int8", "float16", "float32"
     default_llm_model: str = "gemini-3.5-flash-lite"
+    grading_validation_max_retries: int = 2
+    grading_validation_timeout_seconds: float = 60.0
+    grading_retry_on_invalid_citations: bool = True
     default_tts_voice: str = "vi-VN-HoaiMyNeural"
     tts_rate: str = "+0%"
     tts_max_text_length: int = 3000
@@ -53,12 +56,39 @@ class Settings(BaseSettings):
     warmup_reranker: bool = True
     ocr_layout_cache_dir: str = "data/ocr_layout_cache"
     ocr_max_concurrency: int = 2
+    office_preview_cache_dir: str = "data/preview_cache"
+    office_preview_max_concurrency: int = 1
+    office_preview_queue_timeout_seconds: float = 20.0
+    office_preview_cache_max_mb: int = 512
+    text_preview_cache_dir: str = "data/text_preview_cache"
+    rag_auth_read_cache_ttl_seconds: int = 30
 
     @property
     def resolved_ocr_layout_cache_dir(self) -> Path:
         return (BASE_DIR / self.ocr_layout_cache_dir).resolve()
 
+    @property
+    def resolved_office_preview_cache_dir(self) -> Path:
+        p = Path(self.office_preview_cache_dir)
+        return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+    @property
+    def resolved_text_preview_cache_dir(self) -> Path:
+        p = Path(self.text_preview_cache_dir)
+        return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
     max_upload_size_mb: int = 50
+    max_audio_upload_mb: int = 25
+    max_audio_duration_seconds: float = 300.0
+    max_stt_concurrency_per_user: int = 2
+    max_spell_correction_chars: int = 10000
+    rate_limit_stt_per_minute: int = 10
+    rate_limit_stt_per_day: int = 150
+    rate_limit_correct_per_minute: int = 15
+    rate_limit_correct_per_day: int = 200
+    rate_limit_tts_per_minute: int = 30
+    rate_limit_tts_per_day: int = 500
+    audio_dir: str = "data/audio"
     rag_authorization_url: str = "http://localhost:8080/api/ai-access"
     rag_min_relevance_enabled: bool = True
     rag_bilingual_expansion_enabled: bool = True
@@ -132,6 +162,11 @@ class Settings(BaseSettings):
     @property
     def resolved_tts_cache_dir(self) -> Path:
         p = Path(self.tts_cache_dir)
+        return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+    @property
+    def resolved_audio_dir(self) -> Path:
+        p = Path(self.audio_dir)
         return p if p.is_absolute() else (BASE_DIR / p).resolve()
 
     def resolve_course_documents_dir(self, course_id: str) -> Path:

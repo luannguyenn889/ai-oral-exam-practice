@@ -7,14 +7,17 @@ import urllib.parse
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.schemas.rag_schema import OcrPageLayoutResponse
 from app.services.rag.ocr_layout_cache import get_or_compute_ocr_page_layout
-from app.services.rag.pdf_extractor import ocr_single_pdf_page_layout
+from app.services.rag.pdf_extractor import (
+    locate_excerpt_page_in_pdf,
+    ocr_single_pdf_page_layout,
+)
 from app.routers.rag_access import ai_access
 from starlette.concurrency import run_in_threadpool
 from app.schemas.rag_schema import (
@@ -23,7 +26,10 @@ from app.schemas.rag_schema import (
     RagIndexResponse,
 )
 from app.services import rag_service
-from app.services.rag.document_preview import build_document_text_preview
+from app.services.rag.document_preview import (
+    build_document_text_preview,
+    invalidate_text_preview_cache,
+)
 from app.services.rag.document_storage import (
     ALLOWED_DOCUMENT_EXTENSIONS,
     DOCUMENT_MEDIA_TYPES,
@@ -32,7 +38,9 @@ from app.services.rag.document_storage import (
     normalize_relative_path,
 )
 from app.services.rag.office_preview import (
+    LibreOfficeBusyError,
     LibreOfficeUnavailableError,
+    get_cached_office_pdf,
     get_or_convert_office_pdf,
     invalidate_office_preview_cache,
     is_office_preview_supported,
@@ -42,6 +50,110 @@ router = APIRouter()
 
 ALLOWED_EXTENSIONS = set(ALLOWED_DOCUMENT_EXTENSIONS)
 _DOCUMENT_MEDIA_TYPES = dict(DOCUMENT_MEDIA_TYPES)
+
+
+_RANGE_STREAM_CHUNK_SIZE = 65_536
+
+
+def _parse_single_byte_range(range_header: str, file_size: int) -> Optional[tuple[int, int]]:
+    """Phân tích header HTTP Range (RFC 9110) cho 1 khoảng byte; trả None nếu không hợp lệ."""
+    if not range_header or file_size <= 0:
+        return None
+    raw = range_header.strip()
+    if not raw.lower().startswith("bytes="):
+        return None
+    spec = raw[6:].strip()
+    if "," in spec:
+        # Không hỗ trợ multi-range (PDF.js chỉ dùng single-range); fallback trả toàn bộ file 200
+        return None
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    start_s, end_s = start_s.strip(), end_s.strip()
+    try:
+        if start_s == "":
+            # Suffix range: bytes=-N
+            suffix = int(end_s)
+            if suffix <= 0:
+                return None
+            start = max(0, file_size - suffix)
+            end = file_size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+            if start < 0 or end < start or start >= file_size:
+                return None
+            end = min(end, file_size - 1)
+    except ValueError:
+        return None
+    return start, end
+
+
+def _iter_file_range(path: Path, start: int, end: int):
+    remaining = end - start + 1
+    with open(path, "rb") as f:
+        f.seek(start)
+        while remaining > 0:
+            chunk = f.read(min(_RANGE_STREAM_CHUNK_SIZE, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
+def _build_range_file_response(
+    request: Optional[Request],
+    path: Path,
+    media_type: str,
+    base_headers: dict[str, str],
+) -> Response:
+    """Trả tệp hỗ trợ đầy đủ HEAD, HTTP Range (206 Partial Content / 416) và streaming theo khối 64KB."""
+    file_size = path.stat().st_size
+    headers = {
+        **base_headers,
+        "Accept-Ranges": "bytes",
+    }
+    etag = headers.get("ETag")
+
+    if request is not None and request.method == "HEAD":
+        return Response(
+            status_code=200,
+            media_type=media_type,
+            headers={**headers, "Content-Length": str(file_size)},
+        )
+
+    range_header = request.headers.get("range") if request is not None else None
+    if range_header and file_size > 0:
+        if_range = (request.headers.get("if-range") or "").strip() if request is not None else ""
+        if not if_range or (etag and if_range == etag):
+            if "," not in range_header:
+                parsed = _parse_single_byte_range(range_header, file_size)
+                if parsed is None:
+                    return Response(
+                        status_code=416,
+                        headers={
+                            **headers,
+                            "Content-Range": f"bytes */{file_size}",
+                        },
+                    )
+                start, end = parsed
+                content_length = end - start + 1
+                return StreamingResponse(
+                    _iter_file_range(path, start, end),
+                    status_code=206,
+                    media_type=media_type,
+                    headers={
+                        **headers,
+                        "Content-Range": f"bytes {start}-{end}/{file_size}",
+                        "Content-Length": str(content_length),
+                    },
+                )
+
+    return FileResponse(
+        path=str(path),
+        media_type=media_type,
+        headers=headers,
+    )
 
 
 def _resolve_course_document(course_id: str, filename: str) -> tuple[Path, StoredDocument]:
@@ -204,6 +316,7 @@ def preview_course_document(
     ),
 ) -> dict[str, object]:
     target_path, stored_doc = _resolve_course_document(course_id, filename)
+    digest = get_document_storage().get_content_sha256(course_id, stored_doc.relative_path, doc=stored_doc)
     try:
         return build_document_text_preview(
             course_id=course_id,
@@ -211,6 +324,7 @@ def preview_course_document(
             stored_doc=stored_doc,
             around_page=around_page,
             page_radius=page_radius,
+            content_sha256=digest,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -220,20 +334,35 @@ def preview_course_document(
         ) from exc
 
 
-@router.get("/documents/{course_id}/{filename:path}/preview-pdf", dependencies=ai_access("read", "path"))
-def preview_course_document_as_pdf(course_id: str, filename: str) -> FileResponse:
-    """Trả về bản PDF xem trước cho .pdf gốc hoặc file Office (.docx, .pptx) qua LibreOffice."""
+@router.api_route(
+    "/documents/{course_id}/{filename:path}/preview-pdf",
+    methods=["GET", "HEAD"],
+    dependencies=ai_access("read", "path"),
+)
+def preview_course_document_as_pdf(
+    course_id: str,
+    filename: str,
+    request: Request = None,  # type: ignore[assignment]
+) -> Response:
+    """Trả về bản PDF xem trước cho .pdf gốc hoặc file Office (.docx, .pptx) qua LibreOffice (hỗ trợ Range Request)."""
     target_path, stored_doc = _resolve_course_document(course_id, filename)
     safe_name = stored_doc.relative_path
     ext = target_path.suffix.lower()
+    digest = get_document_storage().get_content_sha256(course_id, safe_name, doc=stored_doc)
 
     if ext == ".pdf":
         pdf_path = target_path
     elif is_office_preview_supported(ext):
         try:
-            pdf_path = get_or_convert_office_pdf(course_id, target_path)
+            pdf_path = get_or_convert_office_pdf(course_id, target_path, content_sha256=digest)
         except LibreOfficeUnavailableError as exc:
             raise HTTPException(status_code=501, detail=str(exc)) from exc
+        except LibreOfficeBusyError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=str(exc),
+                headers={"Retry-After": "5"},
+            ) from exc
         except Exception as exc:
             raise HTTPException(
                 status_code=500, detail=f"Lỗi khi chuyển đổi tài liệu sang PDF: {exc}"
@@ -245,14 +374,66 @@ def preview_course_document_as_pdf(course_id: str, filename: str) -> FileRespons
         )
 
     encoded_name = urllib.parse.quote(f"{Path(safe_name).stem}.pdf")
-    return FileResponse(
-        path=str(pdf_path),
+    return _build_range_file_response(
+        request=request,
+        path=pdf_path,
         media_type="application/pdf",
-        headers={
+        base_headers={
             "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}",
-            "Cache-Control": "no-store",
+            "Cache-Control": "private, max-age=0, must-revalidate",
+            "ETag": f'"{digest[:32]}"',
         },
     )
+
+
+class LocatePdfPageRequest(BaseModel):
+    excerpt: str = Field(..., min_length=1, max_length=4000)
+    position_ratio: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+@router.post(
+    "/documents/{course_id}/{filename:path}/locate-pdf-page",
+    dependencies=ai_access("read", "path"),
+)
+def locate_course_document_pdf_page(
+    course_id: str,
+    filename: str,
+    payload: LocatePdfPageRequest,
+) -> dict[str, object]:
+    """Định vị nhanh số trang (1-based) chứa đoạn trích trên PDF gốc hoặc PDF cache của Office (không gọi LibreOffice)."""
+    target_path, stored_doc = _resolve_course_document(course_id, filename)
+    ext = target_path.suffix.lower()
+
+    if ext == ".pdf":
+        pdf_path = target_path
+    elif is_office_preview_supported(ext):
+        digest = get_document_storage().get_content_sha256(
+            course_id, stored_doc.relative_path, doc=stored_doc
+        )
+        cached_pdf = get_cached_office_pdf(course_id, digest)
+        if cached_pdf is None:
+            return {"found": False, "page": None, "total_pages": 0, "cached": False}
+        pdf_path = cached_pdf
+    else:
+        return {"found": False, "page": None, "total_pages": 0, "cached": False}
+
+    try:
+        matched_page, total_pages = locate_excerpt_page_in_pdf(
+            str(pdf_path),
+            payload.excerpt,
+            position_ratio=payload.position_ratio,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Không thể định vị trang PDF cho đoạn trích: {exc}"
+        ) from exc
+
+    return {
+        "found": matched_page is not None,
+        "page": matched_page,
+        "total_pages": total_pages,
+        "cached": True,
+    }
 
 
 @router.get("/documents/{course_id}/{filename:path}/presigned-url", dependencies=ai_access("read", "path"))
@@ -311,7 +492,12 @@ def get_course_document_ocr_layout(course_id: str, filename: str, page: int = Qu
         raise HTTPException(503, "Không thể nhận diện chữ trên trang PDF.") from exc
 
 
-@router.get("/documents/{course_id}/{filename:path}", response_model=None, dependencies=ai_access("read", "path"))
+@router.api_route(
+    "/documents/{course_id}/{filename:path}",
+    methods=["GET", "HEAD"],
+    response_model=None,
+    dependencies=ai_access("read", "path"),
+)
 def download_or_open_course_document(
     course_id: str,
     filename: str,
@@ -320,6 +506,7 @@ def download_or_open_course_document(
         description="Nếu True và đang bật R2, chuyển hướng 307 sang Presigned GET URL trên Cloudflare R2",
     ),
     download: bool = Query(default=False, description="True để ép tải xuống (attachment)"),
+    request: Request = None,  # type: ignore[assignment]
 ):
     if redirect:
         try:
@@ -340,17 +527,20 @@ def download_or_open_course_document(
 
     target_path, stored_doc = _resolve_course_document(course_id, filename)
     safe_name = stored_doc.relative_path
+    digest = get_document_storage().get_content_sha256(course_id, safe_name, doc=stored_doc)
     media_type = _DOCUMENT_MEDIA_TYPES.get(
         target_path.suffix.lower(), "application/octet-stream"
     )
     encoded_name = urllib.parse.quote(Path(safe_name).name)
     disposition = "attachment" if download else "inline"
-    return FileResponse(
-        path=str(target_path),
+    return _build_range_file_response(
+        request=request,
+        path=target_path,
         media_type=media_type,
-        headers={
+        base_headers={
             "Content-Disposition": f"{disposition}; filename*=UTF-8''{encoded_name}",
-            "Cache-Control": "no-store",
+            "Cache-Control": "private, max-age=0, must-revalidate",
+            "ETag": f'"{digest[:32]}"',
         },
     )
 
@@ -389,6 +579,7 @@ def delete_course_rag_folder(
     """Xóa thư mục tài liệu và toàn bộ dữ liệu RAG của học phần."""
     try:
         invalidate_office_preview_cache(course_code)
+        invalidate_text_preview_cache(course_code)
         return rag_service.delete_course_folder(course_code=course_code, legacy_id=legacy_id)
     except Exception as exc:
         raise HTTPException(
@@ -409,7 +600,12 @@ def delete_course_document(course_id: str, filename: str) -> RagIndexResponse:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy tài liệu: {norm_rel}")
 
     try:
-        invalidate_office_preview_cache(course_id)
+        try:
+            digest = storage.get_content_sha256(course_id, norm_rel, doc=stored_doc)
+        except Exception:
+            digest = None
+        invalidate_office_preview_cache(course_id, content_sha256=digest)
+        invalidate_text_preview_cache(course_id, content_sha256=digest)
         storage.delete_document(course_id, norm_rel)
         result = rag_service.index_documents(course_id=course_id, force_reindex=False)
         return RagIndexResponse(**result)

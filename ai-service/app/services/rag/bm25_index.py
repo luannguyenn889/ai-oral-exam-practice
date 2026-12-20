@@ -125,6 +125,8 @@ def get_bm25_index(
                     "noise_type": meta.get("noise_type"),
                     "page_start": meta.get("page_start"),
                     "page_end": meta.get("page_end"),
+                    "start_offset": meta.get("start_offset"),
+                    "end_offset": meta.get("end_offset"),
                 }
             )
 
