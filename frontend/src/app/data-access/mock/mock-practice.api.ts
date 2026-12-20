@@ -18,7 +18,7 @@ import {
   InstructorPracticeRecord,
   MaeStatistics,
 } from '../../shared/models';
-import { AiRagService } from '../../core/services/ai-rag.service';
+import { AiRagService, formatAiHttpError } from '../../core/services/ai-rag.service';
 
 @Injectable({
   providedIn: 'root',
@@ -376,7 +376,10 @@ export class MockPracticeApi extends PracticeApi {
           return throwError(
             () =>
               new Error(
-                `Lỗi khi chuyển đổi giọng nói thành văn bản: ${err?.message || 'Không thể kết nối đến AI Speech-to-Text service'}. Vui lòng kiểm tra AI Service.`,
+                formatAiHttpError(
+                  err,
+                  'Lỗi khi chuyển đổi giọng nói thành văn bản. Vui lòng kiểm tra AI Service.',
+                ),
               ),
           );
         }),
@@ -453,8 +456,10 @@ export class MockPracticeApi extends PracticeApi {
           return throwError(
             () =>
               new Error(
-                err?.message ||
+                formatAiHttpError(
+                  err,
                   'Không thể kết nối đến AI Speech-to-Text service. Vui lòng kiểm tra AI Service.',
+                ),
               ),
           );
         }),

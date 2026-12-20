@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, inject, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, inject, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -67,11 +67,12 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
   // Đề bài, đáp án mẫu & rubric đối chiếu
   selectedQuestion: Question | null = null;
   questionLoading = false;
-  showReferencePanel = true;
+  showReferencePanel = false;
   showTranscript = true;
   showAiDetails = false;
   showRagReferences = false;
   private questionCache = new Map<string, Question>();
+  private attemptBadgeMap = new Map<string, string>();
 
   // Chấm điểm theo từng tiêu chí Rubric (tùy chọn, tự cộng tổng)
   showRubricScoring = false;
@@ -122,18 +123,56 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
   }
 
   getAttemptBadgeLabel(record: InstructorPracticeRecord): string | null {
-    const sameGroup = this.records
-      .filter((r) => {
-        if (r.studentId !== record.studentId) return false;
-        if (record.questionId && r.questionId) {
-          return r.questionId === record.questionId;
-        }
-        return r.questionTitle === record.questionTitle;
-      })
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-    if (sameGroup.length <= 1) return null;
-    const idx = sameGroup.findIndex((r) => r.id === record.id);
-    return `Lần ${idx + 1}/${sameGroup.length}`;
+    return this.attemptBadgeMap.get(record.id) || null;
+  }
+
+  get reviewProgressPercent(): number {
+    const total = this.maeStats?.totalRecords ?? this.records.length;
+    if (!total) return 0;
+    const reviewed = this.maeStats?.reviewedCount ?? this.reviewedCount;
+    return Math.min(100, Math.round((reviewed / total) * 100));
+  }
+
+  get selectedQueueIndex(): number {
+    if (!this.selectedRecord) return -1;
+    return this.filteredQueue.findIndex((r) => r.id === this.selectedRecord?.id);
+  }
+
+  get canSelectPrev(): boolean {
+    return this.selectedQueueIndex > 0;
+  }
+
+  get canSelectNext(): boolean {
+    const idx = this.selectedQueueIndex;
+    return idx >= 0 && idx < this.filteredQueue.length - 1;
+  }
+
+  selectAdjacent(delta: -1 | 1): void {
+    const idx = this.selectedQueueIndex;
+    const target = this.filteredQueue[idx + delta];
+    if (target) {
+      this.selectRecord(target);
+    }
+  }
+
+  adjustScore(delta: number): void {
+    const maxScore = this.selectedRecord?.maxScore || 10;
+    const base =
+      this.instructorScoreInput === null || Number.isNaN(Number(this.instructorScoreInput))
+        ? 0
+        : Number(this.instructorScoreInput);
+    const next = Math.min(maxScore, Math.max(0, Math.round((base + delta) * 100) / 100));
+    this.instructorScoreInput = next;
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  onKeydown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      if (this.selectedRecord && !this.saving && this.instructorScoreInput !== null) {
+        event.preventDefault();
+        this.saveReview(true);
+      }
+    }
   }
 
   getCriterionLabel(criterionId: string, index: number): string {
@@ -243,6 +282,7 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
       next: ({ courses, records, maeStats }) => {
         this.courses = courses || [];
         this.records = records || [];
+        this.rebuildAttemptIndex();
         this.maeStats = maeStats;
         this.loading = false;
 
@@ -317,6 +357,7 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
         next: (updated) => {
           this.saving = false;
           this.records = this.records.map((r) => (r.id === updated.id ? updated : r));
+          this.rebuildAttemptIndex();
           this.selectedRecord = updated;
           this.toast.success('Đã lưu điểm đối chiếu & cập nhật thống kê MAE.');
           this.refreshMaeStatsOnly();
@@ -411,6 +452,26 @@ export class CrossGradingMaeComponent implements OnInit, OnDestroy {
       return null;
     }
     return Math.round(Math.abs((record.totalScore ?? 0) - record.instructorScore) * 100) / 100;
+  }
+
+  private rebuildAttemptIndex(): void {
+    const groups = new Map<string, InstructorPracticeRecord[]>();
+    for (const r of this.records) {
+      const qKey = r.questionId || r.questionTitle;
+      const key = `${r.studentId}|||${qKey}`;
+      const list = groups.get(key) || [];
+      list.push(r);
+      groups.set(key, list);
+    }
+    const nextMap = new Map<string, string>();
+    for (const group of groups.values()) {
+      if (group.length <= 1) continue;
+      group.sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || ''));
+      group.forEach((item, idx) => {
+        nextMap.set(item.id, `Lần ${idx + 1}/${group.length}`);
+      });
+    }
+    this.attemptBadgeMap = nextMap;
   }
 
   private refreshMaeStatsOnly(): void {

@@ -21,20 +21,20 @@
         }
       </select>
 
-      <label class="mae-blind-toggle" title="Ẩn điểm AI trước khi bạn nhập điểm đối chiếu để tránh thiên lệch mỏ neo">
+      <label class="mae-blind-toggle" title="Ẩn điểm AI trước khi bạn nhập điểm đối chiếu để đảm bảo đánh giá độc lập">
         <input type="checkbox" [(ngModel)]="blindReviewMode" />
         <span class="material-symbols-outlined" aria-hidden="true">
           {{ blindReviewMode ? 'visibility_off' : 'visibility' }}
         </span>
-        <span>Chấm mù</span>
+        <span>Chế độ chấm mù</span>
       </label>
 
-      <button type="button" class="mae-btn mae-btn--outline" (click)="exportCsv()">
+      <button type="button" class="btn btn--secondary btn--sm" (click)="exportCsv()">
         <span class="material-symbols-outlined" aria-hidden="true">download</span>
         <span>Xuất CSV</span>
       </button>
 
-      <button type="button" class="mae-btn mae-btn--primary" (click)="loadAll()">
+      <button type="button" class="btn btn--primary btn--sm" (click)="loadAll()">
         <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
         <span>Làm mới</span>
       </button>
@@ -67,19 +67,19 @@
       </article>
 
       <article class="mae-kpi-card">
-        <span class="mae-kpi-label">Xu hướng lệch (Bias = AI − GV)</span>
-        <strong class="mae-kpi-value">{{ formatSignedScore(maeStats?.bias) }}</strong>
+        <span class="mae-kpi-label">Xu hướng lệch điểm (AI − GV)</span>
+        <strong class="mae-kpi-value tabular-num">{{ formatSignedScore(maeStats?.bias) }}</strong>
         <span class="mae-kpi-sub">{{ getBiasLabel(maeStats?.bias) }}</span>
       </article>
 
       <article class="mae-kpi-card">
-        <span class="mae-kpi-label">Tỷ lệ đồng thuận (Lệch ≤ 1.0đ)</span>
-        <strong class="mae-kpi-value">
+        <span class="mae-kpi-label">Tỷ lệ đồng thuận (Lệch ≤ 1,0đ)</span>
+        <strong class="mae-kpi-value tabular-num">
           {{ maeStats?.agreementWithin10Rate !== null && maeStats?.agreementWithin10Rate !== undefined ? (maeStats!.agreementWithin10Rate | number: '1.1-1') + '%' : '—' }}
         </strong>
-        <span class="mae-kpi-sub">
+        <span class="mae-kpi-sub tabular-num">
           @if (maeStats?.agreementWithin05Rate !== null && maeStats?.agreementWithin05Rate !== undefined) {
-            Lệch ≤ 0.5đ: {{ maeStats!.agreementWithin05Rate | number: '1.1-1' }}% · Max: {{ maeStats!.maxDeviation | number: '1.2-2' }}đ
+            Lệch ≤ 0,5đ: {{ maeStats!.agreementWithin05Rate | number: '1.1-1' }}% · Tối đa: {{ maeStats!.maxDeviation | number: '1.2-2' }}đ
           } @else {
             Chưa có bài đối chiếu
           }
@@ -88,11 +88,22 @@
 
       <article class="mae-kpi-card">
         <span class="mae-kpi-label">Tiến độ chấm đối chiếu</span>
-        <strong class="mae-kpi-value">
+        <strong class="mae-kpi-value tabular-num">
           {{ maeStats?.reviewedCount ?? 0 }} / {{ maeStats?.totalRecords ?? 0 }}
+          <span class="mae-kpi-pct">({{ reviewProgressPercent }}%)</span>
         </strong>
-        <span class="mae-kpi-sub">
-          Cần xem xét (Flagged): {{ maeStats?.needsReviewCount ?? 0 }} bài
+        <div
+          class="mae-progress-track"
+          role="progressbar"
+          aria-label="Tiến độ chấm đối chiếu"
+          [attr.aria-valuenow]="reviewProgressPercent"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="mae-progress-fill" [style.width.%]="reviewProgressPercent"></div>
+        </div>
+        <span class="mae-kpi-sub tabular-num">
+          Cần xem xét: {{ maeStats?.needsReviewCount ?? 0 }} bài
         </span>
       </article>
     </section>
@@ -235,21 +246,46 @@
           />
         } @else {
           <div class="mae-detail__head">
-            <div>
-              <div class="mae-detail__meta">
-                <span class="mae-course-pill">{{ selectedRecord.courseCode || 'Học phần' }}</span>
-                <span>{{ selectedRecord.studentName }}</span>
-                @if (selectedRecord.studentCode) {
-                  <span>({{ selectedRecord.studentCode }})</span>
-                }
-                <span>· {{ selectedRecord.createdAt | date: 'dd/MM/yyyy HH:mm' }}</span>
-                @if (relatedAttempts.length > 0) {
-                  <span class="mae-attempt-summary-pill">
-                    Lần {{ selectedAttemptIndex + 1 }}/{{ relatedAttempts.length }}
-                  </span>
-                }
+            <div class="mae-detail__head-top">
+              <div>
+                <div class="mae-detail__meta">
+                  <span class="mae-course-pill">{{ selectedRecord.courseCode || 'Học phần' }}</span>
+                  <span>{{ selectedRecord.studentName }}</span>
+                  @if (selectedRecord.studentCode) {
+                    <span>({{ selectedRecord.studentCode }})</span>
+                  }
+                  <span>· {{ selectedRecord.createdAt | date: 'dd/MM/yyyy HH:mm' }}</span>
+                  @if (relatedAttempts.length > 0) {
+                    <span class="mae-attempt-summary-pill">
+                      Lần {{ selectedAttemptIndex + 1 }}/{{ relatedAttempts.length }}
+                    </span>
+                  }
+                </div>
+                <h2>{{ selectedRecord.questionTitle }}</h2>
               </div>
-              <h2>{{ selectedRecord.questionTitle }}</h2>
+
+              <div class="mae-nav-arrows" aria-label="Chuyển bài trong hàng đợi">
+                <button
+                  type="button"
+                  class="btn btn--ghost btn--sm"
+                  [disabled]="!canSelectPrev"
+                  (click)="selectAdjacent(-1)"
+                  title="Bài trước"
+                >
+                  <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                  Trước
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--ghost btn--sm"
+                  [disabled]="!canSelectNext"
+                  (click)="selectAdjacent(1)"
+                  title="Bài tiếp theo"
+                >
+                  Sau
+                  <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                </button>
+              </div>
             </div>
 
             <!-- Thanh chuyển nhanh các lượt trả lời của cùng sinh viên cho câu hỏi này -->
@@ -450,7 +486,7 @@
               <div class="mae-blind-mask">
                 <span class="material-symbols-outlined" aria-hidden="true">visibility_off</span>
                 <div>
-                  <strong>Đang bật chế độ Chấm mù (Blind Review)</strong>
+                  <strong>Đang bật chế độ chấm mù</strong>
                   <p>
                     Điểm số và nhận xét của AI được tạm ẩn để đảm bảo đánh giá độc lập. Hãy đối chiếu với Đáp án mẫu / Rubric phía trên, nhập điểm giảng viên bên dưới và bấm <em>Lưu đối chiếu</em> để mở so sánh độ lệch.
                   </p>
@@ -639,17 +675,21 @@
 
             <div class="mae-form-row">
               <label for="gvScore">Điểm Giảng viên (0 – {{ selectedRecord.maxScore || 10 }})</label>
-              <input
-                id="gvScore"
-                type="number"
-                name="instructorScore"
-                [(ngModel)]="instructorScoreInput"
-                [min]="0"
-                [max]="selectedRecord.maxScore || 10"
-                step="0.25"
-                required
-                placeholder="Ví dụ: 7.5"
-              />
+              <div class="mae-score-stepper">
+                <button type="button" class="btn btn--secondary btn--sm" (click)="adjustScore(-0.5)" title="Giảm 0,5 điểm">−0,5</button>
+                <input
+                  id="gvScore"
+                  type="number"
+                  name="instructorScore"
+                  [(ngModel)]="instructorScoreInput"
+                  [min]="0"
+                  [max]="selectedRecord.maxScore || 10"
+                  step="0.25"
+                  required
+                  placeholder="Ví dụ: 7.5"
+                />
+                <button type="button" class="btn btn--secondary btn--sm" (click)="adjustScore(0.5)" title="Tăng 0,5 điểm">+0,5</button>
+              </div>
             </div>
 
             <div class="mae-form-row">
@@ -675,20 +715,22 @@
               ></textarea>
             </div>
 
-            <div class="mae-form-actions">
-              <button type="submit" class="mae-btn mae-btn--primary" [disabled]="saving">
+            <div class="mae-form-actions mae-form-actions--sticky">
+              <button type="submit" class="btn btn--primary" [disabled]="saving">
                 <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
                 <span>{{ saving ? 'Đang lưu...' : 'Lưu đối chiếu' }}</span>
               </button>
               <button
                 type="button"
-                class="mae-btn mae-btn--outline"
+                class="btn btn--secondary"
                 [disabled]="saving"
                 (click)="saveReview(true)"
+                title="Phím tắt: Ctrl + Enter"
               >
                 <span class="material-symbols-outlined" aria-hidden="true">skip_next</span>
                 <span>Lưu &amp; Bài tiếp theo</span>
               </button>
+              <span class="mae-shortcut-hint">Ctrl + Enter để lưu nhanh</span>
             </div>
           </form>
         }

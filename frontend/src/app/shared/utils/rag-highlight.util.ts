@@ -101,12 +101,19 @@ export function isPptxSource(source?: string | null): boolean {
   return (source || '').trim().toLowerCase().endsWith('.pptx');
 }
 
+export interface DocumentOffsetHint {
+  start?: number | null;
+  end?: number | null;
+}
+
 /**
  * Tìm đoạn chunk tương ứng trong toàn văn tài liệu preview (chịu được khác biệt xuống dòng / khoảng trắng).
+ * Nếu có offsetHint hợp lệ, kiểm tra trực tiếp trong cửa sổ nhỏ quanh offset trước (O(1)) rồi mới fallback quét toàn văn.
  */
 export function locateChunkInDocument(
   docContent: string,
   chunkText: string,
+  offsetHint?: DocumentOffsetHint,
 ): DocumentExcerptSegments {
   if (!docContent) {
     return { before: '', match: '', after: '', found: false };
@@ -116,6 +123,47 @@ export function locateChunkInDocument(
     return { before: docContent, match: '', after: '', found: false };
   }
 
+  if (
+    offsetHint &&
+    typeof offsetHint.start === 'number' &&
+    typeof offsetHint.end === 'number' &&
+    offsetHint.start >= 0 &&
+    offsetHint.end > offsetHint.start &&
+    offsetHint.start < docContent.length
+  ) {
+    const winStart = Math.max(0, Math.floor(offsetHint.start) - 120);
+    const winEnd = Math.min(docContent.length, Math.floor(offsetHint.end) + 120);
+    const localSlice = docContent.slice(winStart, winEnd);
+    const localHit = locateChunkInSlice(localSlice, body);
+    if (localHit) {
+      const absStart = winStart + localHit.start;
+      const absEnd = winStart + localHit.end;
+      return {
+        before: docContent.slice(0, absStart),
+        match: docContent.slice(absStart, absEnd),
+        after: docContent.slice(absEnd),
+        found: true,
+      };
+    }
+  }
+
+  const fullHit = locateChunkInSlice(docContent, body);
+  if (fullHit) {
+    return {
+      before: docContent.slice(0, fullHit.start),
+      match: docContent.slice(fullHit.start, fullHit.end),
+      after: docContent.slice(fullHit.end),
+      found: true,
+    };
+  }
+
+  return { before: docContent, match: '', after: '', found: false };
+}
+
+function locateChunkInSlice(
+  docContent: string,
+  body: string,
+): { start: number; end: number } | null {
   // Thử tìm chuỗi các từ đầu tiên của chunk bằng regex cho phép khoảng trắng/xuống dòng bất kỳ
   const lines = body
     .split(/\n+/)
@@ -156,14 +204,9 @@ export function locateChunkInDocument(
         }
       }
 
-      return {
-        before: docContent.slice(0, start),
-        match: docContent.slice(start, end),
-        after: docContent.slice(end),
-        found: true,
-      };
+      return { start, end };
     }
   }
 
-  return { before: docContent, match: '', after: '', found: false };
+  return null;
 }

@@ -9,9 +9,25 @@ import { Course, InstructorPracticeRecord, Question } from '../../../shared/mode
 import { SkeletonComponent } from '../../../shared/components/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';
 import { ErrorStateComponent } from '../../../shared/components/error-state/error-state.component';
+import {
+  EchartsBoxComponent,
+  EChartsOption,
+} from '../../../shared/components/echarts-box/echarts-box.component';
+import {
+  AnalyticsRecordInput,
+  buildClassTrendBuckets,
+  buildClassTrendOption,
+  buildScoreDistributionOption,
+  buildTopicCriterionHeatmapData,
+  buildTopicCriterionHeatmapOption,
+  TopicCriterionHeatmapData,
+} from '../../../shared/utils/analytics-charts.util';
+import type { ECElementEvent } from 'echarts/core';
 
 export type AnalyticsTimeRange = 'all' | '7d' | '30d' | '90d';
 export type TopicSortKey = 'topic' | 'attempts' | 'avgScore' | 'lowCount' | 'missingCount';
+export type AnalyticsVisualTab = 'heatmap' | 'trends' | 'both';
+export type AnalyticsDetailTab = 'questions_criteria' | 'topics_missing' | 'all';
 
 export interface QuestionGapStat {
   questionId: string;
@@ -68,6 +84,7 @@ export interface ScoreDistributionBucket {
     SkeletonComponent,
     EmptyStateComponent,
     ErrorStateComponent,
+    EchartsBoxComponent,
   ],
   templateUrl: './instructor-analytics.component.html',
   styleUrl: './instructor-analytics.component.css',
@@ -85,11 +102,35 @@ export class InstructorAnalyticsComponent implements OnInit {
   hasLoadedOnce = false;
   error: string | null = null;
 
-  // Bộ lọc
+  // Bộ lọc & trạng thái hiển thị gọn (ẩn/hiện từng khối)
   selectedCourseId = '';
   selectedTimeRange: AnalyticsTimeRange = 'all';
   minAttempts = 1;
   selectedTopicFilter = '';
+  activeVisualTab: AnalyticsVisualTab = 'heatmap';
+  activeDetailTab: AnalyticsDetailTab = 'questions_criteria';
+
+  showInsights = false;
+  showVisualSection = true;
+  showDetailSection = true;
+  showAllQuestions = false;
+  showAllCriteria = false;
+  showAllMissing = false;
+
+  readonly defaultListLimit = 4;
+
+  readonly timeRangeOptions: { value: AnalyticsTimeRange; label: string }[] = [
+    { value: 'all', label: 'Tất cả' },
+    { value: '7d', label: '7 ngày' },
+    { value: '30d', label: '30 ngày' },
+    { value: '90d', label: '90 ngày' },
+  ];
+
+  readonly minAttemptOptions: { value: number; label: string }[] = [
+    { value: 1, label: '≥ 1 lượt' },
+    { value: 2, label: '≥ 2 lượt' },
+    { value: 3, label: '≥ 3 lượt' },
+  ];
 
   // Sắp xếp bảng chủ đề
   topicSortKey: TopicSortKey = 'avgScore';
@@ -111,6 +152,12 @@ export class InstructorAnalyticsComponent implements OnInit {
   topicGaps: TopicGapStat[] = [];
   commonMissingPoints: MissingPointStat[] = [];
   pedagogicalInsights: string[] = [];
+
+  // ECharts options (phân bố điểm, xu hướng lớp, heatmap chủ đề × tiêu chí)
+  scoreDistributionChartOption: EChartsOption | null = null;
+  classTrendChartOption: EChartsOption | null = null;
+  topicHeatmapData: TopicCriterionHeatmapData = { topics: [], criteria: [], cells: [] };
+  topicHeatmapOption: EChartsOption | null = null;
 
   readonly skeletonKpiSlots = [1, 2, 3, 4];
   readonly skeletonPanelSlots = [1, 2, 3, 4];
@@ -149,7 +196,8 @@ export class InstructorAnalyticsComponent implements OnInit {
     if (!this.selectedTopicFilter) {
       return base;
     }
-    return base.filter((r) => this.getTopicForRecord(r) === this.selectedTopicFilter);
+    const target = this.selectedTopicFilter.trim().toLowerCase();
+    return base.filter((r) => this.getTopicForRecord(r).trim().toLowerCase() === target);
   }
 
   get sortedTopicGaps(): TopicGapStat[] {
@@ -166,6 +214,33 @@ export class InstructorAnalyticsComponent implements OnInit {
 
   get maxScoreBucketCount(): number {
     return Math.max(1, ...this.scoreBuckets.map((b) => b.count));
+  }
+
+  get topicHeatmapHeight(): string {
+    const rows = Math.max(3, this.topicHeatmapData.topics.length);
+    return `${Math.min(460, Math.max(240, rows * 44 + 96))}px`;
+  }
+
+  get visibleWeakestQuestions(): QuestionGapStat[] {
+    return this.showAllQuestions
+      ? this.weakestQuestions
+      : this.weakestQuestions.slice(0, this.defaultListLimit);
+  }
+
+  get visibleWeakestCriteria(): CriterionGapStat[] {
+    return this.showAllCriteria
+      ? this.weakestCriteria
+      : this.weakestCriteria.slice(0, this.defaultListLimit);
+  }
+
+  get visibleMissingPoints(): MissingPointStat[] {
+    return this.showAllMissing
+      ? this.commonMissingPoints
+      : this.commonMissingPoints.slice(0, this.defaultListLimit);
+  }
+
+  get allSectionsCollapsed(): boolean {
+    return !this.showInsights && !this.showVisualSection && !this.showDetailSection;
   }
 
   ngOnInit(): void {
@@ -213,9 +288,48 @@ export class InstructorAnalyticsComponent implements OnInit {
     this.recomputeAnalytics();
   }
 
+  setTimeRange(range: AnalyticsTimeRange): void {
+    if (this.selectedTimeRange === range) return;
+    this.selectedTimeRange = range;
+    this.recomputeAnalytics();
+  }
+
+  setMinAttempts(value: number): void {
+    if (this.minAttempts === value) return;
+    this.minAttempts = value;
+    this.recomputeAnalytics();
+  }
+
+  setVisualTab(tab: AnalyticsVisualTab): void {
+    this.activeVisualTab = tab;
+    this.showVisualSection = true;
+  }
+
+  setDetailTab(tab: AnalyticsDetailTab): void {
+    this.activeDetailTab = tab;
+    this.showDetailSection = true;
+  }
+
+  toggleAllSections(): void {
+    const expand = this.allSectionsCollapsed;
+    this.showInsights = expand;
+    this.showVisualSection = expand;
+    this.showDetailSection = expand;
+  }
+
   toggleTopicFilter(topic: string): void {
     this.selectedTopicFilter = this.selectedTopicFilter === topic ? '' : topic;
     this.recomputeAnalytics();
+  }
+
+  onTopicHeatmapClick(event: ECElementEvent): void {
+    const val = event?.value;
+    if (!Array.isArray(val) || val.length < 2) return;
+    const topicIdx = Number(val[1]);
+    const topic = this.topicHeatmapData.topics[topicIdx];
+    if (topic) {
+      this.toggleTopicFilter(topic);
+    }
   }
 
   resetFilters(): void {
@@ -318,6 +432,44 @@ export class InstructorAnalyticsComponent implements OnInit {
     this.computeTopicGaps(this.courseAndTimeFilteredRecords);
     this.computeCommonMissingPoints(list);
     this.computePedagogicalInsights();
+    this.computeVisualCharts(list, this.courseAndTimeFilteredRecords);
+  }
+
+  private toAnalyticsRecords(list: InstructorPracticeRecord[]): AnalyticsRecordInput[] {
+    return list.map((r) => ({
+      id: r.id,
+      createdAt: r.createdAt,
+      score: this.getEffectiveScore(r),
+      maxScore: Number(r.maxScore) || 10,
+      topic: this.getTopicForRecord(r),
+      questionTitle: r.questionTitle,
+      criteria: (r.evaluation?.criteria || []).map((c) => ({
+        name: this.getCriterionDisplayName(r, c.criterionId),
+        score: Number(c.score) || 0,
+        maxScore: Number(c.maxScore) || 0,
+      })),
+    }));
+  }
+
+  private computeVisualCharts(
+    filtered: InstructorPracticeRecord[],
+    courseTimeRecords: InstructorPracticeRecord[],
+  ): void {
+    this.scoreDistributionChartOption =
+      this.scoredSessionsCount > 0 ? buildScoreDistributionOption(this.scoreBuckets) : null;
+
+    const trendBuckets = buildClassTrendBuckets(this.toAnalyticsRecords(filtered));
+    this.classTrendChartOption = buildClassTrendOption(trendBuckets);
+
+    this.topicHeatmapData = buildTopicCriterionHeatmapData(
+      this.toAnalyticsRecords(courseTimeRecords),
+      10,
+      6,
+    );
+    this.topicHeatmapOption =
+      this.topicHeatmapData.cells.length > 0
+        ? buildTopicCriterionHeatmapOption(this.topicHeatmapData)
+        : null;
   }
 
   private computeScoreDistribution(scores: number[]): void {

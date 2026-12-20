@@ -77,6 +77,8 @@ export function mapRagChunkResult(r: RawRagChunkItem): RagChunkResult {
     method: r.method,
     pageStart: r.page_start ?? null,
     pageEnd: r.page_end ?? null,
+    startOffset: r.start_offset ?? null,
+    endOffset: r.end_offset ?? null,
     matchedTerms: r.matched_terms || [],
   };
 }

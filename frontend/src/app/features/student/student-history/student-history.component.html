@@ -3,38 +3,182 @@
     <div>
       <h1 class="history-title">Lịch sử luyện tập vấn đáp AI</h1>
       <p class="history-sub">
-        Xem lại các phiên luyện tập đã thực hiện, điểm chấm theo Rubric, dẫn chứng giáo trình RAG và nhận xét duyệt từ Giảng viên.
+        Theo dõi tiến bộ theo tiêu chí Rubric, phát hiện chủ đề còn yếu và xem lại nhận xét từ AI &amp; Giảng viên.
       </p>
     </div>
     <a [routerLink]="newPracticeLink" class="btn btn--primary">
-      <span class="material-symbols-outlined">mic</span>
+      <span class="material-symbols-outlined" aria-hidden="true">mic</span>
       Luyện tập câu hỏi mới
     </a>
   </header>
 
   @if (!loading && !error && sessions.length > 0) {
-    <section class="summary-strip">
-      <div class="summary-stat">
+    <!-- 4-Card Executive KPI Strip -->
+    <section class="summary-strip" aria-label="Tổng quan tiến độ cá nhân">
+      <article class="summary-stat summary-stat--primary">
         <span class="summary-stat__label">Tổng lượt đã luyện</span>
-        <strong class="summary-stat__value">{{ sessions.length }} lượt</strong>
-      </div>
-      <div class="summary-stat">
+        <strong class="summary-stat__value tabular-num">{{ sessions.length }} lượt</strong>
+        <span class="summary-stat__sub tabular-num">{{ lowScoreCount }} bài cần cải thiện (&lt; 5đ)</span>
+      </article>
+
+      <article class="summary-stat summary-stat--info">
         <span class="summary-stat__label">Điểm trung bình</span>
-        <strong class="summary-stat__value">{{ averageScoreDisplay }} / 10</strong>
-      </div>
-      <div class="summary-stat">
+        <div class="summary-stat__value-row">
+          <strong class="summary-stat__value tabular-num">{{ averageScoreDisplay }} / 10</strong>
+          @if (scoreTrendDelta !== null) {
+            <span
+              class="trend-badge tabular-num"
+              [class.trend-badge--up]="scoreTrendDelta > 0"
+              [class.trend-badge--down]="scoreTrendDelta < 0"
+            >
+              {{ scoreTrendLabel }}
+            </span>
+          }
+        </div>
+        <span class="summary-stat__sub">So sánh nhóm lượt gần nhất với trước đó</span>
+      </article>
+
+      <article class="summary-stat summary-stat--success">
         <span class="summary-stat__label">Giảng viên đã duyệt</span>
-        <strong class="summary-stat__value summary-stat__value--success">{{ reviewedCount }} bài</strong>
-      </div>
+        <strong class="summary-stat__value summary-stat__value--success tabular-num">{{ reviewedCount }} bài</strong>
+        <span class="summary-stat__sub tabular-num">{{ sessions.length - reviewedCount }} bài do AI chấm</span>
+      </article>
+
+      @if (weakestTopic) {
+        <article class="summary-stat summary-stat--warning">
+          <span class="summary-stat__label">Chủ đề cần ôn ưu tiên</span>
+          <strong class="summary-stat__topic" [title]="weakestTopic.topic">{{ weakestTopic.topic }}</strong>
+          <div class="summary-stat__foot">
+            <span class="summary-stat__sub tabular-num">
+              TB {{ weakestTopic.avgScore }}/10 ({{ weakestTopic.attempts }} lượt)
+            </span>
+            <a [routerLink]="weakestTopicPracticeLink" class="summary-stat__link">Luyện ngay →</a>
+          </div>
+        </article>
+      }
     </section>
 
+    <!-- Tabbed & Collapsible Analytics Panel -->
+    <section class="history-analytics" aria-label="Biểu đồ tiến bộ và chủ đề">
+      <div class="history-analytics__bar">
+        <div class="history-analytics__left">
+          <h2 class="history-analytics__title">
+            <span class="material-symbols-outlined" aria-hidden="true">monitoring</span>
+            Biểu đồ phân tích
+          </h2>
+          <div class="segmented" role="tablist" aria-label="Chọn biểu đồ hiển thị">
+            <button
+              type="button"
+              role="tab"
+              class="segmented__btn"
+              [class.is-active]="activeChartTab === 'progress' && showAnalyticsPanel"
+              [attr.aria-selected]="activeChartTab === 'progress'"
+              (click)="setChartTab('progress')"
+            >
+              Xu hướng điểm số
+            </button>
+            @if (heatmapChartOption) {
+              <button
+                type="button"
+                role="tab"
+                class="segmented__btn"
+                [class.is-active]="activeChartTab === 'heatmap' && showAnalyticsPanel"
+                [attr.aria-selected]="activeChartTab === 'heatmap'"
+                (click)="setChartTab('heatmap')"
+              >
+                Mức độ theo chủ đề
+              </button>
+            }
+            @if (radarChartOption) {
+              <button
+                type="button"
+                role="tab"
+                class="segmented__btn"
+                [class.is-active]="activeChartTab === 'radar' && showAnalyticsPanel"
+                [attr.aria-selected]="activeChartTab === 'radar'"
+                (click)="setChartTab('radar')"
+              >
+                Năng lực theo tiêu chí
+              </button>
+            }
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm"
+          [attr.aria-expanded]="showAnalyticsPanel"
+          (click)="showAnalyticsPanel = !showAnalyticsPanel"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">
+            {{ showAnalyticsPanel ? 'visibility_off' : 'visibility' }}
+          </span>
+          {{ showAnalyticsPanel ? 'Ẩn biểu đồ' : 'Hiện biểu đồ' }}
+        </button>
+      </div>
+
+      @if (showAnalyticsPanel) {
+        @if (activeChartTab === 'progress') {
+          <div class="card history-chart-card">
+            <div class="history-chart-card__head">
+              <div>
+                <h3>Xu hướng điểm số qua các lần luyện tập</h3>
+                <span class="history-chart-card__hint">Quy đổi thang 100% (tối đa 20 lượt gần nhất) · Bấm chú giải để bật/tắt đường</span>
+              </div>
+            </div>
+            @if (progressChartOption) {
+              <app-echarts-box
+                [option]="progressChartOption"
+                height="260px"
+                ariaLabel="Biểu đồ đường thể hiện xu hướng điểm số và từng tiêu chí theo thời gian"
+              ></app-echarts-box>
+            } @else {
+              <p class="history-chart-empty">Chưa có phiên luyện tập có điểm hợp lệ để vẽ biểu đồ tiến bộ.</p>
+            }
+          </div>
+        } @else if (activeChartTab === 'heatmap' && heatmapChartOption) {
+          <div class="card history-chart-card">
+            <div class="history-chart-card__head">
+              <div>
+                <h3>Mức độ nắm vững theo từng chủ đề</h3>
+                <span class="history-chart-card__hint">
+                  Chủ đề yếu nhất xếp trên cùng. Nhấp vào bất kỳ ô nào để lọc danh sách bài làm theo chủ đề đó.
+                </span>
+              </div>
+            </div>
+            <app-echarts-box
+              [option]="heatmapChartOption"
+              [height]="heatmapHeight"
+              ariaLabel="Biểu đồ mức độ nắm vững theo từng chủ đề"
+              (chartClick)="onHeatmapClick($event)"
+            ></app-echarts-box>
+          </div>
+        } @else if (activeChartTab === 'radar' && radarChartOption) {
+          <div class="card history-chart-card">
+            <div class="history-chart-card__head">
+              <div>
+                <h3>Năng lực theo từng tiêu chí Rubric</h3>
+                <span class="history-chart-card__hint">So sánh 5 lượt gần nhất với trung bình toàn bộ lịch sử</span>
+              </div>
+            </div>
+            <app-echarts-box
+              [option]="radarChartOption"
+              height="270px"
+              ariaLabel="Biểu đồ so sánh năng lực theo từng tiêu chí Rubric"
+            ></app-echarts-box>
+          </div>
+        }
+      }
+    </section>
+
+    <!-- Controls Bar -->
     <section class="controls-bar" #historyTop>
       <div class="controls-bar__row">
         <div class="search-box">
-          <span class="material-symbols-outlined">search</span>
+          <span class="material-symbols-outlined" aria-hidden="true">search</span>
           <input
             type="text"
-            placeholder="Tìm theo câu hỏi, nội dung trả lời hoặc nhận xét giảng viên..."
+            placeholder="Tìm theo câu hỏi, chủ đề, nội dung trả lời hoặc nhận xét..."
             [(ngModel)]="searchQuery"
             (ngModelChange)="onFilterChange()"
           />
@@ -61,6 +205,17 @@
             <option [value]="c.id">{{ c.code }} — {{ c.name }}</option>
           }
         </select>
+
+        <select
+          class="sort-select"
+          [(ngModel)]="sortBy"
+          (ngModelChange)="currentPage = 1"
+          aria-label="Sắp xếp danh sách"
+        >
+          <option value="newest">Mới nhất trước</option>
+          <option value="lowest">Điểm thấp nhất trước</option>
+          <option value="highest">Điểm cao nhất trước</option>
+        </select>
       </div>
 
       <div class="controls-bar__bottom">
@@ -77,11 +232,20 @@
           <button
             type="button"
             class="btn btn--sm"
+            [class.btn--primary]="statusFilter === 'low_score'"
+            [class.btn--ghost]="statusFilter !== 'low_score'"
+            (click)="setStatusFilter('low_score')"
+          >
+            Cần cải thiện &lt; 5đ ({{ lowScoreCount }})
+          </button>
+          <button
+            type="button"
+            class="btn btn--sm"
             [class.btn--primary]="statusFilter === 'reviewed'"
             [class.btn--ghost]="statusFilter !== 'reviewed'"
             (click)="setStatusFilter('reviewed')"
           >
-            Giảng viên đã duyệt ({{ reviewedCount }})
+            GV đã duyệt ({{ reviewedCount }})
           </button>
           <button
             type="button"
@@ -92,9 +256,29 @@
           >
             AI đã chấm ({{ sessions.length - reviewedCount }})
           </button>
+
+          @if (selectedTopicFilter) {
+            <button
+              type="button"
+              class="topic-pill"
+              (click)="toggleTopicFilter(selectedTopicFilter)"
+              title="Bấm để bỏ lọc chủ đề"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">filter_alt</span>
+              <span>{{ selectedTopicFilter }}</span>
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+          }
         </div>
 
-        <span class="controls-meta">Đang hiển thị {{ filteredSessions.length }} phiên</span>
+        <div class="controls-right">
+          @if (hasActiveFilter) {
+            <button type="button" class="btn btn--ghost btn--sm" (click)="resetFilters()">
+              Xóa lọc
+            </button>
+          }
+          <span class="controls-meta tabular-num">Hiển thị {{ filteredSessions.length }} phiên</span>
+        </div>
       </div>
     </section>
   }
@@ -121,7 +305,7 @@
       "
       [description]="
         hasActiveFilter
-          ? 'Thử xóa bớt bộ lọc học phần hoặc từ khóa tìm kiếm để xem lại toàn bộ lịch sử.'
+          ? 'Thử xóa bớt bộ lọc học phần, chủ đề hoặc từ khóa tìm kiếm để xem lại toàn bộ lịch sử.'
           : 'Hãy chọn một học phần và câu hỏi vấn đáp để bắt đầu luyện tập và nhận đánh giá chi tiết từ AI.'
       "
       [actionLabel]="hasActiveFilter ? 'Đặt lại bộ lọc' : undefined"
@@ -130,14 +314,27 @@
   } @else {
     <div class="history-list">
       @for (item of paginatedSessions; track item.id) {
-        <div class="card history-card">
+        <article
+          class="card history-card"
+          [ngClass]="'history-card--' + getScoreTone(item)"
+        >
           <div class="history-card__main">
             <div class="history-card__meta">
               <span class="badge-code">{{ getCourseLabel(item) }}</span>
+              @if (getTopicBadgeLabel(item)) {
+                <button
+                  type="button"
+                  class="badge-topic"
+                  (click)="toggleTopicFilter(getTopicBadgeLabel(item))"
+                  title="Lọc nhanh các phiên thuộc chủ đề này"
+                >
+                  {{ getTopicBadgeLabel(item) }}
+                </button>
+              }
               @if (item.reviewedByInstructor) {
                 <span class="badge-reviewed">
-                  <span class="material-symbols-outlined">verified</span>
-                  Giảng viên đã duyệt
+                  <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+                  GV đã duyệt
                 </span>
               } @else {
                 <span class="badge-ai">AI đã chấm</span>
@@ -145,7 +342,7 @@
               <span class="history-date">{{ item.createdAt | date: 'dd/MM/yyyy HH:mm' }}</span>
             </div>
 
-            <h2 class="history-card__title">{{ item.questionTitle }}</h2>
+            <h3 class="history-card__title">{{ item.questionTitle }}</h3>
 
             @if (item.transcript) {
               <p class="history-card__excerpt">"{{ item.transcript }}"</p>
@@ -153,7 +350,7 @@
 
             @if (item.reviewedByInstructor && item.instructorNotes) {
               <div class="history-card__instructor-note">
-                <span class="material-symbols-outlined">comment</span>
+                <span class="material-symbols-outlined" aria-hidden="true">comment</span>
                 <span>
                   <strong>{{ item.reviewerName || 'Giảng viên' }}:</strong>
                   {{ item.instructorNotes }}
@@ -166,29 +363,41 @@
             @if (getEffectiveScore(item) !== null) {
               <div class="history-score-wrap">
                 <div
-                  class="history-score"
-                  [class.history-score--reviewed]="item.reviewedByInstructor"
+                  class="history-score tabular-num"
+                  [ngClass]="'history-score--' + getScoreTone(item)"
                 >
-                  <strong>{{ getEffectiveScore(item) }}</strong> / {{ getMaxScore(item) }} điểm
+                  <strong>{{ getEffectiveScore(item) }}</strong> / {{ getMaxScore(item) }}đ
                 </div>
                 @if (
                   item.reviewedByInstructor &&
                   item.evaluation &&
                   item.instructorScore !== item.evaluation.totalScore
                 ) {
-                  <span class="history-ai-sub">AI chấm: {{ item.evaluation.totalScore }}đ</span>
+                  <span class="history-ai-sub tabular-num">AI chấm: {{ item.evaluation.totalScore }}đ</span>
                 }
               </div>
             }
-            <a
-              [routerLink]="['/student/sessions', item.id, 'result']"
-              class="btn btn--secondary btn--sm"
-            >
-              Xem chi tiết &amp; RAG
-              <span class="material-symbols-outlined">arrow_forward</span>
-            </a>
+            <div class="history-card__actions">
+              @if (item.questionId) {
+                <a
+                  [routerLink]="['/student/practice', item.questionId]"
+                  class="btn btn--ghost btn--sm"
+                  title="Thực hành trả lời lại câu hỏi này"
+                >
+                  <span class="material-symbols-outlined" aria-hidden="true">replay</span>
+                  Luyện lại
+                </a>
+              }
+              <a
+                [routerLink]="['/student/sessions', item.id, 'result']"
+                class="btn btn--secondary btn--sm"
+              >
+                Chi tiết &amp; RAG
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
           </div>
-        </div>
+        </article>
       }
     </div>
 

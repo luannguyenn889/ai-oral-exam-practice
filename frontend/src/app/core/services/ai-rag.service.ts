@@ -1,10 +1,10 @@
 import { Injectable, inject } from '@angular/core';
 import { ToastService } from './toast.service';
-import { HttpClient, HttpEvent, HttpEventType } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpEvent, HttpEventType } from '@angular/common/http';
 import type { OcrPageLayout } from './ai-rag.models';
 import { Observable, filter, map, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { observeSsePost } from './sse-fetch.util';
+import { SseFetchError, observeSsePost } from './sse-fetch.util';
 import {
   AiHealthStatus,
   AnswerStyleOption,
@@ -90,6 +90,7 @@ export interface DocumentPreviewResult {
   windowStartPage?: number | null;
   windowEndPage?: number | null;
   pdfPreviewAvailable?: boolean;
+  pdfPreviewCached?: boolean;
 }
 
 export type TranscriptionStreamStage = 'transcribing' | 'correcting';
@@ -108,6 +109,40 @@ export type EvaluationStreamEvent =
   | { type: 'stage'; stage: EvaluationStreamStage }
   | { type: 'result'; result: Evaluation };
 
+export const AI_HTTP_ERROR_MESSAGES: Record<number, string> = {
+  401: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+  403: 'Bạn không có quyền sử dụng chức năng này.',
+  413: 'Tệp âm thanh vượt quá dung lượng cho phép.',
+  429: 'Bạn đã vượt quá giới hạn sử dụng. Vui lòng thử lại sau.',
+  503: 'Dịch vụ xác thực tạm thời không khả dụng.',
+};
+
+export function extractAiHttpStatus(err: unknown): number | null {
+  if (err instanceof HttpErrorResponse) return err.status;
+  if (err instanceof SseFetchError) return err.code || null;
+  if (err && typeof err === 'object') {
+    const record = err as { status?: unknown; code?: unknown };
+    if (typeof record.status === 'number') return record.status;
+    if (typeof record.code === 'number') return record.code;
+  }
+  return null;
+}
+
+export function formatAiHttpError(err: unknown, fallbackMessage: string): string {
+  const status = extractAiHttpStatus(err);
+  if (status !== null && AI_HTTP_ERROR_MESSAGES[status]) {
+    return AI_HTTP_ERROR_MESSAGES[status];
+  }
+  if (err instanceof HttpErrorResponse) {
+    const detail = (err.error as { detail?: unknown; message?: unknown } | null)?.detail;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  return fallbackMessage;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -118,6 +153,43 @@ export class AiRagService {
     const url = pdfUrl.split(/[?#]/)[0];
     return url.startsWith(this.aiUrl + '/ai/rag/documents/') && /\.pdf$/i.test(url)
       ? url + '/ocr-layout' : null;
+  }
+
+  deriveLocatePdfPageUrl(pdfUrl: string): string | null {
+    const clean = (pdfUrl || '').split(/[?#]/)[0].trim();
+    if (!clean.startsWith(`${this.aiUrl}/ai/rag/documents/`)) return null;
+    if (clean.endsWith('/preview-pdf')) {
+      return `${clean.slice(0, -'/preview-pdf'.length)}/locate-pdf-page`;
+    }
+    if (/\.pdf$/i.test(clean)) {
+      return `${clean}/locate-pdf-page`;
+    }
+    return null;
+  }
+
+  locatePdfPage(
+    url: string,
+    excerpt: string,
+    positionRatio?: number | null,
+  ): Observable<{ found: boolean; page: number | null; totalPages: number }> {
+    return this.http
+      .post<{
+        found: boolean;
+        page?: number | null;
+        total_pages?: number;
+      }>(url, {
+        excerpt: excerpt.slice(0, 3500),
+        ...(positionRatio !== null && positionRatio !== undefined && positionRatio >= 0 && positionRatio <= 1
+          ? { position_ratio: positionRatio }
+          : {}),
+      })
+      .pipe(
+        map((res) => ({
+          found: Boolean(res.found),
+          page: res.page ?? null,
+          totalPages: res.total_pages ?? 0,
+        })),
+      );
   }
 
   getDocumentOcrLayout(url: string, page: number): Observable<OcrPageLayout> {
@@ -148,8 +220,6 @@ export class AiRagService {
   private readonly aiUrl = environment.aiServiceUrl || 'http://localhost:8000';
   private readonly previewCache = new Map<string, DocumentPreviewResult>();
   private readonly previewCacheMax = 30;
-  private readonly pdfBinaryCache = new Map<string, ArrayBuffer>();
-  private readonly pdfBinaryCacheMax = 5;
 
   getHealth(): Observable<AiHealthStatus> {
     return this.http.get<RawAiHealth>(`${this.aiUrl}/ai/health`).pipe(map(mapAiHealth));
@@ -509,8 +579,35 @@ export class AiRagService {
     return formData;
   }
 
+  getAuthHeaders(): Record<string, string> {
+    if (typeof localStorage === 'undefined') return {};
+    const token = localStorage.getItem('oral_exam_access_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }
+
   getServerDocumentUrl(courseId: string, filename: string): string {
     return `${this.aiUrl}/ai/rag/documents/${encodeURIComponent(courseId)}/${encodeURIComponent(filename)}`;
+  }
+
+  downloadDocument(event: MouseEvent, url: string, fallbackName?: string): void {
+    event.preventDefault();
+    const [fileUrl] = url.split('#', 2);
+    if (!fileUrl.startsWith(`${this.aiUrl}/ai/rag/documents/`)) return;
+
+    this.http.get(fileUrl, { params: { download: 'true' }, responseType: 'blob' }).subscribe({
+      next: (blob) => {
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        const decoded = decodeURIComponent(fileUrl.split('/').pop() || fallbackName || 'tai-lieu');
+        link.download = fallbackName || decoded.split('/').pop() || 'tai-lieu';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      },
+      error: () => {
+        this.toast.error('Không tải được tài liệu. Vui lòng kiểm tra phiên đăng nhập và quyền truy cập.');
+      },
+    });
   }
 
   openDocument(event: MouseEvent, url: string): void {
@@ -581,35 +678,13 @@ export class AiRagService {
     for (const key of this.ocrLayoutCache.keys()) {
       if (key.includes(urlSegment)) this.ocrLayoutCache.delete(key);
     }
-    for (const urlKey of Array.from(this.pdfBinaryCache.keys())) {
-      if (urlKey.includes(urlSegment)) {
-        this.pdfBinaryCache.delete(urlKey);
-      }
-    }
   }
 
   fetchPdfBinary(url: string): Observable<ArrayBuffer> {
     const cleanUrl = (url || '').split('#')[0].trim();
-    const cached = this.pdfBinaryCache.get(cleanUrl);
-    if (cached) {
-      this.pdfBinaryCache.delete(cleanUrl);
-      this.pdfBinaryCache.set(cleanUrl, cached);
-      return of(cached);
-    }
-    return this.http
-      .get(cleanUrl, {
-        responseType: 'arraybuffer',
-        headers: { 'Cache-Control': 'no-cache' },
-      })
-      .pipe(
-      tap((buffer) => {
-        this.pdfBinaryCache.set(cleanUrl, buffer);
-        if (this.pdfBinaryCache.size > this.pdfBinaryCacheMax) {
-          const oldest = this.pdfBinaryCache.keys().next().value;
-          if (oldest) this.pdfBinaryCache.delete(oldest);
-        }
-      }),
-    );
+    return this.http.get(cleanUrl, {
+      responseType: 'arraybuffer',
+    });
   }
 
   previewCourseDocument(
@@ -645,6 +720,7 @@ export class AiRagService {
         window_start_page?: number | null;
         window_end_page?: number | null;
         pdf_preview_available?: boolean;
+        pdf_preview_cached?: boolean;
       }>(
         `${this.aiUrl}/ai/rag/documents/${encodeURIComponent(courseId)}/${encodeURIComponent(filename)}/preview`,
         { params },
@@ -659,6 +735,10 @@ export class AiRagService {
           windowStartPage: res.window_start_page ?? null,
           windowEndPage: res.window_end_page ?? null,
           pdfPreviewAvailable: Boolean(res.pdf_preview_available),
+          pdfPreviewCached:
+            res.pdf_preview_cached !== undefined
+              ? Boolean(res.pdf_preview_cached)
+              : filename.trim().toLowerCase().endsWith('.pdf'),
         })),
         tap((mapped) => {
           this.previewCache.set(cacheKey, mapped);

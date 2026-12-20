@@ -1,5 +1,4 @@
 import {
-  extractQueryTerms,
   locateChunkInDocument,
   stripRagChunkPrefix,
 } from './rag-highlight.util';
@@ -27,10 +26,16 @@ export interface PdfViewportLike {
   transform: number[];
 }
 
-interface IndexedTextItem {
+export interface IndexedTextItem {
   item: PdfTextItemLike;
   rawStart: number;
   rawEnd: number;
+}
+
+export interface PageTextIndex {
+  pageText: string;
+  indexed: IndexedTextItem[];
+  hasText: boolean;
 }
 
 function escapeRegExp(value: string): string {
@@ -40,16 +45,15 @@ function escapeRegExp(value: string): string {
 /**
  * Ghép các TextItem của 1 trang PDF.js thành chuỗi liên tục kèm ánh xạ vị trí từng item.
  */
-export function buildPageTextIndex(items: PdfTextItemLike[]): {
-  pageText: string;
-  indexed: IndexedTextItem[];
-} {
+export function buildPageTextIndex(items: PdfTextItemLike[]): PageTextIndex {
   let pageText = '';
   const indexed: IndexedTextItem[] = [];
+  let charCount = 0;
 
   for (const item of items) {
     const str = item?.str ?? '';
     if (!str) continue;
+    charCount += str.trim().length;
 
     if (pageText.length > 0 && !pageText.endsWith(' ') && !pageText.endsWith('\n')) {
       if (pageText.endsWith('-')) {
@@ -70,7 +74,7 @@ export function buildPageTextIndex(items: PdfTextItemLike[]): {
     }
   }
 
-  return { pageText, indexed };
+  return { pageText, indexed, hasText: charCount >= 15 };
 }
 
 /**
@@ -137,26 +141,24 @@ function mergeLineBoxes(boxes: PdfHighlightBox[]): PdfHighlightBox[] {
 }
 
 /**
- * Tính danh sách tọa độ CSS để tô vàng đoạn RAG & từ khóa trực tiếp trên mặt trang PDF.
+ * Tính danh sách tọa độ CSS từ PageTextIndex đã cache (không phải dựng lại index hay quét lại ranges khi zoom).
  */
-export function computePdfHighlightBoxes(
-  items: PdfTextItemLike[],
+export function computePdfHighlightBoxesFromIndex(
+  index: Pick<PageTextIndex, 'pageText' | 'indexed'>,
   viewport: PdfViewportLike,
   multiplyTransform: (m1: number[], m2: number[]) => number[],
   chunkText: string,
   matchedTerms: string[] = [],
-): { boxes: PdfHighlightBox[]; excerptFound: boolean } {
-  const { pageText, indexed } = buildPageTextIndex(items);
+  precomputedRanges?: Array<{ start: number; end: number }>,
+): { boxes: PdfHighlightBox[]; excerptFound: boolean; ranges: Array<{ start: number; end: number }> } {
+  const { pageText, indexed } = index;
   if (!pageText || indexed.length === 0) {
-    return { boxes: [], excerptFound: false };
+    return { boxes: [], excerptFound: false, ranges: [] };
   }
 
-  const ranges = findChunkRangesInPage(pageText, chunkText);
+  const ranges = precomputedRanges ?? findChunkRangesInPage(pageText, chunkText);
   const excerptFound = ranges.length > 0;
-  const terms = [
-    ...(matchedTerms || []),
-    ...extractQueryTerms(stripRagChunkPrefix(chunkText).slice(0, 0)),
-  ]
+  const terms = (matchedTerms || [])
     .map((t) => t.trim())
     .filter((t) => t.length >= 2);
   const termRegex =
@@ -209,7 +211,29 @@ export function computePdfHighlightBoxes(
   return {
     boxes: [...mergeLineBoxes(excerptBoxes), ...termBoxes],
     excerptFound,
+    ranges,
   };
+}
+
+/**
+ * Tính danh sách tọa độ CSS để tô vàng đoạn RAG & từ khóa trực tiếp trên mặt trang PDF.
+ */
+export function computePdfHighlightBoxes(
+  items: PdfTextItemLike[],
+  viewport: PdfViewportLike,
+  multiplyTransform: (m1: number[], m2: number[]) => number[],
+  chunkText: string,
+  matchedTerms: string[] = [],
+): { boxes: PdfHighlightBox[]; excerptFound: boolean } {
+  const index = buildPageTextIndex(items);
+  const { boxes, excerptFound } = computePdfHighlightBoxesFromIndex(
+    index,
+    viewport,
+    multiplyTransform,
+    chunkText,
+    matchedTerms,
+  );
+  return { boxes, excerptFound };
 }
 
 export type OcrMatchTier = 'none' | 'exact' | 'normalized' | 'fuzzy' | 'keywords';
