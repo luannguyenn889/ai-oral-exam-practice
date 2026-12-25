@@ -33,7 +33,14 @@ from app.services.grading_citations import (
     resolve_error_citations as _resolve_error_citations,
 )
 from app.services.grading_llm import generate_validated_grading
-from app.services.rag.retriever import chunks_with_neighbor_references
+from app.services.rag.corrective_retriever import merge_multi_query_chunks, rerank_chunks_once
+from app.services.rag.embeddings import normalize_course_id
+from app.services.rag.query_rewriter import decompose_query
+from app.services.rag.retriever import (
+    _attach_neighbor_context,
+    _select_diverse_top_k,
+    chunks_with_neighbor_references,
+)
 
 
 def _build_default_rubric(request: EvaluationRequest) -> list[dict[str, Any]]:
@@ -168,18 +175,68 @@ def evaluate_oral_answer(
             rubric_items,
         )
         try:
-            rag_chunks = rag_service.query_relevant_chunks(
-                query_text=request.question,
-                course_id=request.course_id,
-                top_k=request.rag_config.top_k,
-                score_threshold=request.rag_config.score_threshold,
-                search_mode=request.rag_config.search_mode,
-                use_rerank=request.rag_config.use_rerank,
-                embedding_provider=effective_provider,
-                reranker_provider=effective_reranker,
-                secondary_query=ground_truth_secondary_query,
-                expand_neighbors=request.rag_config.expand_neighbors,
+            sub_queries = decompose_query(
+                request.question,
+                max_sub_queries=3,
+                allow_llm=False,
             )
+            if len(sub_queries) > 1:
+                per_sub_k = max(request.rag_config.top_k * 2, 6)
+                per_query_results: list[list[dict[str, Any]]] = []
+                for idx, sq in enumerate(sub_queries):
+                    res = rag_service.query_relevant_chunks(
+                        query_text=sq,
+                        course_id=request.course_id,
+                        top_k=per_sub_k,
+                        score_threshold=request.rag_config.score_threshold,
+                        search_mode=request.rag_config.search_mode,
+                        use_rerank=False,
+                        embedding_provider=effective_provider,
+                        reranker_provider=effective_reranker,
+                        secondary_query=(ground_truth_secondary_query if idx == 0 else None),
+                        expand_neighbors=False,
+                    )
+                    if res:
+                        per_query_results.append(res)
+                if per_query_results:
+                    merged_pool = merge_multi_query_chunks(
+                        per_query_results,
+                        top_k=max(request.rag_config.top_k * 3, 12),
+                    )
+                    if request.rag_config.use_rerank:
+                        rag_chunks = rerank_chunks_once(
+                            query_text=request.question,
+                            chunks=merged_pool,
+                            course_id=request.course_id,
+                            top_k=request.rag_config.top_k,
+                            reranker_provider=effective_reranker,
+                            embedding_provider=effective_provider,
+                            search_mode=request.rag_config.search_mode,
+                        )
+                    else:
+                        rag_chunks = _select_diverse_top_k(merged_pool, top_k=request.rag_config.top_k)
+                    if request.rag_config.expand_neighbors and rag_chunks:
+                        try:
+                            _attach_neighbor_context(
+                                rag_chunks,
+                                normalize_course_id(request.course_id),
+                                effective_provider,
+                            )
+                        except Exception:
+                            pass
+            else:
+                rag_chunks = rag_service.query_relevant_chunks(
+                    query_text=request.question,
+                    course_id=request.course_id,
+                    top_k=request.rag_config.top_k,
+                    score_threshold=request.rag_config.score_threshold,
+                    search_mode=request.rag_config.search_mode,
+                    use_rerank=request.rag_config.use_rerank,
+                    embedding_provider=effective_provider,
+                    reranker_provider=effective_reranker,
+                    secondary_query=ground_truth_secondary_query,
+                    expand_neighbors=request.rag_config.expand_neighbors,
+                )
         except Exception as exc:
             print(f"[AI-SERVICE] Không truy xuất được nguồn đối chiếu khi chấm: {exc}", flush=True)
             rag_warning = "Truy xuất giáo trình gặp lỗi. Cần giảng viên kiểm tra kết quả."

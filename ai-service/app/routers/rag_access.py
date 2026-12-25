@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 import hashlib
+import logging
 import threading
 import time
 import requests
@@ -9,6 +10,8 @@ from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 _READ_AUTH_CACHE_LOCK = threading.Lock()
 _READ_AUTH_CACHE: OrderedDict[tuple[str, str, str], tuple[float, str, str]] = OrderedDict()
@@ -84,6 +87,8 @@ async def require_ai_access(request: Request) -> str:
         request.state.ai_user_id = user_id
         return role
 
+    started = time.monotonic()
+    response = None
     try:
         response = await run_in_threadpool(
             requests.get,
@@ -106,6 +111,12 @@ async def require_ai_access(request: Request) -> str:
         _put_cached_read_auth(authorization, operation, course, role, user_id)
         return role
     except (requests.RequestException, KeyError, ValueError) as exc:
+        # Never log the bearer header, backend body or exception text.
+        logger.warning(
+            "AI authorization failed: operation=%s backend_status=%s error=%s elapsed_ms=%d",
+            operation, response.status_code if response is not None else "unavailable",
+            type(exc).__name__, (time.monotonic() - started) * 1000,
+        )
         raise HTTPException(503, "Không xác minh được quyền truy cập AI.") from exc
 
 

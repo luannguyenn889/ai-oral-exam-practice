@@ -4,5 +4,13 @@ __pycache__/
 .pytest_cache/
 data/
 .env
+.env.*
+client_secret*.json
+credentials*.json
+token*.json
+*.pem
+*.key
+.ruff_cache/
+*.log
 *.bat
 tests/

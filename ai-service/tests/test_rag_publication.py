@@ -14,6 +14,44 @@ _authorize = rag_access.require_ai_access
 _require_bearer = rag_access.require_bearer_header
 
 
+def test_status_rechecks_access_after_backend_failure(monkeypatch, caplog):
+    monkeypatch.setattr(rag_access, "require_bearer_header", _require_bearer)
+    monkeypatch.setattr(rag_access, "require_ai_access", _authorize)
+    rag_access.clear_ai_access_cache()
+    replies = iter([None, 404, 403, 200])
+
+    def authorize(url, **kwargs):
+        assert kwargs["params"] == {"operation": "read", "course": "IT"}
+        status = next(replies)
+        if status is None:
+            raise rag_access.requests.Timeout("sensitive-error-text")
+        response = rag_access.requests.Response()
+        response.status_code = status
+        response._content = b'{"role":"instructor","userId":"u1"}'
+        return response
+
+    from app.services import rag_service
+    monkeypatch.setattr(rag_access.requests, "get", authorize)
+    monkeypatch.setattr(rag_service, "get_rag_status", lambda **kw: {
+        "course_id": kw["course_id"], "status": "ready", "total_chunks": 1,
+        "total_files": 1, "files": ["test.pdf"], "embedding_model": "test",
+        "reranker_model": "test", "hybrid_bm25_active": False,
+        "search_modes_available": [], "features": [],
+    })
+    client = TestClient(app)
+    try:
+        for expected in (503, 503, 403, 200):
+            response = client.get("/ai/rag/status?course_id=IT&embedding_provider=local",
+                                  headers={"Authorization": "Bearer private-test-token"})
+            assert response.status_code == expected
+        assert "error=Timeout" in caplog.text
+        assert "backend_status=404" in caplog.text
+        assert "private-test-token" not in caplog.text
+        assert "sensitive-error-text" not in caplog.text
+    finally:
+        rag_access.clear_ai_access_cache()
+
+
 def test_search_scope_and_job_writes_require_authorization(monkeypatch):
     monkeypatch.setattr(rag_access, "require_bearer_header", _require_bearer)
     monkeypatch.setattr(rag_access, "require_ai_access", _authorize)

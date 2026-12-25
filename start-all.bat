@@ -74,6 +74,9 @@ if not exist "node_modules" (
     echo [2/3] Da tim thay node_modules.
 )
 
+echo [3/3] Dang cho Backend va AI Service san sang ...
+powershell.exe -NoProfile -Command "$end = (Get-Date).AddSeconds(60); do { try { $h = Invoke-RestMethod 'http://127.0.0.1:8080/api/health' -TimeoutSec 3; if ($h.service -eq 'backend' -and $h.status -eq 'UP' -and $h.aiService -eq 'UP') { exit 0 } } catch {}; Start-Sleep -Seconds 1 } while ((Get-Date) -lt $end); exit 1"
+if errorlevel 1 echo [CANH BAO] Backend hoac AI Service chua san sang. RAG co the tam thoi tra loi 503.
 echo [3/3] Dang khoi chay Angular dev server (http://localhost:4200) ...
 echo       (Nhan Ctrl+C de dung Frontend)
 echo ========================================================

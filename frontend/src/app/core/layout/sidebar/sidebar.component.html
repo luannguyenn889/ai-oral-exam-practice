@@ -1,24 +1,77 @@
-<aside class="app-sidebar" [class.app-sidebar--instructor]="role === 'instructor'" [class.app-sidebar--admin]="role === 'admin'">
+<aside
+  class="app-sidebar"
+  [class.app-sidebar--instructor]="role === 'instructor'"
+  [class.app-sidebar--admin]="role === 'admin'"
+  [class.app-sidebar--collapsed]="collapsed"
+>
   <nav class="app-sidebar__nav" aria-label="Điều hướng chính">
-    @for (group of groupedItems; track group.label ?? $index) {
-      <div class="app-sidebar__group">
-        @if (group.label) {
-          <div class="app-sidebar__group-label">{{ group.label }}</div>
-        }
-        <div class="app-sidebar__group-items">
-          @for (item of group.items; track item.path) {
-            <a
-              [routerLink]="item.path"
-              [class.app-sidebar__link--active]="isItemActive(item)"
-              [attr.aria-current]="isItemActive(item) ? 'page' : null"
-              class="app-sidebar__link"
-            >
-              <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
-              <span>{{ item.label }}</span>
-            </a>
-          }
-        </div>
-      </div>
+    @if (primaryAction; as action) {
+      <a
+        [routerLink]="action.path"
+        class="app-sidebar__cta"
+        [class.app-sidebar__cta--active]="isPrimaryActionActive"
+        [attr.aria-current]="isPrimaryActionActive ? 'page' : null"
+        [attr.aria-label]="collapsed ? action.label : null"
+        [attr.title]="getTooltip(action.label, action.title)"
+      >
+        <span class="material-symbols-outlined app-sidebar__cta-icon" aria-hidden="true">{{ action.icon }}</span>
+        <span class="app-sidebar__label">{{ action.label }}</span>
+      </a>
     }
+
+    <div class="app-sidebar__groups">
+      @for (group of groupedItems; track group.id) {
+        <div
+          class="app-sidebar__group"
+          [attr.role]="group.label ? 'group' : null"
+          [attr.aria-labelledby]="group.label ? group.id : null"
+        >
+          @if (group.label) {
+            <div [id]="group.id" class="app-sidebar__group-label">{{ group.label }}</div>
+          }
+          <div class="app-sidebar__group-items">
+            @for (item of group.items; track item.path) {
+              <a
+                [routerLink]="item.path"
+                [class.app-sidebar__link--active]="isItemActive(item)"
+                [attr.aria-current]="isItemActive(item) ? 'page' : null"
+                [attr.aria-label]="collapsed ? item.label : null"
+                [attr.title]="getTooltip(item.label, item.title)"
+                class="app-sidebar__link"
+              >
+                <span class="material-symbols-outlined app-sidebar__icon" aria-hidden="true">{{ item.icon }}</span>
+                <span class="app-sidebar__label">{{ item.label }}</span>
+                @if (item.badge !== null && item.badge !== undefined && item.badge !== '') {
+                  <span
+                    class="app-sidebar__badge"
+                    [attr.aria-label]="item.badgeLabel ?? null"
+                  >
+                    {{ item.badge }}
+                  </span>
+                }
+              </a>
+            }
+          </div>
+        </div>
+      }
+    </div>
   </nav>
+
+  @if (collapsible) {
+    <div class="app-sidebar__footer">
+      <button
+        type="button"
+        class="app-sidebar__collapse-btn"
+        (click)="toggleCollapse()"
+        [attr.aria-expanded]="!collapsed"
+        [attr.aria-label]="collapsed ? 'Mở rộng menu điều hướng' : 'Thu gọn menu điều hướng'"
+        [attr.title]="collapsed ? 'Mở rộng menu' : 'Thu gọn menu'"
+      >
+        <span class="material-symbols-outlined app-sidebar__icon" aria-hidden="true">
+          {{ collapsed ? 'left_panel_open' : 'left_panel_close' }}
+        </span>
+        <span class="app-sidebar__label">Thu gọn menu</span>
+      </button>
+    </div>
+  }
 </aside>
