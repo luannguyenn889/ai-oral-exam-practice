@@ -1,4 +1,4 @@
-<div class="layout-shell">
+<div class="layout-shell" [class.layout-shell--sidebar-collapsed]="sidebarCollapsed">
   <app-layout-header
     class="layout-header-slot"
     title="Quản Lý Ngân Hàng Đề Thi & Rubric"
@@ -6,7 +6,15 @@
     roleLabel="Giáo viên"
     [role]="role"
   />
-  <app-layout-sidebar class="layout-sidebar-slot" [items]="navItems" [role]="role" />
+  <app-layout-sidebar
+    class="layout-sidebar-slot"
+    [items]="navItems"
+    [primaryAction]="primaryAction"
+    [role]="role"
+    [collapsible]="true"
+    [collapsed]="sidebarCollapsed"
+    (collapsedChange)="onSidebarCollapsedChange($event)"
+  />
   <main class="layout-content">
     <router-outlet />
   </main>

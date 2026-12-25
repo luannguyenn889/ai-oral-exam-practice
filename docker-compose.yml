@@ -25,6 +25,8 @@ services:
     build:
       context: ./ai-service
       dockerfile: Dockerfile
+      args:
+        ENABLE_ONNX: ${ENABLE_ONNX:-false}
     container_name: oral-exam-ai-service
     restart: unless-stopped
     env_file:
@@ -32,6 +34,9 @@ services:
         required: false
     environment:
       RAG_AUTHORIZATION_URL: http://backend:8080/api/ai-access
+      HF_HOME: /app/model-cache/huggingface
+      TORCH_HOME: /app/model-cache/torch
+      UVICORN_RELOAD: ${AI_RELOAD:-false}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       DOCUMENT_STORAGE_MODE: ${DOCUMENT_STORAGE_MODE:-auto}
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
@@ -42,10 +47,16 @@ services:
       R2_PRESIGN_MINUTES: ${R2_PRESIGN_MINUTES:-60}
     ports:
       - "127.0.0.1:8000:8000"
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     volumes:
       - ./ai-service/data:/app/data
       - ./ai-service/app:/app/app
+      - ai_model_cache:/app/model-cache
 
   # Chay khi truyen: docker compose --profile app up -d (hoac --profile full)
   backend:
@@ -59,7 +70,7 @@ services:
       postgres:
         condition: service_healthy
       ai-service:
-        condition: service_started
+        condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ai_oral_exam_practice}
       DB_USERNAME: ${POSTGRES_USER:-postgres}
@@ -99,3 +110,4 @@ services:
 volumes:
   oral_exam_pgdata:
   oral_exam_pgadmin:
+  ai_model_cache:

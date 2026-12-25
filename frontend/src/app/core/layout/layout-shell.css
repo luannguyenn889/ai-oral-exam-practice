@@ -1,9 +1,14 @@
 .layout-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-columns: 256px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--color-bg);
+  transition: grid-template-columns 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.layout-shell--sidebar-collapsed {
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .layout-header-slot {
@@ -15,6 +20,7 @@
   grid-column: 1;
   grid-row: 2 / 4;
   min-width: 0;
+  align-self: stretch;
 }
 
 .layout-content {
@@ -30,7 +36,8 @@
 }
 
 @media (max-width: 800px) {
-  .layout-shell {
+  .layout-shell,
+  .layout-shell--sidebar-collapsed {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
@@ -54,6 +61,12 @@
   .layout-footer-slot {
     grid-column: 1;
     grid-row: 4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout-shell {
+    transition: none;
   }
 }
 

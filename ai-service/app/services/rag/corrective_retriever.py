@@ -13,13 +13,24 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from app.services.rag.embeddings import get_min_dense_similarity, is_rerank_score_relevant
+from app.config import settings
+from app.services.rag.chroma_client import _resolve_store_dep
+from app.services.rag.course_config import (
+    resolve_course_embedding_provider,
+    resolve_course_reranker_provider,
+)
+from app.services.rag.embeddings import (
+    get_min_dense_similarity,
+    get_reranker_model,
+    is_rerank_score_relevant,
+    normalize_course_id,
+)
 from app.services.rag.query_rewriter import (
     broaden_query_for_retry,
     decompose_query,
     rewrite_conversational_query,
 )
-from app.services.rag.retriever import _select_diverse_top_k
+from app.services.rag.retriever import _attach_neighbor_context, _select_diverse_top_k
 from app.services.rag.store import query_relevant_chunks
 
 
@@ -124,6 +135,78 @@ def merge_multi_query_chunks(
     return _select_diverse_top_k(ranked, top_k=top_k, max_per_section=max_per_section)
 
 
+def rerank_chunks_once(
+    query_text: str,
+    chunks: list[dict[str, Any]],
+    course_id: str,
+    top_k: int,
+    reranker_provider: Optional[str] = None,
+    embedding_provider: Optional[str] = None,
+    search_mode: str = "hybrid",
+    apply_relevance_filter: bool = True,
+) -> list[dict[str, Any]]:
+    """Tái xếp hạng 1 lần duy nhất trên tập ứng viên đã gộp RRF để giảm độ trễ."""
+    if not chunks:
+        return []
+    if len(chunks) == 1:
+        return chunks[:top_k]
+
+    norm_course = normalize_course_id(course_id)
+    effective_provider = resolve_course_embedding_provider(norm_course, embedding_provider)
+    effective_reranker = resolve_course_reranker_provider(norm_course, reranker_provider)
+    reranker_fn = _resolve_store_dep("get_reranker_model", get_reranker_model)
+    reranker = reranker_fn(provider=effective_reranker)
+    if reranker is None:
+        return _select_diverse_top_k(chunks, top_k=top_k)
+
+    candidate_list = list(chunks)
+    rerank_applied = False
+    try:
+        pairs = [[query_text, str(c.get("text") or "")] for c in candidate_list]
+        rerank_scores = reranker.predict(pairs)
+        for c, r_score in zip(candidate_list, rerank_scores):
+            c["rerank_score"] = round(float(r_score), 4)
+            c["method"] = f"{search_mode.title()} + Cross-Encoder Rerank"
+        candidate_list.sort(
+            key=lambda x: float(x.get("rerank_score") or 0.0),
+            reverse=True,
+        )
+        rerank_applied = True
+    except Exception:
+        return _select_diverse_top_k(chunks, top_k=top_k)
+
+    if (
+        rerank_applied
+        and apply_relevance_filter
+        and getattr(settings, "rag_min_relevance_enabled", True)
+        and search_mode != "bm25"
+    ):
+        min_dense = get_min_dense_similarity(effective_provider)
+        relevant: list[dict[str, Any]] = []
+        backfill: list[dict[str, Any]] = []
+        for c in candidate_list:
+            r_score = c.get("rerank_score")
+            if r_score is not None and is_rerank_score_relevant(float(r_score), effective_reranker):
+                relevant.append(c)
+            else:
+                dense_val = c.get("dense_sim")
+                bm25_val = float(c.get("bm25_score") or 0.0)
+                if (dense_val is not None and float(dense_val) >= min_dense) or bm25_val >= 6.0:
+                    backfill.append(c)
+        if 0 < len(relevant) < top_k and backfill:
+            seen_ids = {c.get("id") for c in relevant}
+            for extra in backfill:
+                if extra.get("id") in seen_ids:
+                    continue
+                relevant.append(extra)
+                seen_ids.add(extra.get("id"))
+                if len(relevant) >= top_k:
+                    break
+        candidate_list = relevant
+
+    return _select_diverse_top_k(candidate_list, top_k=top_k)
+
+
 def retrieve_with_advanced_rag(
     query_text: str,
     course_id: str,
@@ -142,6 +225,8 @@ def retrieve_with_advanced_rag(
 ) -> dict[str, Any]:
     """Thực thi pipeline Advanced RAG hoàn chỉnh và trả về chunks kèm siêu dữ liệu chẩn đoán."""
     search_fn = retriever_fn or query_relevant_chunks
+    norm_course = normalize_course_id(course_id)
+    effective_provider = resolve_course_embedding_provider(norm_course, embedding_provider)
 
     # 1. Conversational Query Rewriting
     rewritten_query = rewrite_conversational_query(
@@ -177,7 +262,8 @@ def retrieve_with_advanced_rag(
             expand_neighbors=expand_neighbors,
         )
     else:
-        per_sub_k = max(2, min(top_k, (top_k + 1) // 2 + 1))
+        # Gộp ứng viên bằng RRF trước, chỉ chạy Cross-Encoder Rerank & mở rộng chunk liền kề 1 lần duy nhất
+        per_sub_k = max(top_k * 2, 6)
         per_query_results: list[list[dict[str, Any]]] = []
         for sq in sub_queries:
             res = search_fn(
@@ -185,14 +271,37 @@ def retrieve_with_advanced_rag(
                 course_id=course_id,
                 top_k=per_sub_k,
                 search_mode=search_mode,
-                use_rerank=use_rerank,
+                use_rerank=False,
                 embedding_provider=embedding_provider,
                 reranker_provider=reranker_provider,
-                expand_neighbors=expand_neighbors,
+                expand_neighbors=False,
             )
             if res:
                 per_query_results.append(res)
-        chunks = merge_multi_query_chunks(per_query_results, top_k=top_k) if per_query_results else []
+        if per_query_results:
+            merged_pool = merge_multi_query_chunks(
+                per_query_results,
+                top_k=max(top_k * 3, 12),
+            )
+            if use_rerank:
+                chunks = rerank_chunks_once(
+                    query_text=rewritten_query,
+                    chunks=merged_pool,
+                    course_id=course_id,
+                    top_k=top_k,
+                    reranker_provider=reranker_provider,
+                    embedding_provider=embedding_provider,
+                    search_mode=search_mode,
+                )
+            else:
+                chunks = _select_diverse_top_k(merged_pool, top_k=top_k)
+            if expand_neighbors and chunks:
+                try:
+                    _attach_neighbor_context(chunks, norm_course, effective_provider)
+                except Exception:
+                    pass
+        else:
+            chunks = []
 
     confidence = assess_retrieval_confidence(chunks, reranker_provider, embedding_provider)
     retried = False

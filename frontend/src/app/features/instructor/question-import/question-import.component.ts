@@ -30,7 +30,7 @@ interface QuestionImportDraft {
     RagChunkPreviewModalComponent,
   ],
   templateUrl: './question-import.component.html',
-  styleUrl: './question-import.component.css',
+  styleUrls: ['./question-import.component.css', './question-import-preview.css'],
 })
 export class QuestionImportComponent implements OnInit, OnDestroy, HasUnsavedChanges {
   private route = inject(ActivatedRoute);

@@ -11,6 +11,7 @@ if str(AI_SERVICE_ROOT) not in sys.path:
 
 from app.services.rag import chat as rag_chat  # noqa: E402
 from app.services.rag import corrective_retriever, eval_metrics, generation_eval, query_rewriter  # noqa: E402
+from app.services.rag import store as rag_store  # noqa: E402
 
 
 def test_conversational_query_rewrite_heuristic_and_skip() -> None:
@@ -62,8 +63,17 @@ def test_query_decomposition_comparison_and_multi_question() -> None:
     assert len(multi_q) == 2
 
 
-def test_corrective_rag_multi_query_and_retry() -> None:
+def test_corrective_rag_multi_query_and_retry(monkeypatch) -> None:
     calls: list[dict[str, object]] = []
+    rerank_calls: list[list[list[str]]] = []
+
+    class _FakeReranker:
+        def predict(self, pairs):
+            rerank_calls.append(pairs)
+            return [0.85 if "agile" in str(p[1]).lower() else 0.78 for p in pairs]
+
+    monkeypatch.setattr(rag_store, "get_reranker_model", lambda provider=None: _FakeReranker())
+    monkeypatch.setattr(corrective_retriever, "_attach_neighbor_context", lambda *args, **kwargs: None)
 
     def _fake_retriever(**kwargs):
         calls.append(kwargs)
@@ -104,7 +114,76 @@ def test_corrective_rag_multi_query_and_retry() -> None:
     assert ids == {"c_agile", "c_waterfall"}
     assert result["confidence"] == "high"
     assert result["retried"] is False
-    assert all(call["expand_neighbors"] is True for call in calls)
+    # Các truy vấn con KHÔNG chạy rerank hoặc ghép chunk liền kề lặp lại
+    assert len(calls) == 3
+    assert all(call["use_rerank"] is False for call in calls)
+    assert all(call["expand_neighbors"] is False for call in calls)
+    # Cross-Encoder Reranker chỉ chạy DUY NHẤT 1 lần sau khi gộp RRF
+    assert len(rerank_calls) == 1
+    assert len(rerank_calls[0]) == 2
+
+
+def test_grading_service_decomposes_comparison_and_reranks_once(monkeypatch) -> None:
+    from app.schemas.eval_schema import EvaluationRequest, RagConfig
+    from app.services import grading_service, rag_service
+
+    calls: list[dict[str, object]] = []
+    rerank_calls: list[int] = []
+
+    class _FakeReranker:
+        def predict(self, pairs):
+            rerank_calls.append(len(pairs))
+            return [0.90 - 0.05 * i for i in range(len(pairs))]
+
+    def _fake_query_relevant_chunks(**kwargs):
+        calls.append(kwargs)
+        q = str(kwargs["query_text"]).lower()
+        if "waterfall" in q and "agile" not in q:
+            return [
+                {
+                    "id": "g_wf",
+                    "text": "Waterfall là mô hình phát triển tuần tự.",
+                    "source": "se.pdf",
+                    "index": 1,
+                    "section_title": "1.1 Waterfall",
+                    "dense_sim": 0.82,
+                }
+            ]
+        if "agile" in q and "waterfall" not in q:
+            return [
+                {
+                    "id": "g_ag",
+                    "text": "Agile ưu tiên vòng lặp ngắn và phản hồi nhanh.",
+                    "source": "se.pdf",
+                    "index": 4,
+                    "section_title": "1.2 Agile",
+                    "dense_sim": 0.84,
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(rag_service, "query_relevant_chunks", _fake_query_relevant_chunks)
+    monkeypatch.setattr(rag_store, "get_reranker_model", lambda provider=None: _FakeReranker())
+    monkeypatch.setattr(grading_service, "_attach_neighbor_context", lambda *args, **kwargs: None)
+
+    req = EvaluationRequest(
+        course_id="IT3020",
+        question="So sánh Agile và Waterfall",
+        reference_answer="Agile linh hoạt theo sprint, Waterfall tuần tự từng pha.",
+        transcript="Agile làm theo từng vòng lặp ngắn còn Waterfall làm tuần tự.",
+        rag_config=RagConfig(enabled=True, top_k=3, use_rerank=True, expand_neighbors=True),
+        llm_model="mock",
+    )
+    resp = grading_service.evaluate_oral_answer(req)
+
+    assert len(calls) == 3
+    assert all(call["use_rerank"] is False for call in calls)
+    assert all(call["expand_neighbors"] is False for call in calls)
+    assert bool(calls[0]["secondary_query"]) is True
+    assert calls[1]["secondary_query"] is None
+    assert calls[2]["secondary_query"] is None
+    assert rerank_calls == [2]
+    assert {r.chunk_id for r in resp.rag_references} == {"g_ag", "g_wf"}
 
 
 def test_corrective_rag_retries_when_round_one_empty() -> None:
